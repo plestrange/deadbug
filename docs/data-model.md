@@ -1,0 +1,341 @@
+# Data model
+
+Target Postgres schema for the workout tracker: 12 tables in 4 zones. The phone keeps a SQLite copy of the same shape (via drift) for offline logging. This file is the durable, versionable record. The [data model page](https://claude.ai/artifact/7Nwzgkai3qCiGw81QWZeZR) is the live working copy used while designing it; its source is `docs/data-model.html`.
+
+The diagram below is a [Mermaid](https://mermaid.js.org/) `erDiagram` in a plain `` ```mermaid `` fence, which GitHub renders directly. Mermaid can't color tables by zone, so the live page has a hand-laid-out, color-coded version of the same diagram.
+
+_Last updated: 2026-10-11_
+
+## Conventions
+
+- **IDs are UUIDs generated on the device**, so the phone can create records offline without asking the server. The one exception is `users.id`, which is the Firebase user ID (text).
+- **Every table has `created_at`, `updated_at` and `deleted_at`** (timestamptz). Nothing is hard-deleted; a delete sets `deleted_at`. This keeps full offline-first sync possible later. These columns are left out of the table specs below.
+- **Everything a person owns carries `user_id`** (the Firebase user ID), so opening the app to other users needs no schema change.
+- **Foreign keys are named `<singular of target table>_id`**, so the target is obvious from the name: `workout_id → workouts`, `session_block_id → session_blocks`. Same rule as cash-flow-state.
+  - When a table needs a second link to the same table, or a link back to itself, a role goes in front and the target stays at the end: `source_block_id`, `based_on_exercise_id`, `replaces_session_exercise_id`, `resume_session_exercise_id`.
+  - The one exception is `superseded_by`, named for its role as in cash-flow-state. It always points to its own table.
+- **A version never changes.** `workouts` and `blocks` are versioned with `superseded_by` and a generated `is_current` (`GENERATED ALWAYS AS (superseded_by IS NULL) STORED`), as in cash-flow-state.
+  - Saving an edited workout creates a new workout row plus its placements (`workout_blocks`) and points the old row at it.
+  - Saving an edited block creates a new block row plus its `block_exercises`, then creates a new version of every current workout that uses the old block version, all in one transaction. Archived workouts are included, so un-archiving one gives you the latest blocks.
+- **Each metric gets its own typed column**: `reps`, `duration_s`, `weight_kg`, `distance_m`. Four `tracks_*` booleans say which metrics an exercise uses, in any combination. Booleans rather than an array, because they work the same in Postgres and SQLite. A new metric means one migration.
+- **Stored in standard units: seconds, kilograms, metres**, with the unit as the column suffix.
+  - Each weight or distance has a matching `*_unit` column recording the unit it was entered in, so 45 lb shows back as 45 lb while charts and comparisons use kg.
+  - Weight is `numeric(9,4)` so values round-trip exactly at display precision. Conversion lives in one shared function in the app (Dart) and one in the API (Python).
+- **Units can be switched per set during a workout.** The phone defaults each exercise to the unit last used for it (read from `set_logs`), else the account default.
+- **Timer settings fall back from exercise to block to account.** An empty value in a plan means "use the level above." Two settings belong to a block's place in a workout instead: rounds and rest after the block.
+- **One base name per setting, with its role in the name:**
+
+  | Where | Pattern | Example | Meaning |
+  |---|---|---|---|
+  | `users` | `default_<name>` | `default_lead_in_s` | Account default |
+  | Plans (`blocks`, `block_exercises`, `workout_blocks`) | `<name>_override` | `lead_in_s_override` | Nullable; null falls back to the level above |
+  | Sessions (`session_blocks`, `session_exercises`) | `<name>` | `lead_in_s` | Resolved when the session starts; never null |
+
+  A block's own `rounds` stays plain because it isn't an override.
+- **Sessions copy the plan when they start.** Today's swaps, skips and reordering change only the copy. History therefore always shows what was actually done, whatever later happens to the plan.
+
+## Entity relationship diagram
+
+Relationships to `users` are left out to keep the diagram readable. Every table with a `user_id` column belongs to a user.
+
+```mermaid
+erDiagram
+    WORKOUTS |o--o| WORKOUTS : "superseded by"
+    WORKOUTS ||--o{ WORKOUT_BLOCKS : places
+    BLOCKS ||--o{ WORKOUT_BLOCKS : "placed in"
+    BLOCKS |o--o| BLOCKS : "superseded by"
+    BLOCKS ||--o{ BLOCK_EXERCISES : contains
+
+    EXERCISES ||--o{ BLOCK_EXERCISES : "used in"
+    EXERCISES ||--o{ EXERCISE_MEDIA : "illustrated by"
+    EXERCISES ||--o{ EXERCISE_NOTES : "annotated by"
+    EXERCISES |o--o{ EXERCISES : "based on"
+
+    WORKOUTS |o--o{ SESSIONS : "started as"
+    SESSIONS ||--o{ SESSION_BLOCKS : "copies the plan into"
+    BLOCKS |o--o{ SESSION_BLOCKS : "copied into"
+    SESSION_BLOCKS ||--o{ SESSION_EXERCISES : contains
+    BLOCK_EXERCISES |o--o{ SESSION_EXERCISES : "copied into"
+    EXERCISES ||--o{ SESSION_EXERCISES : "done as"
+    SESSION_EXERCISES |o--o| SESSION_EXERCISES : "swapped for"
+    SESSION_EXERCISES ||--o{ SET_LOGS : records
+```
+
+## Enum values
+
+| Enum | Values | Used by |
+|---|---|---|
+| `weight_unit` | `kg`, `lb` | `users.default_weight_unit`, `*.target_weight_unit`, `set_logs.weight_unit` |
+| `distance_unit` | `km`, `mi`, `m` | `users.default_distance_unit` (`km` or `mi` only), `*.target_distance_unit`, `set_logs.distance_unit` |
+| `sides` | `both_together`, `each_side`, `alternating` | `exercises.default_sides`, `block_exercises.sides`, `session_exercises.sides` |
+| `side` | `left`, `right` | `set_logs.side`, `sessions.resume_side` |
+| `block_flow` | `circuit`, `straight_sets`. Later: `amrap`, `emom`, `for_time`, `intervals` | `blocks.flow`, `session_blocks.flow` |
+| `session_status` | `in_progress`, `paused`, `completed`, `abandoned` | `sessions.status` |
+| `session_exercise_status` | `pending`, `done`, `skipped`, `swapped_out` | `session_exercises.status` |
+| `media_kind` | `image`, `video` | `exercise_media.kind` |
+| `exercise_source` | `free_exercise_db`, `custom` | `exercises.source` |
+
+What the `sides` values mean:
+
+- `both_together`: both sides at once, or no sides at all (bridge, squat, plank). One timer, one `set_logs` row per round.
+- `each_side`: left, then the switch-sides countdown, then right. Always starts with the left. Two `set_logs` rows per round.
+- `alternating`: one continuous set with no switch pause; reps are counted across both sides (bird dog, alternating lunges). One `set_logs` row per round.
+
+## Users
+
+### `users`
+
+One row per Firebase account, created the first time someone signs in with Google. Holds the account-level defaults that plan settings fall back to.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | text | PK. Firebase user ID, not a UUID, so it matches the sign-in token directly |
+| `email` | text | |
+| `display_name` | text | |
+| `default_weight_unit` | `weight_unit` | Used when an exercise has no unit history yet |
+| `default_distance_unit` | `distance_unit` | `km` or `mi`. Separate from weight, e.g. lift in lb, run in km |
+| `default_lead_in_s` | int | Get-ready countdown before a timed hold, e.g. 5 |
+| `default_switch_sides_s` | int | Pause between left and right, e.g. 5 |
+| `default_rest_after_exercise_s` | int | e.g. 30 |
+| `default_rest_between_rounds_s` | int | e.g. 60 |
+| `default_rest_after_block_s` | int | e.g. 90 |
+
+## Exercise library
+
+Built-in exercises seeded from [free-exercise-db](https://github.com/yuhonas/free-exercise-db), plus each user's custom exercises. Built-in rows have no owner and are read-only. To change one, you duplicate it into a custom exercise, or attach a personal note.
+
+### `exercises`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `user_id` | text, null | FK → `users`. Null for built-in exercises |
+| `based_on_exercise_id` | uuid, null | FK → `exercises`. Set when you duplicate an exercise to make your own version |
+| `name` | text | e.g. Clamshell, Bird dog, Hamstring stretch |
+| `description` | text | |
+| `instructions` | text | Step-by-step how-to |
+| `tracks_reps` | boolean | Default metrics. These pre-fill a new entry in a workout, e.g. a plank tracks duration, a goblet squat tracks reps + weight |
+| `tracks_duration` | boolean | |
+| `tracks_weight` | boolean | |
+| `tracks_distance` | boolean | |
+| `default_sides` | `sides` | Pre-fills a new entry in a workout, e.g. clamshell = `each_side`, bird dog = `alternating` |
+| `equipment` | text | e.g. band, dumbbell, none |
+| `muscles` | text[] | Stored as JSON text in the phone's SQLite copy |
+| `source` | `exercise_source` | |
+| `source_ref` | text, null | The ID in the source dataset, used for re-imports. A re-import never touches custom exercises or notes |
+
+### `exercise_media`
+
+Images and videos for an exercise. A separate table because an exercise can have several.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `exercise_id` | uuid | FK → `exercises` |
+| `kind` | `media_kind` | |
+| `url` | text | |
+| `position` | int | Display order |
+| `attribution` | text, null | Credit line, if the license requires one |
+
+### `exercise_notes`
+
+A user's personal note on any exercise, built-in or custom. Survives library re-imports.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `user_id` | text | FK → `users` |
+| `exercise_id` | uuid | FK → `exercises`. Unique together with `user_id`: one note per user per exercise |
+| `note` | text | e.g. PT: keep hips stacked, don't roll back |
+
+## Workout plans
+
+What you intend to do; built mostly on the laptop. Workouts and blocks are both versioned (see Conventions). Blocks are shared: one block can be placed in many workouts, and editing it updates all of them.
+
+### `workouts`
+
+One version of a named plan, e.g. "PT routine".
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK. Identifies one version |
+| `user_id` | text | FK → `users` |
+| `name` | text | |
+| `notes` | text, null | |
+| `superseded_by` | uuid, null | FK → `workouts`. The next version. Null on the latest |
+| `is_current` | boolean, generated | `= superseded_by IS NULL`. Lists filter on this |
+| `archived_at` | timestamptz, null | Hides a plan you're done with. Separate from versioning |
+
+### `workout_blocks`
+
+Places a block in a workout version, in order. Also holds the two settings that depend on the workout rather than the block.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `workout_id` | uuid | FK → `workouts`. One specific version |
+| `block_id` | uuid | FK → `blocks`. One specific block version, pinned |
+| `position` | int | Order within the workout |
+| `rounds_override` | int, null | For this workout only, e.g. 1 round as a warm-up. Null = the block's `rounds` |
+| `rest_after_block_s_override` | int, null | Rest before the next block in this workout. Null = `users.default_rest_after_block_s` |
+
+### `blocks`
+
+One version of a reusable block: a circuit repeated for N rounds, or straight sets.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK. Identifies one version |
+| `user_id` | text | FK → `users` |
+| `name` | text | e.g. Static stretching |
+| `flow` | `block_flow` | `circuit`: A, B, C, then repeat. `straight_sets`: all sets of A, then B |
+| `rounds` | int | Circuit rounds, or sets per exercise for straight sets |
+| `lead_in_s_override` | int, null | Null = account default |
+| `switch_sides_s_override` | int, null | Null = account default |
+| `rest_after_exercise_s_override` | int, null | Applies to every exercise in the block. Null = account default |
+| `rest_between_rounds_s_override` | int, null | Replaces the last exercise's rest at the end of each round. Null = account default |
+| `superseded_by` | uuid, null | FK → `blocks`. The next version |
+| `is_current` | boolean, generated | `= superseded_by IS NULL` |
+| `based_on_block_id` | uuid, null | FK → `blocks`. Set when you fork a shared block into an independent one |
+| `archived_at` | timestamptz, null | |
+
+CrossFit phase (added by migration then): `time_cap_s`, `interval_s`, `work_s`, `rest_s` (int, null) for AMRAP length or For Time cap, EMOM interval, and Tabata work/rest.
+
+### `block_exercises`
+
+One exercise inside a block version, with its targets and timing.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `block_id` | uuid | FK → `blocks`. One specific block version |
+| `exercise_id` | uuid | FK → `exercises` |
+| `position` | int | Order within the block |
+| `tracks_reps`, `tracks_duration`, `tracks_weight`, `tracks_distance` | boolean | Which metrics this entry uses. Copied from the exercise when added; editable |
+| `target_reps` | int, null | Exact target, or the low end of a range |
+| `target_reps_max` | int, null | High end of a range, e.g. 10–15 reps. Null means exact |
+| `target_duration_s` | int, null | A hold or a timed effort. Always exact, because the timer counts down from it |
+| `sides` | `sides` | Copied from `exercises.default_sides` when added; editable |
+| `lead_in_s_override` | int, null | Null = the block's override, then the account default |
+| `switch_sides_s_override` | int, null | Same fallback |
+| `rest_after_exercise_s_override` | int, null | Same fallback |
+| `notes` | text, null | e.g. keep knee soft |
+
+Phase 2 (heavier lifting), added by migration then: `target_weight_kg` (numeric(9,4), null) and `target_weight_unit` (`weight_unit`, null), the unit the target was written in.
+Phase 3 (running and cycling): `target_distance_m` (int, null) and `target_distance_unit` (`distance_unit`, null). Pace is calculated, not stored.
+
+## Sessions and logs
+
+What actually happened. Written on the phone and uploaded from the outbox when there's signal. Only the phone edits a session, so there are no sync conflicts. Starting a session copies the workout version's blocks and exercises, with every timer setting resolved to a number.
+
+A run or ride logged after the fact is an ad-hoc session: `workout_id` is null, with one block holding one exercise ("Run", "Ride") that tracks distance and duration. Splits, if entered, are `set_logs` rows.
+
+### `sessions`
+
+One workout as performed on a given day. Also stores where you are, so a paused workout can resume.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `user_id` | text | FK → `users` |
+| `workout_id` | uuid, null | FK → `workouts`. The exact version you started from. Null for an ad-hoc session |
+| `name` | text | Copied from the workout |
+| `status` | `session_status` | |
+| `started_at` | timestamptz | |
+| `ended_at` | timestamptz, null | |
+| `resume_session_exercise_id` | uuid, null | FK → `session_exercises`. Where to pick up |
+| `resume_round` | int, null | |
+| `resume_side` | `side`, null | |
+| `notes` | text, null | |
+
+### `session_blocks`
+
+Copy of a block, made when the session starts. Blocks can be reordered for today by changing `position`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `session_id` | uuid | FK → `sessions` |
+| `source_block_id` | uuid, null | FK → `blocks`. The exact block version it came from. Null for ad-hoc blocks |
+| `position` | int | Today's order. Starts as the plan's order |
+| `name` | text | |
+| `flow` | `block_flow` | |
+| `rounds` | int | Resolved: `workout_blocks.rounds_override`, else `blocks.rounds` |
+| `rest_between_rounds_s` | int | Resolved: block override, else account default |
+| `rest_after_block_s` | int | Resolved: `workout_blocks` override, else account default |
+
+CrossFit phase: the resolved block timing columns (`time_cap_s`, `interval_s`, `work_s`, `rest_s`), plus block-level scores `result_rounds`, `result_reps`, `result_time_s` (int, null) for AMRAP rounds + reps and For Time results.
+
+### `session_exercises`
+
+Copy of a block exercise for today. Swaps, skips and reordering change this row, never the plan.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `session_block_id` | uuid | FK → `session_blocks`. Change it to move an exercise to another block for today |
+| `exercise_id` | uuid | FK → `exercises` |
+| `source_block_exercise_id` | uuid, null | FK → `block_exercises`. Null if added today |
+| `position` | int | Today's order within the block. Reorder by renumbering |
+| `tracks_reps`, `tracks_duration`, `tracks_weight`, `tracks_distance` | boolean | Copied from the plan; editable for today |
+| `target_reps`, `target_reps_max`, `target_duration_s` | int, null | Copied from the plan; editable for today. Phase 2 and 3 add the weight and distance targets and units, as on `block_exercises` |
+| `sides` | `sides` | Copied from the plan; editable for today |
+| `lead_in_s` | int | Resolved: exercise override → block override → account default |
+| `switch_sides_s` | int | Resolved, same chain |
+| `rest_after_exercise_s` | int | Resolved, same chain. At the end of a circuit round, the round rest replaces it |
+| `notes` | text, null | |
+| `status` | `session_exercise_status` | |
+| `replaces_session_exercise_id` | uuid, null | FK → `session_exercises`. Set on the replacement when you swap; the original gets status `swapped_out` |
+
+### `set_logs`
+
+One row per completed piece of work: a round of reps, or one side of a hold. Progress charts are calculated from this table on the fly (best and total reps, longest hold, heaviest set, volume, estimated one-rep max, distance and pace). Nothing derived is stored.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `session_exercise_id` | uuid | FK → `session_exercises` |
+| `round` | int | 1, 2, 3… |
+| `side` | `side`, null | Set for `each_side` (two rows per round, left first). Null for `both_together` and `alternating` |
+| `reps` | int, null | Actual reps done |
+| `duration_s` | int, null | Actual hold or effort time |
+| `completed_at` | timestamptz | Also records the order things were actually done in, even after reordering |
+
+Phase 2: `weight_kg` (numeric(9,4), null), always kg, and `weight_unit` (`weight_unit`, null), the unit it was entered in, switchable per set.
+Phase 3: `distance_m` (int, null), always metres, and `distance_unit` (`distance_unit`, null).
+
+## Planned later
+
+| When | Change |
+|---|---|
+| Phase 2: heavier lifting | Weight columns on `block_exercises`, `session_exercises` and `set_logs` |
+| Phase 3: running and cycling | Distance columns on the same three tables. Structured runs need nothing else, e.g. 6 × 400 m is a `straight_sets` block with 6 rounds and a 400 m target |
+| CrossFit | New `block_flow` values, timing columns on `blocks` and `session_blocks`, block-level results on `session_blocks` |
+| Garmin / Strava import | New `external_activities` table: source, the activity's ID there, the raw file, and the `session_id` it belongs to |
+| Full offline-first sync | No schema change; device UUIDs, `updated_at` and soft deletes are already in place |
+
+## Not yet decided
+
+- Indexes and unique constraints beyond `exercise_notes (user_id, exercise_id)`
+- Where custom exercise images and videos are stored (likely a Cloud Storage bucket)
+- free-exercise-db image licensing, which needs confirming before redistributing images
+
+## Decision log
+
+| Date | Decision |
+|---|---|
+| 2026-10-09 | Sessions copy the plan when they start; today's order, swaps and skips change only the copy |
+| 2026-10-09 | Typed columns per metric, in standard units, with `tracks_*` flags |
+| 2026-10-09 | Rep ranges via `target_reps_max`; durations stay exact for the timer |
+| 2026-10-09 | Timer settings fall back exercise → block → account; added lead-in and rest after a block |
+| 2026-10-09 | Built-in exercises are read-only; added `exercise_notes` and `based_on_exercise_id` |
+| 2026-10-09 | Whole-workout versioning with `superseded_by` / `is_current`, plus `archived_at` |
+| 2026-10-09 | Blocks are shared between workouts; workouts pin exact block versions, and block edits create new workout versions |
+| 2026-10-09 | Rounds and rest after a block can be set per workout on `workout_blocks` |
+| 2026-10-10 | CrossFit formats planned as block flows with block-level results; no change until that phase |
+| 2026-10-10 | Units switchable per set; stored in kg and metres plus the unit entered |
+| 2026-10-10 | Running and cycling logged as ad-hoc sessions; no schema change |
+| 2026-10-10 | Progress calculated from `set_logs`; no effort rating |
+| 2026-10-10 | Naming rule `default_<name>` / `<name>_override` / `<name>`; `rounds` → `rounds_override` |
+| 2026-10-10 | `per_side` replaced by `sides`: `both_together`, `each_side`, `alternating` |
+| 2026-10-10 | Foreign key naming: `<target>_id`, a role prefix for second or self links, `superseded_by` as the one exception |

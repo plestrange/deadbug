@@ -1,0 +1,458 @@
+<title>Workout Tracker Data Model</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a single working column. Decisions and the diagram come first, then table specs grouped by zone, then the question queue. */
+:root {
+  --bg: #f5f7f6;
+  --surface: #ffffff;
+  --fg: #1d2523;
+  --muted: #5d6b67;
+  --line: #d9e0dd;
+  --accent: #0f7a6c;
+  --z-users: #6b7280;
+  --z-library: #2f6db5;
+  --z-plans: #0f7a6c;
+  --z-sessions: #b86a12;
+  --t-users: #eceef1;
+  --t-library: #e2ebf7;
+  --t-plans: #dcefeb;
+  --t-sessions: #f7e9d6;
+  --edge: #8a9893;
+  --chip-bg: #e8eeec;
+  --draft: #8a5a00;
+  --draft-bg: #fbf0d9;
+  --decided: #1d6b3a;
+  --decided-bg: #dff1e5;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Barlow", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141a19; --surface: #1c2423; --fg: #e4ebe8; --muted: #9aa9a4; --line: #2f3a38;
+    --accent: #3fbfac; --z-users: #9ca3af; --z-library: #6fa4e6; --z-plans: #3fbfac; --z-sessions: #e3a052;
+    --t-users: #2a2f36; --t-library: #1d2d43; --t-plans: #163a35; --t-sessions: #3b2b18; --edge: #6d7c78;
+    --chip-bg: #26302e; --draft: #f0c46a; --draft-bg: #3a2f17; --decided: #7fd69e; --decided-bg: #1c3526;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141a19; --surface: #1c2423; --fg: #e4ebe8; --muted: #9aa9a4; --line: #2f3a38;
+  --accent: #3fbfac; --z-users: #9ca3af; --z-library: #6fa4e6; --z-plans: #3fbfac; --z-sessions: #e3a052;
+  --t-users: #2a2f36; --t-library: #1d2d43; --t-plans: #163a35; --t-sessions: #3b2b18; --edge: #6d7c78;
+  --chip-bg: #26302e; --draft: #f0c46a; --draft-bg: #3a2f17; --decided: #7fd69e; --decided-bg: #1c3526;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.5; }
+.wrap { max-width: 1260px; margin: 0 auto; padding-inline: 16px; padding-block: 32px 64px; display: grid; gap: 40px; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: 2.6rem; line-height: 1.05; }
+h2 { font-size: 1.7rem; }
+h3 { font-size: 1.25rem; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+header { display: grid; gap: 10px; }
+.lede { color: var(--muted); font-size: 1.05rem; }
+section { display: grid; gap: 16px; min-width: 0; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+.pill { display: inline-block; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.draft { color: var(--draft); background: var(--draft-bg); }
+.pill.decided { color: var(--decided); background: var(--decided-bg); }
+.pill.open { color: var(--muted); background: var(--chip-bg); }
+.pill.current { color: var(--bg); background: var(--accent); }
+
+.conventions { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.conventions li { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: baseline; }
+.conventions li > div { min-width: 0; }
+
+.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; overflow-x: auto; }
+.diagram svg { display: block; width: 100%; min-width: 900px; height: auto; }
+.legend svg { display: inline-block; vertical-align: middle; }
+.dg-frame { fill: var(--surface); stroke: var(--zc); stroke-width: 1.5; }
+.dg-head { fill: var(--zt); }
+.dg-name { fill: var(--zc); font-family: var(--font-mono); font-weight: 500; font-size: 13px; }
+.dg-field { fill: var(--muted); font-family: var(--font-mono); font-size: 10.5px; }
+.dg-edge { fill: none; stroke: var(--edge); stroke-width: 1.4; }
+.dg-edge.copy { stroke-dasharray: 5 4; }
+.dg-lbl { fill: var(--muted); font-family: var(--font-body); font-size: 11px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.dg-note { fill: var(--muted); font-family: var(--font-body); font-size: 11px; font-style: italic; }
+.z-users { --zc: var(--z-users); --zt: var(--t-users); }
+.z-library { --zc: var(--z-library); --zt: var(--t-library); }
+.z-plans { --zc: var(--z-plans); --zt: var(--t-plans); }
+.z-sessions { --zc: var(--z-sessions); --zt: var(--t-sessions); }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 0.9rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+.zone { display: grid; gap: 14px; }
+.zone-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; border-bottom: 2px solid var(--zc); padding-bottom: 6px; }
+.zone-head h3 { color: var(--zc); }
+.zone-head p { color: var(--muted); font-size: 0.95rem; }
+.tables { display: grid; gap: 16px; }
+.tbl { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--zc); border-radius: 6px; padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+.tbl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.tbl-head code { font-size: 1.02rem; font-weight: 500; }
+.tbl-why { color: var(--muted); font-size: 0.95rem; }
+.cols { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 10px 6px 0; border-bottom: 1px solid var(--line); }
+td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td:first-child { white-space: nowrap; }
+td.type { color: var(--muted); white-space: nowrap; }
+.key { font-size: 0.7rem; font-weight: 600; color: var(--accent); margin-left: 6px; }
+
+.questions { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; counter-reset: q; }
+.questions li { display: grid; grid-template-columns: 2.2rem 1fr auto; gap: 10px; align-items: baseline; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.questions li.is-current { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.questions .n { font-family: var(--font-display); font-weight: 700; font-size: 1.2rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.questions .q { min-width: 0; }
+.questions .q small { display: block; color: var(--muted); font-size: 0.9rem; }
+.log { display: grid; gap: 8px; }
+.log div { display: grid; grid-template-columns: 6.5rem 1fr; gap: 12px; font-size: 0.95rem; }
+.log time { color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  h1 { font-size: 2.1rem; }
+  .questions li { grid-template-columns: 1.6rem 1fr; }
+  .questions li .pill { grid-column: 2; justify-self: start; }
+  .log div { grid-template-columns: 1fr; gap: 2px; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Workout tracker · Postgres schema · draft v0</div>
+    <h1>Workout Tracker Data Model</h1>
+    <p class="lede">The working copy of the database design, updated as we answer each question. A first draft built from the requirements. Every table is still open to change.</p>
+  </header>
+
+  <section>
+    <h2>Conventions</h2>
+    <ul class="conventions">
+      <li><span class="pill decided">Decided</span><div><b>IDs are UUIDs generated on the device</b>, so the phone can create records offline without asking the server.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Every table has <code>created_at</code>, <code>updated_at</code> and <code>deleted_at</code></b>. Nothing is hard-deleted, which keeps full offline sync possible later. These columns are left out of the specs below.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Everything a person owns carries <code>user_id</code></b> (the Firebase user ID), so open-sourcing for other users needs no schema change.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Foreign keys are named <code>&lt;singular of target table&gt;_id</code></b>, so the table they point to is obvious from the name: <code>workout_id → workouts</code>, <code>session_block_id → session_blocks</code>. Same rule as cash-flow-state. When a table needs a second link to the same table, or a link back to itself, a role goes in front and the target stays at the end: <code>source_block_id</code>, <code>based_on_exercise_id</code>, <code>replaces_session_exercise_id</code>, <code>resume_session_exercise_id</code>. The one exception is <code>superseded_by</code>, named for its role as in cash-flow-state; it always points to the same table.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Each metric gets its own typed column</b> (<code>reps</code>, <code>duration_s</code>, <code>weight_kg</code>, <code>distance_m</code>), with <code>tracks_*</code> booleans saying which ones an exercise uses. A new metric means one migration. Booleans rather than an array, because they work the same in Postgres and in SQLite on the phone.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>A version never changes.</b> Workouts and blocks are versioned with <code>superseded_by</code> and <code>is_current</code>, as in cash-flow-state. Editing a block creates a new block version and a new version of every current workout that uses it, in one transaction. Archived workouts are included, so un-archiving one gives you the latest blocks.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Timer settings fall back from exercise to block to account.</b> An empty value in the plan means "use the level above." Two settings belong to a block's place in a workout instead: rounds and rest after the block. The session copy stores the resolved numbers.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>One base name per setting, with its role in the name:</b> <code>default_&lt;name&gt;</code> on users, <code>&lt;name&gt;_override</code> in plans (nullable, falls back), plain <code>&lt;name&gt;</code> in sessions (resolved, never null). For example <code>default_lead_in_s</code> → <code>lead_in_s_override</code> → <code>lead_in_s</code>. A block's own <code>rounds</code> stays plain because it isn't an override.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Stored in standard units: seconds, kilograms, metres</b>, with the suffix in the column name. Next to each weight or distance, a <code>*_unit</code> column records the unit you entered it in, so 45 lb shows back as 45 lb while charts and comparisons use kg. Conversion happens in one shared function on each side (Dart and Python), with enough stored precision (4 decimals for kg) that values round-trip exactly at display precision.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Units can be switched at any time during a workout</b>, per set. The phone defaults each exercise to the unit you last used for it (read from <code>set_logs</code>), else your account default.</div></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>How the tables connect</h2>
+    <div class="legend">
+      <span><i class="swatch" style="background:var(--z-users)"></i>Users</span>
+      <span><i class="swatch" style="background:var(--z-library)"></i>Exercise library</span>
+      <span><i class="swatch" style="background:var(--z-plans)"></i>Workout plans</span>
+      <span><i class="swatch" style="background:var(--z-sessions)"></i>Sessions and logs</span>
+      <span><svg width="34" height="12" aria-hidden="true"><path class="dg-edge" d="M2 6H24M24 6L32 1M24 6L32 11M24 6H32"/></svg>One to many (forked end = many)</span>
+      <span><svg width="34" height="12" aria-hidden="true"><path class="dg-edge copy" d="M2 6H32"/></svg>Copied into when a session starts</span>
+      <span><svg width="22" height="16" aria-hidden="true"><path class="dg-edge" d="M4 15C4 2 20 2 20 12"/></svg>Points to another row of the same table</span>
+    </div>
+    <div class="diagram"><svg id="erd" viewBox="0 0 1240 640" role="img" aria-label="Diagram of the workout tracker tables and how they connect"></svg></div>
+    <p class="lede">Top row is the plan, middle row is a session, right column is the exercise library. A <b>workout</b> is made of <b>blocks</b> (a circuit or straight sets), and each block holds <b>exercises</b> with their targets. Starting a workout creates a <b>session</b> with its own copy of the plan, so today's swaps and skips change only the copy. Every rep, hold or side you complete is a row in <b>set_logs</b>. Lines to <b>users</b> are left out to keep the diagram readable; every table with <code>user_id</code> belongs to a user.</p>
+  </section>
+
+  <section id="tables">
+    <h2>Tables</h2>
+  </section>
+
+  <section>
+    <h2>Questions to work through</h2>
+    <p class="lede">One at a time, in this order. Each answer updates the diagram and tables above.</p>
+    <ol class="questions" id="questions"></ol>
+  </section>
+
+  <section>
+    <h2>Change log</h2>
+    <div class="log">
+      <div><time>2026-10-11</time><span>Written up as docs/data-model.md. Added: session_blocks also copies the CrossFit timing columns in that phase.</span></div>
+      <div><time>2026-10-10</time><span>Foreign key naming decided: &lt;target&gt;_id, with a role prefix for second or self links; superseded_by is the one exception. All 24 existing foreign keys already follow it.</span></div>
+      <div><time>2026-10-10</time><span>Replaced per_side (true/false) with sides: both_together | each_side | alternating. No one-side-only, start side or per-side targets.</span></div>
+      <div><time>2026-10-10</time><span>Renamed override columns: rounds → rounds_override, timer settings → *_override in plans. Aligned names across levels (rest_after_exercise_s, rest_after_block_s).</span></div>
+      <div><time>2026-10-10</time><span>Progress decided: calculated from set_logs, no effort rating. All planned questions answered.</span></div>
+      <div><time>2026-10-10</time><span>Running and cycling decided: no schema change. Logged as ad-hoc sessions; imports come later.</span></div>
+      <div><time>2026-10-10</time><span>Units: weight and distance stay in kg and metres, with a *_unit column recording what you entered. users.units split into default_weight_unit and default_distance_unit.</span></div>
+      <div><time>2026-10-10</time><span>Diagram redrawn: colored by zone, laid out in a grid so lines don't cross. Lines to users left out.</span></div>
+      <div><time>2026-10-10</time><span>Q10 decided: CrossFit formats planned as new block flows, block timing columns and block-level results. No change until that phase.</span></div>
+      <div><time>2026-10-09</time><span>Q9 decided: workout_blocks gets rounds and rest_after_block_s; rest_after_block_s removed from blocks.</span></div>
+      <div><time>2026-10-09</time><span>Q8 decided: placements pin an exact block version; block edits cascade new workout versions (archived ones included).</span></div>
+      <div><time>2026-10-09</time><span>Q7 decided: blocks are shared between workouts. Proposed: new versioned blocks table; workout_blocks becomes the placement of a block in a workout. 13 tables.</span></div>
+      <div><time>2026-10-09</time><span>Q6 decided: whole-workout versioning with superseded_by and is_current; archived_at for hiding. Sessions point at the exact version. New question on reusable blocks.</span></div>
+      <div><time>2026-10-09</time><span>Q5 decided: built-in exercises are read-only. Added exercise_notes and exercises.based_on_exercise_id. Now 12 tables.</span></div>
+      <div><time>2026-10-09</time><span>Q4 decided: timer settings fall back exercise → block → account. Added get-ready (lead_in_s) and rest between blocks. Session copies hold resolved values.</span></div>
+      <div><time>2026-10-09</time><span>Q3 decided: added target_reps_max for rep ranges. Durations stay exact.</span></div>
+      <div><time>2026-10-09</time><span>Q2 decided: typed columns per metric in standard units; reps-or-time measure replaced by tracks_* flags. Added users.units. New question on target ranges.</span></div>
+      <div><time>2026-10-09</time><span>Q1 decided: sessions copy the plan. Today's order of blocks and exercises can be changed, including moving an exercise to another block.</span></div>
+      <div><time>2026-10-09</time><span>Draft v0 from the requirements: 4 zones, 11 tables.</span></div>
+    </div>
+  </section>
+</div>
+
+<script>
+const ZONES = [
+  { key: "users", color: "--z-users", title: "Users", blurb: "Who owns the data. One row per Firebase account." , tables: [
+    { name: "users", status: "draft", why: "Created the first time someone signs in with Google.", cols: [
+      ["id", "text", "PK", "Firebase user ID, not a UUID, so it matches the sign-in token directly"],
+      ["email", "text", "", ""],
+      ["display_name", "text", "", ""],
+      ["default_weight_unit", "enum", "", "kg | lb. Used when an exercise has no unit history yet"],
+      ["default_distance_unit", "enum", "", "km | mi. Separate from weight, e.g. lift in lb, run in km"],
+      ["default_lead_in_s", "int", "", "Get-ready countdown before a timed hold. e.g. 5"],
+      ["default_switch_sides_s", "int", "", "Pause between left and right. e.g. 5"],
+      ["default_rest_after_exercise_s", "int", "", "e.g. 30"],
+      ["default_rest_between_rounds_s", "int", "", "e.g. 60"],
+      ["default_rest_after_block_s", "int", "", "e.g. 90"],
+    ]},
+  ]},
+  { key: "library", color: "--z-library", title: "Exercise library", blurb: "Built-in exercises seeded from free-exercise-db, plus your own custom ones.", tables: [
+    { name: "exercises", status: "draft", why: "One row per exercise. Built-in rows have no owner and are read-only; custom rows belong to a user and are fully editable.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["user_id", "text, null", "FK", "→ users. Null for built-in exercises"],
+      ["based_on_exercise_id", "uuid, null", "FK", "→ exercises. Set when you duplicate an exercise to make your own version"],
+      ["name", "text", "", "e.g. Clamshell, Bird dog, Hamstring stretch"],
+      ["description", "text", "", ""],
+      ["instructions", "text", "", "Step-by-step how-to"],
+      ["tracks_reps, tracks_duration, tracks_weight, tracks_distance", "boolean ×4", "", "Default metrics; pre-fill a new entry in a workout. e.g. a plank tracks duration, a goblet squat tracks reps + weight"],
+      ["default_sides", "enum", "", "both_together | each_side | alternating. Pre-fills a new entry in a workout. e.g. clamshell = each_side, bird dog = alternating"],
+      ["equipment", "text", "", "e.g. band, dumbbell, none"],
+      ["muscles", "text[]", "", ""],
+      ["source", "enum", "", "free_exercise_db | custom"],
+      ["source_ref", "text, null", "", "The ID in the source dataset, for re-imports"],
+    ]},
+    { name: "exercise_media", status: "draft", why: "Images and videos for an exercise. Separate table because an exercise can have several.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["exercise_id", "uuid", "FK", "→ exercises"],
+      ["kind", "enum", "", "image | video"],
+      ["url", "text", "", ""],
+      ["position", "int", "", "Display order"],
+      ["attribution", "text, null", "", "Credit line, if the license requires one"],
+    ]},
+    { name: "exercise_notes", status: "decided", why: "Your personal notes on any exercise, built-in or custom. Survives library re-imports.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["user_id", "text", "FK", "→ users"],
+      ["exercise_id", "uuid", "FK", "→ exercises. One note per user per exercise (unique pair)"],
+      ["note", "text", "", "e.g. PT: keep hips stacked, don't roll back"],
+    ]},
+  ]},
+  { key: "plans", color: "--z-plans", title: "Workout plans", blurb: "What you intend to do. Built mostly on the laptop.", tables: [
+    { name: "workouts", status: "decided", why: "One version of a named plan, e.g. \"PT routine\". Saving an edit creates a new version (the workout row plus its placements) and points the old one at it, as in cash-flow-state.", cols: [
+      ["id", "uuid", "PK", "Identifies one version"],
+      ["user_id", "text", "FK", "→ users"],
+      ["name", "text", "", ""],
+      ["notes", "text, null", "", ""],
+      ["superseded_by", "uuid, null", "FK", "→ workouts. The next version. Null on the latest"],
+      ["is_current", "boolean, generated", "", "= superseded_by IS NULL. Lists filter on this"],
+      ["archived_at", "timestamptz, null", "", "Hides a plan you're done with. Separate from versioning"],
+    ]},
+    { name: "workout_blocks", status: "decided", why: "Places a block in a workout version, in order. The same block can be placed in many workouts.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["workout_id", "uuid", "FK", "→ workouts. One specific version"],
+      ["block_id", "uuid", "FK", "→ blocks. One specific block version, pinned"],
+      ["position", "int", "", "Order within the workout"],
+      ["rounds_override", "int, null", "", "For this workout only, e.g. 1 round as a warm-up. Null = the block's rounds"],
+      ["rest_after_block_s_override", "int, null", "", "Rest before the next block in this workout. Null = account default"],
+    ]},
+    { name: "blocks", status: "decided", why: "One version of a reusable block: a circuit repeated for N rounds, or straight sets. Versioned like workouts. Saving an edit also creates a new version of every current workout that uses it, in the same transaction.", cols: [
+      ["id", "uuid", "PK", "Identifies one version"],
+      ["user_id", "text", "FK", "→ users"],
+      ["name", "text", "", "e.g. Static stretching"],
+      ["flow", "enum", "", "circuit (A, B, C, then repeat) | straight_sets (all sets of A, then B). Later: amrap | emom | for_time | intervals"],
+      ["rounds", "int", "", "Circuit rounds, or sets per exercise for straight sets"],
+      ["lead_in_s_override", "int, null", "", "Null = account default"],
+      ["switch_sides_s_override", "int, null", "", "Null = account default"],
+      ["rest_after_exercise_s_override", "int, null", "", "Applies to every exercise in the block. Null = account default"],
+      ["rest_between_rounds_s_override", "int, null", "", "Replaces the last exercise's rest at the end of each round. Null = account default"],
+      ["time_cap_s, interval_s, work_s, rest_s", "int, null ×4", "", "CrossFit phase: AMRAP length or For Time cap, EMOM interval, Tabata work/rest"],
+      ["superseded_by", "uuid, null", "FK", "→ blocks. The next version"],
+      ["is_current", "boolean, generated", "", "= superseded_by IS NULL"],
+      ["based_on_block_id", "uuid, null", "FK", "→ blocks. Set when you fork a shared block into an independent one"],
+      ["archived_at", "timestamptz, null", "", ""],
+    ]},
+    { name: "block_exercises", status: "draft", why: "One exercise inside a block, with its targets and timing.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["block_id", "uuid", "FK", "→ blocks. One specific block version"],
+      ["exercise_id", "uuid", "FK", "→ exercises"],
+      ["position", "int", "", "Order within the block"],
+      ["tracks_reps, tracks_duration, tracks_weight, tracks_distance", "boolean ×4", "", "Which metrics this entry uses. Any combination"],
+      ["target_reps", "int, null", "", "Exact target, or the low end of a range"],
+      ["target_reps_max", "int, null", "", "High end of a range, e.g. 10–15 reps. Null means exact"],
+      ["target_duration_s", "int, null", "", "A hold, or a timed effort. Always exact, because the timer counts down from it"],
+      ["target_weight_kg", "numeric(9,4), null", "", "Phase 2 (heavier lifting); column added by migration then. Always kg"],
+      ["target_weight_unit", "enum, null", "", "kg | lb. The unit the target was written in, e.g. 45 lb, shown back the same way"],
+      ["target_distance_m", "int, null", "", "Phase 3 (running and cycling). Always metres. Pace is calculated, not stored"],
+      ["target_distance_unit", "enum, null", "", "km | mi | m"],
+      ["sides", "enum", "", "both_together (one timer) | each_side (left, switch countdown, right) | alternating (one continuous set, reps counted across both sides). Copied from the exercise's default when added; editable"],
+      ["lead_in_s_override", "int, null", "", "Null = the block's override, then the account default"],
+      ["switch_sides_s_override", "int, null", "", "Same fallback"],
+      ["rest_after_exercise_s_override", "int, null", "", "Same fallback"],
+      ["notes", "text, null", "", "e.g. keep knee soft"],
+    ]},
+  ]},
+  { key: "sessions", color: "--z-sessions", title: "Sessions and logs", blurb: "What actually happened. Written on the phone, offline-first, uploaded from the outbox.", tables: [
+    { name: "sessions", status: "draft", why: "One workout as performed on a given day. Also stores where you are, so you can resume.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["user_id", "text", "FK", "→ users"],
+      ["workout_id", "uuid, null", "FK", "→ workouts. The exact version you started from. Null for an ad-hoc session, e.g. a run logged afterwards"],
+      ["name", "text", "", "Copied from the workout"],
+      ["status", "enum", "", "in_progress | paused | completed | abandoned"],
+      ["started_at", "timestamptz", "", ""],
+      ["ended_at", "timestamptz, null", "", ""],
+      ["resume_session_exercise_id", "uuid, null", "FK", "→ session_exercises. Where to pick up"],
+      ["resume_round", "int, null", "", ""],
+      ["resume_side", "enum, null", "", "left | right"],
+      ["notes", "text, null", "", ""],
+    ]},
+    { name: "session_blocks", status: "decided", why: "Copy of a workout block, made when the session starts. Blocks can be reordered for today by changing position.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["session_id", "uuid", "FK", "→ sessions"],
+      ["source_block_id", "uuid, null", "FK", "→ blocks. The exact block version it came from"],
+      ["position", "int", "", "Today's order. Starts as the plan's order; you can change it"],
+      ["name", "text", "", ""],
+      ["flow", "enum", "", "circuit | straight_sets"],
+      ["rounds", "int", "", "Resolved: workout_blocks.rounds_override, else blocks.rounds"],
+      ["rest_between_rounds_s", "int", "", "Resolved: the actual number, never null"],
+      ["rest_after_block_s", "int", "", "Resolved: workout_blocks override, else account default"],
+      ["time_cap_s, interval_s, work_s, rest_s", "int, null ×4", "", "CrossFit phase: resolved copies of the block's timing"],
+      ["result_rounds, result_reps, result_time_s", "int, null ×3", "", "CrossFit phase: score for the whole block (AMRAP rounds + reps, For Time time)"],
+    ]},
+    { name: "session_exercises", status: "decided", why: "Copy of a block exercise for today. Swaps, skips and reordering change this row, never the plan.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["session_block_id", "uuid", "FK", "→ session_blocks. Change it to move an exercise to another block for today"],
+      ["exercise_id", "uuid", "FK", "→ exercises"],
+      ["source_block_exercise_id", "uuid, null", "FK", "→ block_exercises. Null if added today"],
+      ["position", "int", "", "Today's order within the block. Reorder by renumbering; only the phone edits a session, so there are no sync conflicts"],
+      ["tracks_*, target_*, sides, notes", "…", "", "Same columns as block_exercises, including the target units. Copied from the plan; can be edited for today"],
+      ["lead_in_s, switch_sides_s, rest_after_exercise_s", "int ×3", "", "Resolved when the session starts (exercise → block → account), so the timer reads one number"],
+      ["status", "enum", "", "pending | done | skipped | swapped_out"],
+      ["replaces_session_exercise_id", "uuid, null", "FK", "→ session_exercises. Set on the replacement when you swap"],
+    ]},
+    { name: "set_logs", status: "draft", why: "One row per completed piece of work: a round of reps, or one side of a hold. Progress charts read from here.", cols: [
+      ["id", "uuid", "PK", ""],
+      ["session_exercise_id", "uuid", "FK", "→ session_exercises"],
+      ["round", "int", "", "1, 2, 3…"],
+      ["side", "enum, null", "", "left | right for each_side (two rows per round, left first). Null for both_together and alternating"],
+      ["reps", "int, null", "", "Actual reps done"],
+      ["duration_s", "int, null", "", "Actual hold or effort time"],
+      ["weight_kg", "numeric(9,4), null", "", "Phase 2. Always kg, converted from what you entered"],
+      ["weight_unit", "enum, null", "", "kg | lb. What you entered it in. Switchable per set mid-workout"],
+      ["distance_m", "int, null", "", "Phase 3. Always metres"],
+      ["distance_unit", "enum, null", "", "km | mi | m. What you entered it in"],
+      ["completed_at", "timestamptz", "", "Also records the order you actually did things in, even if you reordered mid-workout"],
+    ]},
+  ]},
+];
+
+const QUESTIONS = [
+  ["Does a session copy the plan when it starts, or point at the live plan?", "Copy. Today's swaps, skips and reordering change only the copy.", "decided"],
+  ["How should targets be stored so weight, distance and pace fit in later?", "Typed columns per metric, in standard units, with tracks_* flags.", "decided"],
+  ["Do targets need ranges, like 8–12 reps or 30–45 s?", "Rep ranges yes (target_reps_max). Durations stay exact for the timer.", "decided"],
+  ["Where do rest and switch-side times live?", "Account defaults, overridden per block, then per exercise. Resolved into the session copy.", "decided"],
+  ["How do built-in and custom exercises relate?", "Built-ins read-only. Personal notes on any exercise; duplicate to make your own version.", "decided"],
+  ["Do workout plans need version history?", "Yes: whole-workout versions via superseded_by, cash-flow-state style. Plus archived_at.", "decided"],
+  ["Are blocks reusable between workouts?", "Yes, shared: editing a block updates every workout that uses it.", "decided"],
+  ["How does a workout point at a shared block?", "Pinned to an exact block version. Editing a block creates new versions of the workouts that use it.", "decided"],
+  ["Can a workout adjust a shared block, e.g. fewer rounds?", "Yes: rounds and rest after the block can be set per workout. Everything else stays shared.", "decided"],
+  ["How should CrossFit formats (AMRAP, EMOM, For Time) fit into blocks?", "New flow values, timing columns on blocks, block-level results on session_blocks. Added in that phase.", "decided"],
+  ["Can units be switched during a workout?", "Yes, per set. Stored in kg and metres, plus the unit you entered.", "decided"],
+  ["How do running and cycling sessions fit?", "Logged after the fact as an ad-hoc session; splits are set_logs rows. Structured runs fit later as straight sets with distance targets. Garmin/Strava import adds an external_activities table then.", "decided"],
+  ["What counts as progress, and should sets record how hard they felt?", "Calculated from set_logs on the fly; nothing extra stored. No effort rating.", "decided"],
+  ["Your specific schema questions", "Override naming, sides, foreign key naming. More can come later.", "decided"],
+];
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tablesEl = document.getElementById("tables");
+for (const z of ZONES) {
+  const zone = document.createElement("div");
+  zone.className = "zone";
+  zone.style.setProperty("--zc", `var(${z.color})`);
+  zone.innerHTML = `<div class="zone-head"><h3>${esc(z.title)}</h3><p>${esc(z.blurb)}</p></div><div class="tables">${z.tables.map(t => `
+    <article class="tbl">
+      <div class="tbl-head"><code>${esc(t.name)}</code><span class="pill ${t.status}">${t.status === "decided" ? "Decided" : "Draft"}</span></div>
+      <p class="tbl-why">${esc(t.why)}</p>
+      <div class="cols"><table><thead><tr><th>Column</th><th>Type</th><th>Notes</th></tr></thead><tbody>
+        ${t.cols.map(([c, ty, k, n]) => `<tr><td><code>${esc(c)}</code>${k ? `<span class="key">${k}</span>` : ""}</td><td class="type mono">${esc(ty)}</td><td>${esc(n)}</td></tr>`).join("")}
+      </tbody></table></div>
+    </article>`).join("")}</div>`;
+  tablesEl.appendChild(zone);
+}
+// Diagram: hand-placed grid. Columns: plan chain, library on the right. Rows: plan, session, details.
+(function drawDiagram() {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("erd");
+  const W = 180, COLS = [20, 270, 520, 770, 1020], ROWS = [60, 280, 500];
+  const BOXES = {
+    workouts:          [0, 0, "plans",    ["user_id", "name", "superseded_by", "archived_at"]],
+    workout_blocks:    [1, 0, "plans",    ["workout_id", "block_id", "position", "*_override"]],
+    blocks:            [2, 0, "plans",    ["user_id", "flow · rounds", "*_override", "superseded_by"]],
+    block_exercises:   [3, 0, "plans",    ["block_id", "exercise_id", "tracks_* · target_*", "*_override"]],
+    exercise_media:    [4, 0, "library",  ["exercise_id", "kind · url"]],
+    sessions:          [0, 1, "sessions", ["user_id", "workout_id", "status", "resume_*"]],
+    session_blocks:    [2, 1, "sessions", ["session_id", "source_block_id", "flow · rounds", "resolved timers"]],
+    session_exercises: [3, 1, "sessions", ["session_block_id", "exercise_id", "source_block_exercise_id", "status"]],
+    exercises:         [4, 1, "library",  ["user_id (null = built-in)", "based_on_exercise_id", "tracks_*", "source"]],
+    users:             [0, 2, "users",    ["id (Firebase)", "default units", "timer defaults"]],
+    set_logs:          [3, 2, "sessions", ["session_exercise_id", "round · side", "reps · duration_s", "weight_kg · weight_unit"]],
+    exercise_notes:    [4, 2, "library",  ["user_id", "exercise_id", "note"]],
+  };
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; };
+  const text = (str, attrs, parent) => { const t = el("text", attrs, parent); t.textContent = str; return t; };
+  const box = {};
+  for (const [name, [c, r, zone, fields]] of Object.entries(BOXES)) {
+    const x = COLS[c], y = ROWS[r], h = 32 + fields.length * 17 + 8;
+    box[name] = { x, y, h, cx: x + W / 2, r: x + W, b: y + h };
+    const g = el("g", { class: "z-" + zone });
+    el("rect", { class: "dg-frame", x, y, width: W, height: h, rx: 6 }, g);
+    el("path", { class: "dg-head", d: `M${x + 0.75} ${y + 26}V${y + 6}Q${x + 0.75} ${y + 0.75} ${x + 6} ${y + 0.75}H${x + W - 6}Q${x + W - 0.75} ${y + 0.75} ${x + W - 0.75} ${y + 6}V${y + 26}Z` }, g);
+    text(name, { class: "dg-name", x: x + 10, y: y + 18 }, g);
+    fields.forEach((f, i) => text(f, { class: "dg-field", x: x + 10, y: y + 44 + i * 17 }, g));
+  }
+  const B = box;
+  // [points, label, labelX, labelY, anchor, dashed]. The last point is the "many" end.
+  const EDGES = [
+    [[[B.workouts.r, 104], [B.workout_blocks.x, 104]], "places", 235, 97, "middle"],
+    [[[B.blocks.x, 104], [B.workout_blocks.r, 104]], "placed in", 485, 97, "middle"],
+    [[[B.blocks.r, 104], [B.block_exercises.x, 104]], "contains", 735, 97, "middle"],
+    [[[B.exercises.x, 302], [985, 302], [985, 104], [B.block_exercises.r, 104]], "used in", 979, 205, "end"],
+    [[[B.exercises.x, 336], [B.session_exercises.r, 336]], "done as", 985, 352, "middle"],
+    [[[B.exercises.cx, B.exercises.y], [B.exercise_media.cx, B.exercise_media.b]], "illustrated by", 1116, 215, "start"],
+    [[[B.exercises.cx, B.exercises.b], [B.exercise_notes.cx, B.exercise_notes.y]], "annotated by", 1116, 452, "start"],
+    [[[B.sessions.r, 324], [B.session_blocks.x, 324]], "copies the plan into", 360, 317, "middle"],
+    [[[B.session_blocks.r, 324], [B.session_exercises.x, 324]], "contains", 735, 317, "middle"],
+    [[[B.session_exercises.cx, B.session_exercises.b], [B.set_logs.cx, B.set_logs.y]], "records", 866, 452, "start"],
+    [[[B.workouts.cx, B.workouts.b], [B.sessions.cx, B.sessions.y]], "started as", 116, 228, "start", true],
+    [[[B.blocks.cx, B.blocks.b], [B.session_blocks.cx, B.session_blocks.y]], "copied into", 616, 228, "start", true],
+    [[[B.block_exercises.cx, B.block_exercises.b], [B.session_exercises.cx, B.session_exercises.y]], "copied into", 854, 228, "end", true],
+  ];
+  for (const [pts, label, lx, ly, anchor, dashed] of EDGES) {
+    el("path", { class: "dg-edge" + (dashed ? " copy" : ""), d: "M" + pts.map(p => p.join(" ")).join("L") });
+    const [px, py] = pts[pts.length - 1], [qx, qy] = pts[pts.length - 2];
+    const len = Math.hypot(px - qx, py - qy), dx = (px - qx) / len, dy = (py - qy) / len;
+    const bx = px - dx * 11, by = py - dy * 11, nx = -dy * 6, ny = dx * 6;
+    el("path", { class: "dg-edge", d: `M${bx} ${by}L${px + nx} ${py + ny}M${bx} ${by}L${px - nx} ${py - ny}` });
+    text(label, { class: "dg-lbl", x: lx, y: ly, "text-anchor": anchor });
+  }
+  // Self-references: a loop off the top-right corner.
+  for (const [name, label] of [["workouts", "superseded by"], ["blocks", "superseded by"], ["exercises", "based on"], ["session_exercises", "swapped for"]]) {
+    const b = B[name], sx = b.r - 46;
+    el("path", { class: "dg-edge", d: `M${sx} ${b.y}C${sx} ${b.y - 26} ${b.r + 26} ${b.y + 16} ${b.r} ${b.y + 16}` });
+    text(label, { class: "dg-lbl", x: b.r - 30, y: b.y - 14, "text-anchor": "middle" });
+  }
+  text("Every table with user_id belongs to a user.", { class: "dg-note", x: B.users.x, y: B.users.b + 20 });
+})();
+
+const qEl = document.getElementById("questions");
+QUESTIONS.forEach(([q, sub, st], i) => {
+  const li = document.createElement("li");
+  if (st === "current") li.className = "is-current";
+  const label = st === "current" ? "Now" : st === "decided" ? "Decided" : "Open";
+  li.innerHTML = `<span class="n">${i + 1}</span><span class="q">${esc(q)}<small>${esc(sub)}</small></span><span class="pill ${st}">${label}</span>`;
+  qEl.appendChild(li);
+});
+</script>
