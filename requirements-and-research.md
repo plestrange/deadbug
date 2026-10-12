@@ -4,7 +4,8 @@ _Last updated: 2026-10-10_
 
 ## Status
 
-- **Phase:** Requirements done (first pass) → research done (first pass) → **next: design / tech-stack decision**
+- **Name (decided 2026-10-12):** Dead Bug, after the core exercise. Repo: github.com/plestrange/deadbug (private). App ID `com.plestrange.deadbug`.
+- **Phase:** Requirements, research, tech stack and data model done → **building** (started 2026-10-12: repo layout, API skeleton, local Postgres)
 - **Direction:** Build our own. Borrow exercise data and UX ideas from existing tools.
 - **App framework (decided 2026-10-09):** Flutter (Dart). Android app plus a macOS/web build for the laptop from one codebase. Locked-screen timers via an Android foreground service.
 - **Backend (decided 2026-10-09):** own Python API with FastAPI + Postgres (chosen over Supabase for control, Python, no lock-in). The phone writes to local SQLite first and syncs when it has signal.
