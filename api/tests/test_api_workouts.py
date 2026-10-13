@@ -309,3 +309,46 @@ def test_rejected_save_leaves_nothing_behind(
     assert client.put(f"/workouts/{pt['id']}", json=body).status_code == 409
 
     assert (versions(db, Workout), versions(db, Block)) == before
+
+
+# Target weights
+
+
+def weighted(ex: dict[str, str], weight: Any, unit: str = "lb") -> dict[str, Any]:
+    block = core(ex)
+    block["exercises"][0] |= {"target_weight": weight, "target_weight_unit": unit}
+    return block
+
+
+def test_target_weight_comes_back_as_entered(client: TestClient, ex: dict[str, str]) -> None:
+    w = create(client, "Lifting", weighted(ex, 45))
+    entry = w["blocks"][0]["block"]["exercises"][0]
+    assert (entry["target_weight"], entry["target_weight_unit"]) == (45.0, "lb")
+    assert entry["target_weight_kg"] == 20.4117
+
+
+def test_unchanged_weight_keeps_the_block_version(client: TestClient, ex: dict[str, str]) -> None:
+    v1 = create(client, "Lifting", weighted(ex, 137.5))
+    body = as_input(v1)
+    for b in body["blocks"]:
+        for e in b["block"]["exercises"]:
+            e.pop("target_weight_kg")  # read-only; the editor sends weight + unit
+    v2 = client.put(f"/workouts/{v1['id']}", json=body).json()
+    assert v2["blocks"][0]["block"]["id"] == v1["blocks"][0]["block"]["id"]
+
+
+def test_switching_the_unit_is_a_change(client: TestClient, ex: dict[str, str]) -> None:
+    v1 = create(client, "Lifting", weighted(ex, 20, "kg"))
+    body = as_input(v1)
+    body["blocks"][0]["block"]["exercises"][0] |= {"target_weight_unit": "lb"}
+    v2 = client.put(f"/workouts/{v1['id']}", json=body).json()
+    assert v2["blocks"][0]["block"]["id"] != v1["blocks"][0]["block"]["id"]
+    assert v2["blocks"][0]["block"]["exercises"][0]["target_weight"] == 20.0
+
+
+def test_weight_needs_a_unit_and_at_most_two_decimals(
+    client: TestClient, ex: dict[str, str]
+) -> None:
+    for block in (weighted(ex, 45, None), weighted(ex, 45.125)):
+        response = client.post("/workouts", json={"name": "W", "blocks": [{"block": block}]})
+        assert response.status_code == 422

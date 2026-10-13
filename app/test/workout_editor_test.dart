@@ -17,6 +17,9 @@ class FakeApi {
     baseUrl: 'http://api',
     apiKey: 'key',
     httpClient: MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/me') {
+        return http.Response(jsonEncode({'default_weight_unit': 'lb'}), 200);
+      }
       if (request.method == 'GET' && request.url.path == '/exercises') {
         return http.Response(jsonEncode([_deadBug]), 200);
       }
@@ -92,9 +95,17 @@ void main() {
       await tester.tap(find.text('Dead bug'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextFormField, 'Reps'), '10');
+      await tester.ensureVisible(find.text('Weight'));
+      await tester.tap(find.text('Weight'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Target (optional)'),
+        '12.5',
+      );
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      expect(find.text('10 reps · Alternating'), findsOneWidget);
+      // The account default (lb) is used for a new weight target.
+      expect(find.text('10 reps · 12.5 lb · Alternating'), findsOneWidget);
 
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -105,8 +116,14 @@ void main() {
       expect([block['id'], block['name'], block['rounds']], [null, 'Core', 2]);
       final entry = block['exercises'].single;
       expect(
-        [entry['exercise_id'], entry['target_reps'], entry['sides']],
-        ['e1', 10, 'alternating'],
+        [
+          entry['exercise_id'],
+          entry['target_reps'],
+          entry['target_weight'],
+          entry['target_weight_unit'],
+          entry['sides'],
+        ],
+        ['e1', 10, 12.5, 'lb', 'alternating'],
       );
     });
   }

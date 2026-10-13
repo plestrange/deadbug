@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from deadbug_api import schemas
 from deadbug_api.models import Block, BlockExercise, Exercise, User, Workout, WorkoutBlock
+from deadbug_api.units import from_kg, to_kg
 
 BLOCK_FIELDS = (
     "name",
@@ -35,6 +36,8 @@ BLOCK_EXERCISE_FIELDS = (
     "target_reps",
     "target_reps_max",
     "target_duration_s",
+    "target_weight_kg",
+    "target_weight_unit",
     "sides",
     "lead_in_s_override",
     "switch_sides_s_override",
@@ -106,7 +109,14 @@ def block_out(db: Session, block: Block) -> schemas.BlockOut:
             **_columns(block, Block),
             "used_in": [{"id": w.id, "name": w.name} for w in _workouts_using(db, [block.id])],
             "exercises": [
-                {**_columns(be, BlockExercise), "exercise_name": name} for be, name in rows
+                {
+                    **_columns(be, BlockExercise),
+                    "exercise_name": name,
+                    "target_weight": from_kg(be.target_weight_kg, be.target_weight_unit)
+                    if be.target_weight_kg is not None
+                    else None,
+                }
+                for be, name in rows
             ],
         }
     )
@@ -281,6 +291,11 @@ class _Saver:
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown exercise {body.exercise_id}"
             )
         fields = body.model_dump(include=set(BLOCK_EXERCISE_FIELDS))
+        fields["target_weight_kg"] = (
+            to_kg(body.target_weight, body.target_weight_unit)
+            if body.target_weight is not None
+            else None
+        )
         for metric in ("reps", "duration", "weight", "distance"):
             if fields[f"tracks_{metric}"] is None:
                 fields[f"tracks_{metric}"] = getattr(exercise, f"tracks_{metric}")

@@ -2,11 +2,12 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
 
-from deadbug_api.models.enums import BlockFlow, Sides
+from deadbug_api.models.enums import BlockFlow, DistanceUnit, Sides, WeightUnit
 
 
 class ApiModel(BaseModel):
@@ -77,6 +78,12 @@ class NoteBody(ApiModel):
 # Workout plans
 
 NonNegative = Annotated[int, Field(ge=0)]
+# A weight as people enter it: up to 2 decimals, sent and returned as a JSON number.
+Weight = Annotated[
+    Decimal,
+    Field(ge=0, lt=100_000, max_digits=7, decimal_places=2),
+    PlainSerializer(float, return_type=float),
+]
 
 
 class BlockExerciseIn(ApiModel):
@@ -90,11 +97,19 @@ class BlockExerciseIn(ApiModel):
     target_reps: NonNegative | None = None
     target_reps_max: NonNegative | None = None
     target_duration_s: NonNegative | None = None
+    target_weight: Weight | None = Field(None, description="In target_weight_unit")
+    target_weight_unit: WeightUnit | None = None
     sides: Sides | None = None
     lead_in_s_override: NonNegative | None = None
     switch_sides_s_override: NonNegative | None = None
     rest_after_exercise_s_override: NonNegative | None = None
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def _weight_has_unit(self) -> Self:
+        if (self.target_weight is None) != (self.target_weight_unit is None):
+            raise ValueError("target_weight and target_weight_unit go together")
+        return self
 
     @model_validator(mode="after")
     def _rep_range(self) -> Self:
@@ -161,6 +176,9 @@ class BlockExerciseOut(ApiModel):
     target_reps: int | None
     target_reps_max: int | None
     target_duration_s: int | None
+    target_weight: Weight | None = Field(description="In target_weight_unit, as entered")
+    target_weight_unit: WeightUnit | None
+    target_weight_kg: Annotated[Decimal, PlainSerializer(float, return_type=float)] | None
     sides: Sides
     lead_in_s_override: int | None
     switch_sides_s_override: int | None
@@ -207,3 +225,38 @@ class WorkoutSummary(ApiModel):
     notes: str | None
     archived_at: datetime | None
     created_at: datetime
+
+
+# Account
+
+
+class Me(ApiModel):
+    id: str
+    email: str | None
+    display_name: str | None
+    default_weight_unit: WeightUnit
+    default_distance_unit: DistanceUnit
+    default_lead_in_s: int
+    default_switch_sides_s: int
+    default_rest_after_exercise_s: int
+    default_rest_between_rounds_s: int
+    default_rest_after_block_s: int
+
+
+class MeUpdate(ApiModel):
+    """Only the fields you send are changed."""
+
+    display_name: str | None = None
+    default_weight_unit: WeightUnit | None = None
+    default_distance_unit: DistanceUnit | None = None
+    default_lead_in_s: NonNegative | None = None
+    default_switch_sides_s: NonNegative | None = None
+    default_rest_after_exercise_s: NonNegative | None = None
+    default_rest_between_rounds_s: NonNegative | None = None
+    default_rest_after_block_s: NonNegative | None = None
+
+    @model_validator(mode="after")
+    def _distance_default(self) -> Self:
+        if self.default_distance_unit == DistanceUnit.m:
+            raise ValueError("default_distance_unit is km or mi")
+        return self

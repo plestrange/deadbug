@@ -1,3 +1,5 @@
+import '../editor/draft.dart' show formatWeight;
+
 /// A workout plan version, with its blocks and exercises.
 class WorkoutSummary {
   WorkoutSummary({required this.id, required this.name, this.notes});
@@ -88,6 +90,8 @@ class BlockExercise {
     this.targetReps,
     this.targetRepsMax,
     this.targetDurationS,
+    this.targetWeight,
+    this.targetWeightUnit,
     this.notes,
   });
 
@@ -98,6 +102,8 @@ class BlockExercise {
     targetReps: json['target_reps'],
     targetRepsMax: json['target_reps_max'],
     targetDurationS: json['target_duration_s'],
+    targetWeight: (json['target_weight'] as num?)?.toDouble(),
+    targetWeightUnit: json['target_weight_unit'],
     notes: json['notes'],
   );
 
@@ -107,6 +113,8 @@ class BlockExercise {
   final int? targetReps;
   final int? targetRepsMax;
   final int? targetDurationS;
+  final double? targetWeight;
+  final String? targetWeightUnit;
   final String? notes;
 
   /// e.g. "10–15 reps", "30 s", "8 reps · 20 s"
@@ -117,6 +125,7 @@ class BlockExercise {
             ? '$targetReps–$targetRepsMax reps'
             : '$targetReps reps',
       if (targetDurationS != null) '$targetDurationS s',
+      if (targetWeight != null) formatWeight(targetWeight!, targetWeightUnit!),
     ];
     return parts.isEmpty ? 'No target' : parts.join(' · ');
   }

@@ -148,6 +148,8 @@ class EntryDraft {
     this.targetReps,
     this.targetRepsMax,
     this.targetDurationS,
+    this.targetWeight,
+    this.targetWeightUnit,
     this.notes,
     Map<String, int?>? timerOverrides,
   }) : timerOverrides = timerOverrides ?? {};
@@ -163,6 +165,8 @@ class EntryDraft {
     targetReps: json['target_reps'],
     targetRepsMax: json['target_reps_max'],
     targetDurationS: json['target_duration_s'],
+    targetWeight: (json['target_weight'] as num?)?.toDouble(),
+    targetWeightUnit: json['target_weight_unit'],
     notes: json['notes'],
     timerOverrides: {for (final k in entryTimerFields) k: json[k]},
   );
@@ -184,6 +188,10 @@ class EntryDraft {
   int? targetReps;
   int? targetRepsMax;
   int? targetDurationS;
+
+  /// In [targetWeightUnit] ('kg' or 'lb'), as entered. The API stores kg.
+  double? targetWeight;
+  String? targetWeightUnit;
   String? notes;
   final Map<String, int?> timerOverrides;
 
@@ -196,8 +204,18 @@ class EntryDraft {
     'target_reps': targetReps,
     'target_reps_max': targetRepsMax,
     'target_duration_s': targetDurationS,
+    'target_weight': targetWeight,
+    'target_weight_unit': targetWeight == null ? null : targetWeightUnit,
     'sides': sides,
     'notes': (notes?.trim().isEmpty ?? true) ? null : notes!.trim(),
     ...timerOverrides,
   };
+}
+
+/// 45.0 -> "45", 137.5 -> "137.5"
+String formatWeight(double weight, String unit) {
+  final text = weight == weight.roundToDouble()
+      ? weight.toInt().toString()
+      : weight.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
+  return '$text $unit';
 }

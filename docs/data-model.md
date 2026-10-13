@@ -222,7 +222,7 @@ One exercise inside a block version, with its targets and timing.
 | `rest_after_exercise_s_override` | int, null | Same fallback |
 | `notes` | text, null | e.g. keep knee soft |
 
-Phase 2 (heavier lifting), added by migration then: `target_weight_kg` (numeric(9,4), null) and `target_weight_unit` (`weight_unit`, null), the unit the target was written in.
+Added 2026-10-13 (migration `add weight columns`, brought forward from phase 2): `target_weight_kg` (numeric(9,4), null) and `target_weight_unit` (`weight_unit`, null), the unit the target was written in. Both or neither. The API takes and returns the weight in the entered unit and converts with `deadbug_api.units`.
 Phase 3 (running and cycling): `target_distance_m` (int, null) and `target_distance_unit` (`distance_unit`, null). Pace is calculated, not stored.
 
 ## Sessions and logs
@@ -279,7 +279,7 @@ Copy of a block exercise for today. Swaps, skips and reordering change this row,
 | `source_block_exercise_id` | uuid, null | FK → `block_exercises`. Null if added today |
 | `position` | int | Today's order within the block. Reorder by renumbering |
 | `tracks_reps`, `tracks_duration`, `tracks_weight`, `tracks_distance` | boolean | Copied from the plan; editable for today |
-| `target_reps`, `target_reps_max`, `target_duration_s` | int, null | Copied from the plan; editable for today. Phase 2 and 3 add the weight and distance targets and units, as on `block_exercises` |
+| `target_reps`, `target_reps_max`, `target_duration_s` | int, null | Copied from the plan; editable for today. Also `target_weight_kg` and `target_weight_unit`, as on `block_exercises`; phase 3 adds distance |
 | `sides` | `sides` | Copied from the plan; editable for today |
 | `lead_in_s` | int | Resolved: exercise override → block override → account default |
 | `switch_sides_s` | int | Resolved, same chain |
@@ -302,7 +302,7 @@ One row per completed piece of work: a round of reps, or one side of a hold. Pro
 | `duration_s` | int, null | Actual hold or effort time |
 | `completed_at` | timestamptz | Also records the order things were actually done in, even after reordering |
 
-Phase 2: `weight_kg` (numeric(9,4), null), always kg, and `weight_unit` (`weight_unit`, null), the unit it was entered in, switchable per set.
+Added 2026-10-13: `weight_kg` (numeric(9,4), null), always kg, and `weight_unit` (`weight_unit`, null), the unit it was entered in, switchable per set. Both or neither.
 Phase 3: `distance_m` (int, null), always metres, and `distance_unit` (`distance_unit`, null).
 
 ## Constraints and indexes
@@ -351,7 +351,6 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 
 | When | Change |
 |---|---|
-| Phase 2: heavier lifting | Weight columns on `block_exercises`, `session_exercises` and `set_logs` |
 | Phase 3: running and cycling | Distance columns on the same three tables. Structured runs need nothing else, e.g. 6 × 400 m is a `straight_sets` block with 6 rounds and a 400 m target |
 | CrossFit | New `block_flow` values, timing columns on `blocks` and `session_blocks`, block-level results on `session_blocks` |
 | Garmin / Strava import | New `external_activities` table: source, the activity's ID there, the raw file, and the `session_id` it belongs to |
@@ -388,4 +387,5 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 | 2026-10-12 | One running session per user; any number paused |
 | 2026-10-12 | Indexes on every foreign key plus the plan-list and history screens |
 | 2026-10-12 | A workout save is one transaction that also saves blocks edited inside it and updates other workouts using them; a block can be forked instead |
+| 2026-10-13 | Weight columns brought forward from phase 2: target weight in plans, actual weight on set logs |
 | 2026-10-12 | Built-in library imported from free-exercise-db as text only; its images have unknown origin and aren't used |

@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from deadbug_api.models.base import LIVE, Base, Timestamps, UUIDPk
@@ -11,11 +12,13 @@ from deadbug_api.models.enums import (
     SessionStatus,
     Side,
     Sides,
+    WeightUnit,
     block_flow,
     session_exercise_status,
     session_status,
     side,
     sides,
+    weight_unit,
 )
 
 
@@ -79,6 +82,11 @@ class SessionExercise(UUIDPk, Timestamps, Base):
     __table_args__ = (
         CheckConstraint("target_reps >= 0 AND target_duration_s >= 0", name="targets_not_negative"),
         CheckConstraint("target_reps_max >= target_reps", name="rep_range_in_order"),
+        CheckConstraint("target_weight_kg >= 0", name="target_weight_not_negative"),
+        CheckConstraint(
+            "(target_weight_kg IS NULL) = (target_weight_unit IS NULL)",
+            name="target_weight_has_unit",
+        ),
         CheckConstraint(
             "lead_in_s >= 0 AND switch_sides_s >= 0 AND rest_after_exercise_s >= 0",
             name="times_not_negative",
@@ -99,6 +107,8 @@ class SessionExercise(UUIDPk, Timestamps, Base):
     target_reps: Mapped[int | None]
     target_reps_max: Mapped[int | None]
     target_duration_s: Mapped[int | None]
+    target_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    target_weight_unit: Mapped[WeightUnit | None] = mapped_column(weight_unit)
     sides: Mapped[Sides] = mapped_column(sides)
     lead_in_s: Mapped[int]
     switch_sides_s: Mapped[int]
@@ -130,6 +140,8 @@ class SetLog(UUIDPk, Timestamps, Base):
         ),
         CheckConstraint("round >= 1", name="round_positive"),
         CheckConstraint("reps >= 0 AND duration_s >= 0", name="actuals_not_negative"),
+        CheckConstraint("weight_kg >= 0", name="weight_not_negative"),
+        CheckConstraint("(weight_kg IS NULL) = (weight_unit IS NULL)", name="weight_has_unit"),
     )
 
     session_exercise_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("session_exercises.id"))
@@ -137,6 +149,8 @@ class SetLog(UUIDPk, Timestamps, Base):
     side: Mapped[Side | None] = mapped_column(side)
     reps: Mapped[int | None]
     duration_s: Mapped[int | None]
+    weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))  # always kg
+    weight_unit: Mapped[WeightUnit | None] = mapped_column(weight_unit)  # as entered
     completed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

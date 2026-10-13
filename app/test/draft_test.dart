@@ -34,6 +34,8 @@ Map<String, dynamic> apiWorkout() => {
             'target_reps': 10,
             'target_reps_max': 12,
             'target_duration_s': null,
+            'target_weight': 15,
+            'target_weight_unit': 'lb',
             'sides': 'alternating',
             'lead_in_s_override': null,
             'switch_sides_s_override': 3,
@@ -77,6 +79,8 @@ void main() {
                 'target_reps': 10,
                 'target_reps_max': 12,
                 'target_duration_s': null,
+                'target_weight': 15.0,
+                'target_weight_unit': 'lb',
                 'sides': 'alternating',
                 'notes': 'Slow',
                 'lead_in_s_override': null,
@@ -102,5 +106,11 @@ void main() {
   test('blank names and notes are trimmed or dropped', () {
     final draft = WorkoutDraft(name: '  PT  ', notes: '   ');
     expect(draft.toJson(), {'name': 'PT', 'notes': null, 'blocks': []});
+  });
+
+  test('weights show as entered', () {
+    expect(formatWeight(45, 'lb'), '45 lb');
+    expect(formatWeight(137.5, 'lb'), '137.5 lb');
+    expect(formatWeight(20.25, 'kg'), '20.25 kg');
   });
 }

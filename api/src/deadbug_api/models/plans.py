@@ -1,11 +1,12 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Computed, DateTime, ForeignKey, Index, Text, text
+from sqlalchemy import CheckConstraint, Computed, DateTime, ForeignKey, Index, Numeric, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from deadbug_api.models.base import LIVE, Base, Timestamps, UUIDPk
-from deadbug_api.models.enums import BlockFlow, Sides, block_flow, sides
+from deadbug_api.models.enums import BlockFlow, Sides, WeightUnit, block_flow, sides, weight_unit
 
 # A plan list shows the current, unarchived, live versions.
 LISTED = text("is_current AND archived_at IS NULL AND deleted_at IS NULL")
@@ -101,6 +102,11 @@ class BlockExercise(UUIDPk, Timestamps, Base):
         ),
         CheckConstraint("target_reps >= 0 AND target_duration_s >= 0", name="targets_not_negative"),
         CheckConstraint("target_reps_max >= target_reps", name="rep_range_in_order"),
+        CheckConstraint("target_weight_kg >= 0", name="target_weight_not_negative"),
+        CheckConstraint(
+            "(target_weight_kg IS NULL) = (target_weight_unit IS NULL)",
+            name="target_weight_has_unit",
+        ),
         CheckConstraint(
             "lead_in_s_override >= 0 AND switch_sides_s_override >= 0"
             " AND rest_after_exercise_s_override >= 0",
@@ -118,6 +124,8 @@ class BlockExercise(UUIDPk, Timestamps, Base):
     target_reps: Mapped[int | None]
     target_reps_max: Mapped[int | None]
     target_duration_s: Mapped[int | None]
+    target_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    target_weight_unit: Mapped[WeightUnit | None] = mapped_column(weight_unit)
     sides: Mapped[Sides] = mapped_column(sides, server_default="both_together")
     lead_in_s_override: Mapped[int | None]
     switch_sides_s_override: Mapped[int | None]

@@ -502,6 +502,8 @@ class _BlockEditorState extends State<_BlockEditor> {
           ? '${e.targetReps}–${e.targetRepsMax} reps'
           : '${e.targetReps} reps',
     if (e.tracksDuration && e.targetDurationS != null) '${e.targetDurationS} s',
+    if (e.tracksWeight && e.targetWeight != null)
+      formatWeight(e.targetWeight!, e.targetWeightUnit!),
     if (e.sides != 'both_together') sidesLabel(e.sides),
     if (e.notes?.trim().isNotEmpty ?? false) e.notes!.trim(),
   ].join(' · ');

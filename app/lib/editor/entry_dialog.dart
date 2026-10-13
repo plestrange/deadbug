@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/exercise.dart';
+import '../providers.dart';
 import 'draft.dart';
 
 /// Edit one exercise's targets. Returns true if anything was saved.
@@ -12,19 +14,27 @@ Future<bool> editEntry(BuildContext context, EntryDraft entry) async =>
     ) ??
     false;
 
-class _EntryDialog extends StatefulWidget {
+class _EntryDialog extends ConsumerStatefulWidget {
   const _EntryDialog(this.entry);
 
   final EntryDraft entry;
 
   @override
-  State<_EntryDialog> createState() => _EntryDialogState();
+  ConsumerState<_EntryDialog> createState() => _EntryDialogState();
 }
 
-class _EntryDialogState extends State<_EntryDialog> {
+class _EntryDialogState extends ConsumerState<_EntryDialog> {
   final _form = GlobalKey<FormState>();
   late bool _reps = widget.entry.tracksReps;
   late bool _duration = widget.entry.tracksDuration;
+  late bool _weight = widget.entry.tracksWeight;
+  late String? _weightUnit = widget.entry.targetWeightUnit;
+  late final _targetWeight = TextEditingController(
+    text: switch (widget.entry.targetWeight) {
+      null => '',
+      final w => formatWeight(w, '').trim(),
+    },
+  );
   late String _sides = widget.entry.sides;
   late final _targetReps = _text(widget.entry.targetReps);
   late final _targetRepsMax = _text(widget.entry.targetRepsMax);
@@ -45,6 +55,9 @@ class _EntryDialogState extends State<_EntryDialog> {
       ..targetReps = _reps ? _int(_targetReps) : null
       ..targetRepsMax = _reps ? _int(_targetRepsMax) : null
       ..targetDurationS = _duration ? _int(_targetDuration) : null
+      ..tracksWeight = _weight
+      ..targetWeight = _weight ? double.tryParse(_targetWeight.text) : null
+      ..targetWeightUnit = _unit
       ..notes = _notes.text;
     if (e.targetRepsMax != null && e.targetReps == null) {
       e.targetReps = e.targetRepsMax;
@@ -52,6 +65,12 @@ class _EntryDialogState extends State<_EntryDialog> {
     }
     Navigator.pop(context, true);
   }
+
+  /// The unit for this target: as set before, else the account default.
+  String get _unit =>
+      _weightUnit ??
+      (ref.read(meProvider).value?['default_weight_unit'] as String?) ??
+      'kg';
 
   Widget _number(
     TextEditingController controller,
@@ -69,83 +88,126 @@ class _EntryDialogState extends State<_EntryDialog> {
   );
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.entry.exerciseName),
-    content: SizedBox(
-      width: 420,
-      child: Form(
-        key: _form,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Reps'),
-                value: _reps,
-                onChanged: (v) => setState(() => _reps = v!),
-              ),
-              if (_reps)
+  Widget build(BuildContext context) {
+    ref.watch(meProvider); // load the default unit
+    return AlertDialog(
+      title: Text(widget.entry.exerciseName),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _form,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Reps'),
+                  value: _reps,
+                  onChanged: (v) => setState(() => _reps = v!),
+                ),
+                if (_reps)
+                  Wrap(
+                    spacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.end,
+                    children: [
+                      _number(_targetReps, 'Reps'),
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: Text('to'),
+                      ),
+                      _number(
+                        _targetRepsMax,
+                        'Max (optional)',
+                        check: (max) {
+                          final min = _int(_targetReps);
+                          return max != null && min != null && max < min
+                              ? 'Below $min'
+                              : null;
+                        },
+                      ),
+                    ],
+                  ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Timed hold'),
+                  value: _duration,
+                  onChanged: (v) => setState(() => _duration = v!),
+                ),
+                if (_duration) _number(_targetDuration, 'Seconds'),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Weight'),
+                  value: _weight,
+                  onChanged: (v) => setState(() => _weight = v!),
+                ),
+                if (_weight)
+                  Wrap(
+                    spacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 120,
+                        child: TextFormField(
+                          controller: _targetWeight,
+                          decoration: const InputDecoration(
+                            labelText: 'Target (optional)',
+                          ),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d{0,5}(\.\d{0,2})?'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      for (final unit in ['kg', 'lb'])
+                        ChoiceChip(
+                          label: Text(unit),
+                          selected: _unit == unit,
+                          onSelected: (_) => setState(() => _weightUnit = unit),
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: 16),
                 Wrap(
-                  spacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    _number(_targetReps, 'Reps'),
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text('to'),
-                    ),
-                    _number(
-                      _targetRepsMax,
-                      'Max (optional)',
-                      check: (max) {
-                        final min = _int(_targetReps);
-                        return max != null && min != null && max < min
-                            ? 'Below $min'
-                            : null;
-                      },
-                    ),
+                    for (final s in [
+                      'both_together',
+                      'each_side',
+                      'alternating',
+                    ])
+                      ChoiceChip(
+                        label: Text(sidesLabel(s)),
+                        selected: _sides == s,
+                        onSelected: (_) => setState(() => _sides = s),
+                      ),
                   ],
                 ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Timed hold'),
-                value: _duration,
-                onChanged: (v) => setState(() => _duration = v!),
-              ),
-              if (_duration) _number(_targetDuration, 'Seconds'),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final s in ['both_together', 'each_side', 'alternating'])
-                    ChoiceChip(
-                      label: Text(sidesLabel(s)),
-                      selected: _sides == s,
-                      onSelected: (_) => setState(() => _sides = s),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _notes,
-                decoration: const InputDecoration(
-                  labelText: 'Note for this workout',
-                  hintText: 'e.g. Keep knee soft',
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _notes,
+                  decoration: const InputDecoration(
+                    labelText: 'Note for this workout',
+                    hintText: 'e.g. Keep knee soft',
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context, false),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Done')),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Done')),
+      ],
+    );
+  }
 }

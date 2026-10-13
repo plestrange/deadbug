@@ -40,3 +40,8 @@ final blocksProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
   final json = await ref.watch(apiClientProvider).get('/blocks');
   return (json as List).cast<Map<String, dynamic>>();
 });
+
+/// Your account, including the default weight unit.
+final meProvider = FutureProvider<Map<String, dynamic>>((ref) async {
+  return await ref.watch(apiClientProvider).get('/me') as Map<String, dynamic>;
+});
