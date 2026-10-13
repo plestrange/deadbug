@@ -1,10 +1,10 @@
 # Data model
 
-Target Postgres schema for the workout tracker: 12 tables in 4 zones. The phone keeps a SQLite copy of the same shape (via drift) for offline logging. This file is the durable, versionable record. The [data model page](https://claude.ai/artifact/7Nwzgkai3qCiGw81QWZeZR) is the live working copy used while designing it; its source is `docs/data-model.html`.
+Postgres schema for Dead Bug, the workout tracker: 12 tables in 4 zones. The phone keeps a SQLite copy of the same shape (via drift) for offline logging. This file is the durable, versionable record. The [data model page](https://claude.ai/artifact/7Nwzgkai3qCiGw81QWZeZR) is the live working copy used while designing it; its source is `docs/data-model.html`.
 
 The diagram below is a [Mermaid](https://mermaid.js.org/) `erDiagram` in a plain `` ```mermaid `` fence, which GitHub renders directly. Mermaid can't color tables by zone, so the live page has a hand-laid-out, color-coded version of the same diagram.
 
-_Last updated: 2026-10-11_
+_Last updated: 2026-10-12_
 
 ## Conventions
 
@@ -112,6 +112,7 @@ Built-in exercises seeded from [free-exercise-db](https://github.com/yuhonas/fre
 | `user_id` | text, null | FK → `users`. Null for built-in exercises |
 | `based_on_exercise_id` | uuid, null | FK → `exercises`. Set when you duplicate an exercise to make your own version |
 | `name` | text | e.g. Clamshell, Bird dog, Hamstring stretch |
+| `name_key` | text | Matching key for the name: lowercase, letters and digits only, simple plurals made singular. "Bird dogs", "bird-dog" and "Birddog" are all `birddog`. Set by the API from `name`; see Constraints |
 | `description` | text | |
 | `instructions` | text | Step-by-step how-to |
 | `tracks_reps` | boolean | Default metrics. These pre-fill a new entry in a workout, e.g. a plank tracks duration, a goblet squat tracks reps + weight |
@@ -304,6 +305,48 @@ One row per completed piece of work: a round of reps, or one side of a hold. Pro
 Phase 2: `weight_kg` (numeric(9,4), null), always kg, and `weight_unit` (`weight_unit`, null), the unit it was entered in, switchable per set.
 Phase 3: `distance_m` (int, null), always metres, and `distance_unit` (`distance_unit`, null).
 
+## Constraints and indexes
+
+Decided 2026-10-12. Every rule here has a test in `api/tests/test_constraints.py`.
+
+**Unique rules ignore deleted rows.** Each one is a partial unique index `... WHERE deleted_at IS NULL`, so deleting something and creating it again just works. Postgres and SQLite both support this.
+
+| Rule | Enforced by |
+|---|---|
+| One note per user per exercise | `UNIQUE (user_id, exercise_id)` on `exercise_notes` |
+| No two blocks in the same place in a workout version | `UNIQUE (workout_id, position)` on `workout_blocks` |
+| No two exercises in the same place in a block version | `UNIQUE (block_id, position)` on `block_exercises` |
+| Versions form a straight line | `UNIQUE (superseded_by)` and `CHECK (superseded_by <> id)` on `workouts` and `blocks` |
+| Each built-in exercise is imported once | `UNIQUE (source, source_ref)` on `exercises` |
+| Built-in exercises have no owner; custom ones always do | `CHECK ((source = 'custom') = (user_id IS NOT NULL))`, and built-ins need a `source_ref` |
+| Custom exercise names are unique per user | `UNIQUE (user_id, name_key)` on custom `exercises`, plus `CHECK (name_key <> '')` |
+| One log per exercise, round and side | `UNIQUE NULLS NOT DISTINCT (session_exercise_id, round, side)` on `set_logs`. An empty side counts as a value, so a double-tap on "done" can't log a round twice |
+| One running workout per user | `UNIQUE (user_id) WHERE status = 'in_progress'` on `sessions`. Any number can be paused; starting a new one pauses the running one |
+
+Positions in the editable lists (`session_blocks`, `session_exercises`, `exercise_media`) are **not** unique. They're reordered in place on the phone, and a swap passes through a moment where two rows share a number. The app renumbers when you reorder, and lists sort by `position`, then `created_at`.
+
+**Name matching.** `name_key` lowercases the name, splits it into words of letters and digits, makes each word singular, and joins them. Words of one or two letters are left alone. Otherwise the plural rules, checked in order, are:
+
+| Word ending | Rule | Example |
+|---|---|---|
+| `-ss` | unchanged | press |
+| `-ies` | → `-y` | flies → fly |
+| `-ches`, `-shes`, `-xes`, `-sses` | drop `-es` | crunches → crunch |
+| other `-s` | drop `-s` | dogs → dog, ups → up |
+
+Irregular plurals (calves) and accents aren't merged. The rules live in code: Python in the API (`deadbug_api.names`) and Dart in the app. Both are tested against the same cases in `shared/exercise-name-key-cases.json`.
+
+**Saving a stale version is rejected.** Saving an edited workout or block marks the old version replaced only if it's still current (`UPDATE ... SET superseded_by = :new WHERE id = :old AND superseded_by IS NULL`). If no row matches, someone else saved first: the whole save rolls back, and the editor says "This workout changed since you opened it" and reloads. The new workout versions a block edit creates follow the same rule.
+
+**Other checks.** Counts and times can't be negative, rounds start at 1, a rep range's top can't be below its bottom (`target_reps_max >= target_reps`), a swapped-in exercise can't replace itself, and `users.default_distance_unit` is `km` or `mi`.
+
+**Indexes.**
+
+- Every foreign key column has an index, because Postgres doesn't add them automatically. Where a unique index already starts with that column, it serves as the index.
+- Plan lists: `workouts (user_id)` and `blocks (user_id)` `WHERE is_current AND archived_at IS NULL AND deleted_at IS NULL`.
+- History: `sessions (user_id, started_at DESC)`.
+- Left out until a query needs them: a fuzzy-search index on exercise names (`pg_trgm`) and `updated_at` indexes for sync pulls.
+
 ## Planned later
 
 | When | Change |
@@ -316,7 +359,6 @@ Phase 3: `distance_m` (int, null), always metres, and `distance_unit` (`distance
 
 ## Not yet decided
 
-- Indexes and unique constraints beyond `exercise_notes (user_id, exercise_id)`
 - Where custom exercise images and videos are stored (likely a Cloud Storage bucket)
 - free-exercise-db image licensing, which needs confirming before redistributing images
 
@@ -339,3 +381,10 @@ Phase 3: `distance_m` (int, null), always metres, and `distance_unit` (`distance
 | 2026-10-10 | Naming rule `default_<name>` / `<name>_override` / `<name>`; `rounds` → `rounds_override` |
 | 2026-10-10 | `per_side` replaced by `sides`: `both_together`, `each_side`, `alternating` |
 | 2026-10-10 | Foreign key naming: `<target>_id`, a role prefix for second or self links, `superseded_by` as the one exception |
+| 2026-10-12 | Unique rules ignore deleted rows (partial unique indexes) |
+| 2026-10-12 | Positions unique only in plan tables; session lists and media are reordered in place |
+| 2026-10-12 | Saving a stale workout or block version is rejected and the editor reloads; versions form a straight line |
+| 2026-10-12 | Custom exercise names unique per user, ignoring case, punctuation and simple plurals (`name_key`) |
+| 2026-10-12 | One set log per exercise, round and side |
+| 2026-10-12 | One running session per user; any number paused |
+| 2026-10-12 | Indexes on every foreign key plus the plan-list and history screens |

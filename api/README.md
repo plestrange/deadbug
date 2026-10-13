@@ -13,6 +13,20 @@ uv run uvicorn deadbug_api.main:app --reload
 
 Then open http://localhost:8000/health or http://localhost:8000/docs.
 
+## Database migrations
+
+The tables are defined as SQLAlchemy models in `src/deadbug_api/models/` and created by
+Alembic migrations in `migrations/versions/`.
+
+```sh
+uv run alembic upgrade head                       # bring the local database up to date
+uv run alembic revision --autogenerate -m "..."   # after changing a model; review the file!
+uv run alembic downgrade -1                       # undo the last migration
+```
+
+Autogenerate gets most things right but needs a read-through, e.g. it doesn't drop enum
+types on downgrade.
+
 ## Checks
 
 ```sh
@@ -20,6 +34,10 @@ uv run pytest
 uv run ruff check .
 uv run ruff format .
 ```
+
+Database tests need the local Postgres running (`docker compose up -d`). They create a
+separate `deadbug_test` database, run every migration down and up again, and roll back each
+test's changes. `test_migrations.py` fails if a model changes without a matching migration.
 
 ## Configuration
 
