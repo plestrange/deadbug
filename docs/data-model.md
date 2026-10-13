@@ -387,4 +387,5 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 | 2026-10-12 | One set log per exercise, round and side |
 | 2026-10-12 | One running session per user; any number paused |
 | 2026-10-12 | Indexes on every foreign key plus the plan-list and history screens |
+| 2026-10-12 | A workout save is one transaction that also saves blocks edited inside it and updates other workouts using them; a block can be forked instead |
 | 2026-10-12 | Built-in library imported from free-exercise-db as text only; its images have unknown origin and aren't used |

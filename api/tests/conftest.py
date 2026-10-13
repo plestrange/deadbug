@@ -11,11 +11,14 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from deadbug_api.config import settings
+from deadbug_api.deps import get_db
+from deadbug_api.main import app
 
 API_DIR = Path(__file__).parents[1]
 TEST_DB_URL = make_url(settings.database_url).set(database="deadbug_test")
@@ -64,3 +67,14 @@ def db(engine: Engine) -> Iterator[Session]:
         finally:
             session.close()
             outer.rollback()
+
+
+@pytest.fixture
+def client(db: Session, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    """An API client signed in as the dev user, using the rolled-back test session."""
+    monkeypatch.setattr(settings, "dev_api_key", "test-key")
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        yield TestClient(app, headers={"X-API-Key": "test-key"})
+    finally:
+        app.dependency_overrides.clear()

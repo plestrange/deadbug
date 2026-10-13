@@ -1,0 +1,343 @@
+"""Saving and loading versioned workout plans.
+
+A version never changes. Saving writes a new version and points the old one at it. A block is
+shared between workouts, and each workout pins one block version, so saving a changed block
+also writes a new version of every other current workout that uses it. Everything happens in
+one transaction, and the save is rejected if any version it replaces is no longer current.
+See docs/data-model.md, "Conventions" and "Constraints and indexes".
+"""
+
+import uuid
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import Session
+
+from deadbug_api import schemas
+from deadbug_api.models import Block, BlockExercise, Exercise, User, Workout, WorkoutBlock
+
+BLOCK_FIELDS = (
+    "name",
+    "flow",
+    "rounds",
+    "lead_in_s_override",
+    "switch_sides_s_override",
+    "rest_after_exercise_s_override",
+    "rest_between_rounds_s_override",
+)
+BLOCK_EXERCISE_FIELDS = (
+    "exercise_id",
+    "tracks_reps",
+    "tracks_duration",
+    "tracks_weight",
+    "tracks_distance",
+    "target_reps",
+    "target_reps_max",
+    "target_duration_s",
+    "sides",
+    "lead_in_s_override",
+    "switch_sides_s_override",
+    "rest_after_exercise_s_override",
+    "notes",
+)
+
+
+class StaleVersion(HTTPException):
+    def __init__(self, what: str) -> None:
+        super().__init__(
+            status.HTTP_409_CONFLICT,
+            f"This {what} changed since you opened it. Reload to get the latest version.",
+        )
+
+
+# Loading
+
+
+def get_workout(db: Session, user: User, workout_id: uuid.UUID) -> Workout:
+    """Any live version of one of the user's workouts, current or not."""
+    workout = db.scalar(
+        select(Workout).where(
+            Workout.id == workout_id, Workout.user_id == user.id, Workout.deleted_at.is_(None)
+        )
+    )
+    if workout is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workout not found")
+    return workout
+
+
+def get_block(db: Session, user: User, block_id: uuid.UUID) -> Block:
+    block = db.scalar(
+        select(Block).where(
+            Block.id == block_id, Block.user_id == user.id, Block.deleted_at.is_(None)
+        )
+    )
+    if block is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Block not found")
+    return block
+
+
+def workout_out(db: Session, workout: Workout) -> schemas.WorkoutOut:
+    placements = db.scalars(
+        select(WorkoutBlock)
+        .where(WorkoutBlock.workout_id == workout.id, WorkoutBlock.deleted_at.is_(None))
+        .order_by(WorkoutBlock.position)
+    ).all()
+    blocks = {p.block_id: block_out(db, db.get(Block, p.block_id)) for p in placements}
+    return schemas.WorkoutOut.model_validate(
+        {
+            **_columns(workout, Workout),
+            "blocks": [
+                {**_columns(p, WorkoutBlock), "block": blocks[p.block_id]} for p in placements
+            ],
+        }
+    )
+
+
+def block_out(db: Session, block: Block) -> schemas.BlockOut:
+    rows = db.execute(
+        select(BlockExercise, Exercise.name)
+        .join(Exercise, Exercise.id == BlockExercise.exercise_id)
+        .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
+        .order_by(BlockExercise.position)
+    ).all()
+    return schemas.BlockOut.model_validate(
+        {
+            **_columns(block, Block),
+            "used_in": [{"id": w.id, "name": w.name} for w in _workouts_using(db, [block.id])],
+            "exercises": [
+                {**_columns(be, BlockExercise), "exercise_name": name} for be, name in rows
+            ],
+        }
+    )
+
+
+def _columns(row: Any, model: type) -> dict[str, Any]:
+    return {c.key: getattr(row, c.key) for c in model.__table__.columns}
+
+
+def _workouts_using(db: Session, block_ids: list[uuid.UUID]) -> list[Workout]:
+    """Current, live workouts (archived included) that pin any of these block versions."""
+    return db.scalars(
+        select(Workout)
+        .where(
+            Workout.is_current,
+            Workout.deleted_at.is_(None),
+            Workout.id.in_(
+                select(WorkoutBlock.workout_id).where(
+                    WorkoutBlock.block_id.in_(block_ids), WorkoutBlock.deleted_at.is_(None)
+                )
+            ),
+        )
+        .order_by(func.lower(Workout.name), Workout.id)
+    ).all()
+
+
+# Saving
+
+
+def save_workout(
+    db: Session, user: User, body: schemas.WorkoutIn, replaces: Workout | None = None
+) -> Workout:
+    """Create a workout, or save a new version of `replaces`. Commits.
+
+    Rolls back everything and raises on any rejection, e.g. a stale version.
+    """
+    try:
+        return _save_workout(db, user, body, replaces)
+    except Exception:
+        db.rollback()
+        raise
+
+
+def _save_workout(
+    db: Session, user: User, body: schemas.WorkoutIn, replaces: Workout | None
+) -> Workout:
+    saver = _Saver(db, user)
+    block_ids = [saver.resolve_block(p.block) for p in body.blocks]
+
+    new = Workout(
+        id=body.id if replaces is None and body.id else uuid.uuid4(),
+        user_id=user.id,
+        name=body.name,
+        notes=body.notes,
+        archived_at=replaces.archived_at if replaces else None,
+    )
+    db.add(new)
+    for position, (placement, block_id) in enumerate(zip(body.blocks, block_ids, strict=True)):
+        db.add(
+            WorkoutBlock(
+                workout_id=new.id,
+                block_id=block_id,
+                position=position,
+                rounds_override=placement.rounds_override,
+                rest_after_block_s_override=placement.rest_after_block_s_override,
+            )
+        )
+    db.flush()
+    if replaces is not None:
+        _supersede(db, Workout, replaces.id, new.id, "workout")
+    saver.finish(skip_workout_ids={new.id})
+    db.commit()
+    return new
+
+
+def save_block(db: Session, user: User, body: schemas.BlockIn) -> Block:
+    """Create a block, or save a new version of the block body.id. Commits.
+
+    Rolls back everything and raises on any rejection.
+    """
+    try:
+        saver = _Saver(db, user)
+        block_id = saver.resolve_block(body)
+        saver.finish()
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return db.get(Block, block_id)
+
+
+class _Saver:
+    """Works out which blocks a save creates, then cascades block edits to workouts."""
+
+    def __init__(self, db: Session, user: User) -> None:
+        self.db = db
+        self.user = user
+        self.replaced: dict[uuid.UUID, uuid.UUID] = {}  # old block version -> new version
+        self.seen: dict[uuid.UUID, tuple] = {}  # block id -> the content it was saved with
+
+    def resolve_block(self, body: schemas.BlockIn) -> uuid.UUID:
+        """Return the block version to pin for this content, creating one if needed."""
+        exercises = [self._resolve_exercise(e) for e in body.exercises]
+        content = self._content(body, exercises)
+        if body.id is None:
+            return self._create_block(body, exercises).id
+
+        block = get_block(self.db, self.user, body.id)
+        if body.fork:
+            return self._create_block(body, exercises, based_on=block).id
+        if not block.is_current:
+            raise StaleVersion("block")
+        if body.id in self.seen:
+            if self.seen[body.id] != content:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    f"The block {body.name} appears twice with different contents",
+                )
+            return self.replaced.get(body.id, body.id)
+        self.seen[body.id] = content
+        if self._content_of(block) == content:
+            return block.id
+        new = self._create_block(body, exercises, based_on=None, carry_from=block)
+        self.replaced[block.id] = new.id
+        return new.id
+
+    def finish(self, skip_workout_ids: set[uuid.UUID] = frozenset()) -> None:
+        """Retire replaced block versions and re-pin every other workout that used them."""
+        if not self.replaced:
+            return
+        self.db.flush()
+        for old_id, new_id in self.replaced.items():
+            _supersede(self.db, Block, old_id, new_id, "block")
+        for workout in _workouts_using(self.db, list(self.replaced)):
+            if workout.id not in skip_workout_ids:
+                self._repin(workout)
+
+    def _repin(self, old: Workout) -> None:
+        new = Workout(
+            user_id=old.user_id, name=old.name, notes=old.notes, archived_at=old.archived_at
+        )
+        self.db.add(new)
+        self.db.flush()
+        for placement in self.db.scalars(
+            select(WorkoutBlock).where(
+                WorkoutBlock.workout_id == old.id, WorkoutBlock.deleted_at.is_(None)
+            )
+        ):
+            self.db.add(
+                WorkoutBlock(
+                    workout_id=new.id,
+                    block_id=self.replaced.get(placement.block_id, placement.block_id),
+                    position=placement.position,
+                    rounds_override=placement.rounds_override,
+                    rest_after_block_s_override=placement.rest_after_block_s_override,
+                )
+            )
+        self.db.flush()
+        _supersede(self.db, Workout, old.id, new.id, "workout")
+
+    def _resolve_exercise(self, body: schemas.BlockExerciseIn) -> dict[str, Any]:
+        """The entry's fields, with the exercise's defaults filled in where left out."""
+        exercise = self.db.scalar(
+            select(Exercise).where(
+                Exercise.id == body.exercise_id,
+                Exercise.deleted_at.is_(None),
+                or_(Exercise.user_id.is_(None), Exercise.user_id == self.user.id),
+            )
+        )
+        if exercise is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown exercise {body.exercise_id}"
+            )
+        fields = body.model_dump(include=set(BLOCK_EXERCISE_FIELDS))
+        for metric in ("reps", "duration", "weight", "distance"):
+            if fields[f"tracks_{metric}"] is None:
+                fields[f"tracks_{metric}"] = getattr(exercise, f"tracks_{metric}")
+        if fields["sides"] is None:
+            fields["sides"] = exercise.default_sides
+        return fields
+
+    def _create_block(
+        self,
+        body: schemas.BlockIn,
+        exercises: list[dict[str, Any]],
+        based_on: Block | None = None,
+        carry_from: Block | None = None,
+    ) -> Block:
+        block = Block(
+            user_id=self.user.id,
+            based_on_block_id=based_on.id if based_on else None,
+            archived_at=carry_from.archived_at if carry_from else None,
+            **{f: getattr(body, f) for f in BLOCK_FIELDS},
+        )
+        if carry_from is not None:  # a new version keeps its fork history
+            block.based_on_block_id = carry_from.based_on_block_id
+        self.db.add(block)
+        self.db.flush()
+        for position, fields in enumerate(exercises):
+            self.db.add(BlockExercise(block_id=block.id, position=position, **fields))
+        return block
+
+    @staticmethod
+    def _content(body: schemas.BlockIn, exercises: list[dict[str, Any]]) -> tuple:
+        return (
+            tuple(getattr(body, f) for f in BLOCK_FIELDS),
+            tuple(tuple(e[f] for f in BLOCK_EXERCISE_FIELDS) for e in exercises),
+        )
+
+    def _content_of(self, block: Block) -> tuple:
+        entries = self.db.scalars(
+            select(BlockExercise)
+            .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
+            .order_by(BlockExercise.position)
+        )
+        return (
+            tuple(getattr(block, f) for f in BLOCK_FIELDS),
+            tuple(tuple(getattr(e, f) for f in BLOCK_EXERCISE_FIELDS) for e in entries),
+        )
+
+
+def _supersede(
+    db: Session, model: type[Workout] | type[Block], old_id: uuid.UUID, new_id: uuid.UUID, what: str
+) -> None:
+    """Point the old version at the new one, only if it's still current."""
+    result = db.execute(
+        update(model)
+        .where(model.id == old_id, model.superseded_by.is_(None))
+        .values(superseded_by=new_id, updated_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        raise StaleVersion(what)
+    db.expire_all()

@@ -11,7 +11,25 @@ uv sync                                    # create .venv and install dependenci
 uv run uvicorn deadbug_api.main:app --reload
 ```
 
-Then open http://localhost:8000/health or http://localhost:8000/docs.
+Then open http://localhost:8000/docs for the interactive API docs.
+
+### Signing in (development only)
+
+Until Firebase Auth is set up, the API has a temporary login: put a key of your choice in
+`api/.env` as `DEADBUG_DEV_API_KEY=...` and send it in an `X-API-Key` header (the docs page's
+"Authorize" button does this). Requests then act as one development user, created on the
+first request. With no key set, nobody can sign in.
+
+### Endpoints
+
+| Path | What |
+|---|---|
+| `/exercises` | The library: built-ins plus your own. Search, create, edit, duplicate, notes |
+| `/workouts` | Workout plans. `PUT` saves an edited workout, including blocks edited inside it, as a new version |
+| `/blocks` | Reusable blocks. `PUT` saves a new version and updates every workout using it |
+
+Saving a version that's no longer current returns `409`; reload and try again. See
+`src/deadbug_api/plans.py` for how versions and shared blocks are saved.
 
 ## Database migrations
 

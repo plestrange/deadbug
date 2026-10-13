@@ -8,5 +8,10 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://deadbug:deadbug@localhost:5432/deadbug"
 
+    # Temporary development login until Firebase Auth is set up: requests that send this
+    # key in the X-API-Key header act as dev_user_id. Unset means nobody can sign in.
+    dev_api_key: str | None = None
+    dev_user_id: str = "dev-user"
+
 
 settings = Settings()
