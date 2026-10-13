@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'editor/workout_editor_screen.dart';
 import 'screens/exercise_screen.dart';
 import 'screens/exercises_screen.dart';
 import 'screens/workout_screen.dart';
@@ -19,9 +20,20 @@ final router = GoRouter(
               builder: (context, state) => const WorkoutsScreen(),
               routes: [
                 GoRoute(
+                  path: 'new',
+                  builder: (context, state) => const WorkoutEditorScreen(),
+                ),
+                GoRoute(
                   path: ':id',
                   builder: (context, state) =>
                       WorkoutScreen(id: state.pathParameters['id']!),
+                  routes: [
+                    GoRoute(
+                      path: 'edit',
+                      builder: (context, state) =>
+                          WorkoutEditorScreen(id: state.pathParameters['id']!),
+                    ),
+                  ],
                 ),
               ],
             ),

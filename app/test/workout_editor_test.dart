@@ -1,0 +1,123 @@
+import 'dart:convert';
+
+import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/editor/workout_editor_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+/// A fake API: answers the exercise search and records the saved workout.
+class FakeApi {
+  final saved = <Map<String, dynamic>>[];
+
+  late final client = ApiClient(
+    baseUrl: 'http://api',
+    apiKey: 'key',
+    httpClient: MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/exercises') {
+        return http.Response(jsonEncode([_deadBug]), 200);
+      }
+      if (request.method == 'POST' && request.url.path == '/workouts') {
+        saved.add(jsonDecode(request.body));
+        return http.Response(jsonEncode({'id': 'new-id'}), 201);
+      }
+      return http.Response('{"detail": "unexpected ${request.url}"}', 500);
+    }),
+  );
+
+  static const _deadBug = {
+    'id': 'e1',
+    'name': 'Dead bug',
+    'custom': false,
+    'tracks_reps': true,
+    'tracks_duration': false,
+    'tracks_weight': false,
+    'tracks_distance': false,
+    'default_sides': 'alternating',
+    'equipment': null,
+    'muscles': <String>[],
+  };
+}
+
+Widget app(FakeApi api) => ProviderScope(
+  overrides: [apiClientProvider.overrideWithValue(api.client)],
+  child: MaterialApp.router(
+    routerConfig: GoRouter(
+      initialLocation: '/new',
+      routes: [
+        GoRoute(path: '/new', builder: (_, _) => const WorkoutEditorScreen()),
+        GoRoute(
+          path: '/workouts/:id',
+          builder: (_, state) => Text('Saved ${state.pathParameters['id']}'),
+        ),
+      ],
+    ),
+  ),
+);
+
+void main() {
+  // Built mostly on the laptop, but it must work on the phone too.
+  for (final (screen, size) in [
+    ('laptop', const Size(1000, 1400)),
+    ('phone', const Size(360, 740)),
+  ]) {
+    testWidgets('build a workout with one block and save it ($screen)', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = FakeApi();
+      await tester.pumpWidget(app(api));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Workout name'),
+        'PT routine',
+      );
+      await tester.tap(find.text('New block'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Block name'),
+        'Core',
+      );
+      await tester.tap(find.byIcon(Icons.add_circle_outline)); // 2 rounds
+
+      await tester.tap(find.text('Add exercise'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dead bug'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextFormField, 'Reps'), '10');
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('10 reps · Alternating'), findsOneWidget);
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved new-id'), findsOneWidget);
+      final block = api.saved.single['blocks'].single['block'];
+      expect(api.saved.single['name'], 'PT routine');
+      expect([block['id'], block['name'], block['rounds']], [null, 'Core', 2]);
+      final entry = block['exercises'].single;
+      expect(
+        [entry['exercise_id'], entry['target_reps'], entry['sides']],
+        ['e1', 10, 'alternating'],
+      );
+    });
+  }
+
+  testWidgets('a nameless workout is not sent', (tester) async {
+    final api = FakeApi();
+    await tester.pumpWidget(app(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Give the workout a name'), findsOneWidget);
+    expect(api.saved, isEmpty);
+  });
+}

@@ -1,0 +1,203 @@
+/// Editable copies of a workout plan, turned back into the API's save body.
+///
+/// The editor changes these in place, then sends [WorkoutDraft.toJson] in one
+/// PUT /workouts/{id} (or POST /workouts for a new workout). See the API's
+/// plans.py for how the server decides which blocks get new versions.
+library;
+
+int _nextKey = 0;
+
+/// A stable identity for list items, so widgets keep their state when reordered.
+int newKey() => _nextKey++;
+
+class WorkoutDraft {
+  WorkoutDraft({
+    this.id,
+    this.name = '',
+    this.notes,
+    List<PlacementDraft>? placements,
+  }) : placements = placements ?? [];
+
+  factory WorkoutDraft.fromJson(Map<String, dynamic> json) => WorkoutDraft(
+    id: json['id'],
+    name: json['name'],
+    notes: json['notes'],
+    placements: [
+      for (final p in json['blocks'] as List)
+        PlacementDraft.fromJson(p, workoutId: json['id']),
+    ],
+  );
+
+  /// The version being edited; null for a new workout.
+  final String? id;
+  String name;
+  String? notes;
+  final List<PlacementDraft> placements;
+
+  Map<String, dynamic> toJson() => {
+    'name': name.trim(),
+    'notes': (notes?.trim().isEmpty ?? true) ? null : notes!.trim(),
+    'blocks': [for (final p in placements) p.toJson()],
+  };
+}
+
+/// A block's place in the workout.
+class PlacementDraft {
+  PlacementDraft({
+    required this.block,
+    this.roundsOverride,
+    this.restAfterBlockSOverride,
+  });
+
+  factory PlacementDraft.fromJson(
+    Map<String, dynamic> json, {
+    String? workoutId,
+  }) => PlacementDraft(
+    block: BlockDraft.fromJson(json['block'], workoutId: workoutId),
+    roundsOverride: json['rounds_override'],
+    restAfterBlockSOverride: json['rest_after_block_s_override'],
+  );
+
+  final int key = newKey();
+  BlockDraft block;
+  int? roundsOverride;
+  int? restAfterBlockSOverride;
+
+  Map<String, dynamic> toJson() => {
+    'block': block.toJson(),
+    'rounds_override': roundsOverride,
+    'rest_after_block_s_override': restAfterBlockSOverride,
+  };
+}
+
+class BlockDraft {
+  BlockDraft({
+    this.id,
+    this.name = '',
+    this.flow = 'circuit',
+    this.rounds = 1,
+    this.otherWorkouts = const [],
+    List<EntryDraft>? entries,
+    Map<String, int?>? timerOverrides,
+  }) : entries = entries ?? [],
+       timerOverrides = timerOverrides ?? {};
+
+  /// From the API. [workoutId] is left out of [otherWorkouts].
+  factory BlockDraft.fromJson(Map<String, dynamic> json, {String? workoutId}) =>
+      BlockDraft(
+        id: json['id'],
+        name: json['name'],
+        flow: json['flow'],
+        rounds: json['rounds'],
+        otherWorkouts: [
+          for (final w in json['used_in'] as List)
+            if (w['id'] != workoutId) w['name'] as String,
+        ],
+        entries: [
+          for (final e in json['exercises'] as List) EntryDraft.fromJson(e),
+        ],
+        timerOverrides: {for (final k in blockTimerFields) k: json[k]},
+      );
+
+  static const blockTimerFields = [
+    'lead_in_s_override',
+    'switch_sides_s_override',
+    'rest_after_exercise_s_override',
+    'rest_between_rounds_s_override',
+  ];
+
+  /// The version this was loaded from; null for a new block.
+  final String? id;
+
+  /// Save as a new, independent block instead of changing the shared one.
+  bool fork = false;
+  String name;
+  String flow;
+  int rounds;
+
+  /// Names of other current workouts that use this block.
+  final List<String> otherWorkouts;
+  final List<EntryDraft> entries;
+
+  /// Kept as loaded; the editor doesn't show these yet.
+  final Map<String, int?> timerOverrides;
+
+  bool get isShared => id != null && !fork && otherWorkouts.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'fork': fork,
+    'name': name.trim(),
+    'flow': flow,
+    'rounds': rounds,
+    ...timerOverrides,
+    'exercises': [for (final e in entries) e.toJson()],
+  };
+}
+
+/// One exercise in a block, with its targets.
+class EntryDraft {
+  EntryDraft({
+    required this.exerciseId,
+    required this.exerciseName,
+    required this.sides,
+    this.tracksReps = true,
+    this.tracksDuration = false,
+    this.tracksWeight = false,
+    this.tracksDistance = false,
+    this.targetReps,
+    this.targetRepsMax,
+    this.targetDurationS,
+    this.notes,
+    Map<String, int?>? timerOverrides,
+  }) : timerOverrides = timerOverrides ?? {};
+
+  factory EntryDraft.fromJson(Map<String, dynamic> json) => EntryDraft(
+    exerciseId: json['exercise_id'],
+    exerciseName: json['exercise_name'],
+    sides: json['sides'],
+    tracksReps: json['tracks_reps'],
+    tracksDuration: json['tracks_duration'],
+    tracksWeight: json['tracks_weight'],
+    tracksDistance: json['tracks_distance'],
+    targetReps: json['target_reps'],
+    targetRepsMax: json['target_reps_max'],
+    targetDurationS: json['target_duration_s'],
+    notes: json['notes'],
+    timerOverrides: {for (final k in entryTimerFields) k: json[k]},
+  );
+
+  static const entryTimerFields = [
+    'lead_in_s_override',
+    'switch_sides_s_override',
+    'rest_after_exercise_s_override',
+  ];
+
+  final int key = newKey();
+  final String exerciseId;
+  final String exerciseName;
+  String sides;
+  bool tracksReps;
+  bool tracksDuration;
+  bool tracksWeight;
+  bool tracksDistance;
+  int? targetReps;
+  int? targetRepsMax;
+  int? targetDurationS;
+  String? notes;
+  final Map<String, int?> timerOverrides;
+
+  Map<String, dynamic> toJson() => {
+    'exercise_id': exerciseId,
+    'tracks_reps': tracksReps,
+    'tracks_duration': tracksDuration,
+    'tracks_weight': tracksWeight,
+    'tracks_distance': tracksDistance,
+    'target_reps': targetReps,
+    'target_reps_max': targetRepsMax,
+    'target_duration_s': targetDurationS,
+    'sides': sides,
+    'notes': (notes?.trim().isEmpty ?? true) ? null : notes!.trim(),
+    ...timerOverrides,
+  };
+}

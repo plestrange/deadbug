@@ -13,6 +13,11 @@ class WorkoutsScreen extends ConsumerWidget {
     final workouts = ref.watch(workoutsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Workouts')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.go('/workouts/new'),
+        icon: const Icon(Icons.add),
+        label: const Text('New workout'),
+      ),
       body: AsyncBody(
         value: workouts,
         onRetry: () => ref.invalidate(workoutsProvider),
@@ -21,8 +26,7 @@ class WorkoutsScreen extends ConsumerWidget {
                 child: Padding(
                   padding: EdgeInsets.all(24),
                   child: Text(
-                    'No workouts yet. The workout builder comes next; for '
-                    'now, create one on the API docs page (POST /workouts).',
+                    'No workouts yet. Tap New workout to build one.',
                     textAlign: TextAlign.center,
                   ),
                 ),

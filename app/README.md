@@ -3,8 +3,14 @@
 Flutter app for Android (the phone, for logging workouts) and the web (the laptop, for
 building plans). App ID `com.plestrange.deadbug`.
 
-So far: a Workouts tab (your plans, read-only) and an Exercises tab (search the library,
-view instructions, add your own note). The workout builder and workout logging come next.
+So far:
+- **Workouts:** your plans, and the workout builder (new, edit). Everything on the editor
+  screen saves together as a new version; editing a shared block updates the other
+  workouts using it, unless you make a separate copy.
+- **Exercises:** search the library, view instructions, add your own note. New custom
+  exercises can be created from the builder's exercise picker.
+
+Workout logging comes next.
 
 ## Run it
 
@@ -42,5 +48,6 @@ dart format lib test
 | `lib/models/` | Exercises and workouts, parsed from the API's JSON |
 | `lib/providers.dart` | Riverpod providers that load data |
 | `lib/screens/` | One file per screen |
+| `lib/editor/` | The workout builder: editable drafts, pickers, the editor screen |
 | `lib/router.dart` | Routes and the bottom tabs (go_router) |
 | `lib/names.dart` | Exercise name matching, the Dart twin of the API's |

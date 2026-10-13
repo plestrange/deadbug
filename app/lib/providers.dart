@@ -34,3 +34,9 @@ final workoutProvider = FutureProvider.family<Workout, String>((ref, id) async {
   final json = await ref.watch(apiClientProvider).get('/workouts/$id');
   return Workout.fromJson(json);
 });
+
+/// Your current blocks, for "add an existing block".
+final blocksProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  final json = await ref.watch(apiClientProvider).get('/blocks');
+  return (json as List).cast<Map<String, dynamic>>();
+});

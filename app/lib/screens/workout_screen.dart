@@ -16,13 +16,30 @@ class WorkoutScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final workout = ref.watch(workoutProvider(id));
     return Scaffold(
-      appBar: AppBar(title: Text(workout.value?.name ?? '')),
+      appBar: AppBar(
+        title: Text(workout.value?.name ?? ''),
+        actions: [
+          if (workout.value?.isCurrent ?? false)
+            IconButton(
+              tooltip: 'Edit',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => context.go('/workouts/$id/edit'),
+            ),
+        ],
+      ),
       body: AsyncBody(
         value: workout,
         onRetry: () => ref.invalidate(workoutProvider(id)),
         builder: (w) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (!w.isCurrent)
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.history),
+                  title: Text('An older version of this workout'),
+                ),
+              ),
             if (w.notes != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),

@@ -1,0 +1,508 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../api/api_client.dart';
+import '../models/exercise.dart';
+import '../providers.dart';
+import 'draft.dart';
+import 'entry_dialog.dart';
+import 'pickers.dart';
+
+/// Create a workout, or edit one ([id] is the version being edited).
+///
+/// Everything on the screen is saved together as a new version, including
+/// changes to blocks; changing a shared block updates the other workouts too.
+class WorkoutEditorScreen extends ConsumerStatefulWidget {
+  const WorkoutEditorScreen({super.key, this.id});
+
+  final String? id;
+
+  @override
+  ConsumerState<WorkoutEditorScreen> createState() =>
+      _WorkoutEditorScreenState();
+}
+
+class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
+  WorkoutDraft? _draft;
+  String _saved = ''; // the draft as last loaded, to spot unsaved changes
+  String? _loadError;
+  bool _saving = false;
+  final _name = TextEditingController();
+  final _notes = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load(widget.id);
+  }
+
+  bool get _dirty => _draft != null && jsonEncode(_draft!.toJson()) != _saved;
+
+  Future<void> _load(String? id) async {
+    setState(() => _loadError = null);
+    try {
+      final draft = id == null
+          ? WorkoutDraft()
+          : WorkoutDraft.fromJson(
+              await ref.read(apiClientProvider).get('/workouts/$id'),
+            );
+      setState(() {
+        _draft = draft;
+        _saved = jsonEncode(draft.toJson());
+        _name.text = draft.name;
+        _notes.text = draft.notes ?? '';
+      });
+    } on ApiException catch (e) {
+      setState(() => _loadError = e.message);
+    }
+  }
+
+  /// The current version of the workout that [id] is an older version of.
+  Future<String> _latestVersion(String id) async {
+    final api = ref.read(apiClientProvider);
+    var json = await api.get('/workouts/$id');
+    while (json['superseded_by'] != null) {
+      json = await api.get('/workouts/${json['superseded_by']}');
+    }
+    return json['id'];
+  }
+
+  String? _problem() {
+    final draft = _draft!;
+    if (draft.name.trim().isEmpty) return 'Give the workout a name';
+    for (final p in draft.placements) {
+      if (p.block.name.trim().isEmpty) return 'Every block needs a name';
+    }
+    return null;
+  }
+
+  Future<void> _save() async {
+    final problem = _problem();
+    if (problem != null) {
+      _snack(problem);
+      return;
+    }
+    setState(() => _saving = true);
+    final api = ref.read(apiClientProvider);
+    final draft = _draft!;
+    try {
+      final json = draft.id == null
+          ? await api.post('/workouts', draft.toJson())
+          : await api.put('/workouts/${draft.id}', draft.toJson());
+      ref.invalidate(workoutsProvider);
+      ref.invalidate(workoutProvider);
+      ref.invalidate(blocksProvider);
+      _saved = jsonEncode(draft.toJson());
+      if (mounted) context.go('/workouts/${json['id']}');
+    } on ApiException catch (e) {
+      setState(() => _saving = false);
+      if (e.statusCode == 409 && draft.id != null) {
+        await _reloadAfterConflict(e.message, draft.id!);
+      } else {
+        _snack(e.message);
+      }
+    }
+  }
+
+  Future<void> _reloadAfterConflict(String message, String staleId) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Not saved'),
+        content: Text(
+          '$message\n\nYour changes on this screen will be replaced with the '
+          'latest version.',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Reload'),
+          ),
+        ],
+      ),
+    );
+    final latest = await _latestVersion(staleId);
+    if (!mounted) return;
+    if (latest == staleId) {
+      await _load(staleId);
+    } else {
+      ref.invalidate(workoutsProvider);
+      context.go('/workouts/$latest/edit');
+    }
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _addNewBlock() async {
+    setState(() {
+      _draft!.placements.add(PlacementDraft(block: BlockDraft()));
+    });
+  }
+
+  Future<void> _addExistingBlock() async {
+    final json = await pickBlock(context);
+    if (json == null) return;
+    setState(() {
+      _draft!.placements.add(
+        PlacementDraft(block: BlockDraft.fromJson(json, workoutId: _draft!.id)),
+      );
+    });
+  }
+
+  void _move(int from, int to) {
+    setState(() {
+      final placements = _draft!.placements;
+      placements.insert(to, placements.removeAt(from));
+    });
+  }
+
+  Future<bool> _confirmDiscard() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Discard changes?'),
+          content: const Text('Your changes to this workout aren\'t saved.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep editing'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = _draft;
+    return PopScope(
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (!didPop && await _confirmDiscard() && context.mounted) {
+          _saved = jsonEncode(draft!.toJson());
+          context.pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.id == null ? 'New workout' : 'Edit workout'),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton(
+                onPressed: draft == null || _saving ? null : _save,
+                child: Text(_saving ? 'Saving…' : 'Save'),
+              ),
+            ),
+          ],
+        ),
+        body: _loadError != null
+            ? Center(child: Text(_loadError!))
+            : draft == null
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      TextField(
+                        controller: _name,
+                        decoration: const InputDecoration(
+                          labelText: 'Workout name',
+                          hintText: 'e.g. PT routine',
+                        ),
+                        onChanged: (v) => setState(() => draft.name = v),
+                      ),
+                      TextField(
+                        controller: _notes,
+                        decoration: const InputDecoration(labelText: 'Notes'),
+                        maxLines: null,
+                        onChanged: (v) => setState(() => draft.notes = v),
+                      ),
+                      const SizedBox(height: 16),
+                      for (final (i, p) in draft.placements.indexed)
+                        _BlockEditor(
+                          key: ValueKey(p.key),
+                          placement: p,
+                          onChanged: () => setState(() {}),
+                          onMoveUp: i == 0 ? null : () => _move(i, i - 1),
+                          onMoveDown: i == draft.placements.length - 1
+                              ? null
+                              : () => _move(i, i + 1),
+                          onRemove: () =>
+                              setState(() => draft.placements.removeAt(i)),
+                        ),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: _addNewBlock,
+                            icon: const Icon(Icons.add),
+                            label: const Text('New block'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _addExistingBlock,
+                            icon: const Icon(Icons.library_add_outlined),
+                            label: const Text('One of my blocks'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// One block: its name, flow, rounds and exercises.
+class _BlockEditor extends StatefulWidget {
+  const _BlockEditor({
+    super.key,
+    required this.placement,
+    required this.onChanged,
+    required this.onRemove,
+    this.onMoveUp,
+    this.onMoveDown,
+  });
+
+  final PlacementDraft placement;
+  final VoidCallback onChanged;
+  final VoidCallback onRemove;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+
+  @override
+  State<_BlockEditor> createState() => _BlockEditorState();
+}
+
+class _BlockEditorState extends State<_BlockEditor> {
+  late final _name = TextEditingController(text: _block.name);
+
+  BlockDraft get _block => widget.placement.block;
+
+  void _changed(VoidCallback change) {
+    setState(change);
+    widget.onChanged();
+  }
+
+  Future<void> _addExercise() async {
+    final exercise = await pickExercise(context);
+    if (exercise == null || !mounted) return;
+    final entry = _entryFor(exercise);
+    if (await editEntry(context, entry)) {
+      _changed(() => _block.entries.add(entry));
+    }
+  }
+
+  static EntryDraft _entryFor(Exercise e) => EntryDraft(
+    exerciseId: e.id,
+    exerciseName: e.name,
+    sides: e.defaultSides,
+    tracksReps: e.tracksReps,
+    tracksDuration: e.tracksDuration,
+    tracksWeight: e.tracksWeight,
+    tracksDistance: e.tracksDistance,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final block = _block;
+    final scheme = Theme.of(context).colorScheme;
+    final override = widget.placement.roundsOverride;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _name,
+                    decoration: const InputDecoration(
+                      labelText: 'Block name',
+                      hintText: 'e.g. Static stretching',
+                    ),
+                    onChanged: (v) => _changed(() => block.name = v),
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  onSelected: (action) => switch (action) {
+                    'up' => widget.onMoveUp!(),
+                    'down' => widget.onMoveDown!(),
+                    _ => widget.onRemove(),
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'up',
+                      enabled: widget.onMoveUp != null,
+                      child: const Text('Move up'),
+                    ),
+                    PopupMenuItem(
+                      value: 'down',
+                      enabled: widget.onMoveDown != null,
+                      child: const Text('Move down'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'remove',
+                      child: Text('Remove from workout'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (block.isShared || block.fork) _sharedNotice(block, scheme),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'circuit', label: Text('Circuit')),
+                    ButtonSegment(
+                      value: 'straight_sets',
+                      label: Text('Straight sets'),
+                    ),
+                  ],
+                  selected: {block.flow},
+                  onSelectionChanged: (s) =>
+                      _changed(() => block.flow = s.first),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(block.flow == 'circuit' ? 'Rounds' : 'Sets each'),
+                    IconButton(
+                      onPressed: block.rounds > 1
+                          ? () => _changed(() => block.rounds--)
+                          : null,
+                      icon: const Icon(Icons.remove_circle_outline),
+                    ),
+                    Text('${block.rounds}'),
+                    IconButton(
+                      onPressed: () => _changed(() => block.rounds++),
+                      icon: const Icon(Icons.add_circle_outline),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (override != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'This workout does $override '
+                      '${override == 1 ? 'round' : 'rounds'} of it.',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        _changed(() => widget.placement.roundsOverride = null),
+                    child: Text('Use ${block.rounds}'),
+                  ),
+                ],
+              ),
+            ReorderableListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              itemCount: block.entries.length,
+              onReorderItem: (from, to) => _changed(
+                () => block.entries.insert(to, block.entries.removeAt(from)),
+              ),
+              itemBuilder: (context, i) {
+                final entry = block.entries[i];
+                return ListTile(
+                  key: ValueKey(entry.key),
+                  contentPadding: EdgeInsets.zero,
+                  leading: ReorderableDragStartListener(
+                    index: i,
+                    child: const Icon(Icons.drag_indicator),
+                  ),
+                  title: Text(entry.exerciseName),
+                  subtitle: Text(_summary(entry)),
+                  trailing: IconButton(
+                    tooltip: 'Remove',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => _changed(() => block.entries.removeAt(i)),
+                  ),
+                  onTap: () async {
+                    if (await editEntry(context, entry)) _changed(() {});
+                  },
+                );
+              },
+            ),
+            TextButton.icon(
+              onPressed: _addExercise,
+              icon: const Icon(Icons.add),
+              label: const Text('Add exercise'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sharedNotice(BlockDraft block, ColorScheme scheme) {
+    final others = block.otherWorkouts.join(', ');
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            block.fork ? Icons.call_split : Icons.link,
+            size: 18,
+            color: scheme.onSecondaryContainer,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              block.fork
+                  ? 'Separate copy: $others won\'t change.'
+                  : 'Also in $others. Changes apply there too.',
+              style: TextStyle(color: scheme.onSecondaryContainer),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _changed(() => block.fork = !block.fork),
+            child: Text(block.fork ? 'Undo' : 'Make a separate copy'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _summary(EntryDraft e) => [
+    if (e.tracksReps && e.targetReps != null)
+      e.targetRepsMax != null
+          ? '${e.targetReps}–${e.targetRepsMax} reps'
+          : '${e.targetReps} reps',
+    if (e.tracksDuration && e.targetDurationS != null) '${e.targetDurationS} s',
+    if (e.sides != 'both_together') sidesLabel(e.sides),
+    if (e.notes?.trim().isNotEmpty ?? false) e.notes!.trim(),
+  ].join(' · ');
+}
