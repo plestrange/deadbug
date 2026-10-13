@@ -4,7 +4,8 @@ import secrets
 from collections.abc import Iterator
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, HTTPException, Security, status
+from fastapi.security import APIKeyHeader
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -21,7 +22,11 @@ def get_db() -> Iterator[Session]:
 Db = Annotated[Session, Depends(get_db)]
 
 
-def current_user(db: Db, x_api_key: Annotated[str | None, Header()] = None) -> User:
+# Declared as a security scheme so the docs page shows an Authorize button.
+dev_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def current_user(db: Db, x_api_key: Annotated[str | None, Security(dev_key_header)] = None) -> User:
     """The signed-in user, created on first sign-in.
 
     Development only: checks the shared key. Firebase ID tokens replace this later.
