@@ -165,7 +165,7 @@ Build our own, seed the library from free-exercise-db, and use Hevy and Exercise
    - Hybrid: Python backend + web UI wrapped in a native shell (e.g. Capacitor) for background timers and audio
 2. **Data model:** first full pass done 2026-10-10 (12 tables). Live page: https://claude.ai/artifact/7Nwzgkai3qCiGw81QWZeZR; its source is `docs/data-model.html`. Durable record written 2026-10-11: `docs/data-model.md`. Next: start building.
 3. Data model: Workout → Block (circuit/sets, rounds) → Exercise entry (reps/time/per-side targets) → Session log
-4. Confirm free-exercise-db image licensing
+4. ~~Confirm free-exercise-db image licensing~~ Checked 2026-10-12: the images' origin is unknown and they may be copyrighted (project issues #2 and #13), so only the text is imported. Images come later per exercise: wger (CC-BY-SA, with attribution), our own photos or videos, or placeholders.
 5. Dealbreakers list (top 2–3) — not yet confirmed
 
 ---

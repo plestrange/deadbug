@@ -102,7 +102,7 @@ One row per Firebase account, created the first time someone signs in with Googl
 
 ## Exercise library
 
-Built-in exercises seeded from [free-exercise-db](https://github.com/yuhonas/free-exercise-db), plus each user's custom exercises. Built-in rows have no owner and are read-only. To change one, you duplicate it into a custom exercise, or attach a personal note.
+Built-in exercises seeded from [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (876 exercises, text only: its images may be copyrighted, so they aren't used), plus each user's custom exercises. The import guesses metrics and sides, since the source has neither: stretches, cardio and static holds track duration; loaded equipment tracks weight; "Alternating ..." is `alternating` and "One-arm" / "Single-leg" is `each_side`. Built-in rows have no owner and are read-only. To change one, you duplicate it into a custom exercise, or attach a personal note.
 
 ### `exercises`
 
@@ -360,7 +360,6 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 ## Not yet decided
 
 - Where custom exercise images and videos are stored (likely a Cloud Storage bucket)
-- free-exercise-db image licensing, which needs confirming before redistributing images
 
 ## Decision log
 
@@ -388,3 +387,4 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 | 2026-10-12 | One set log per exercise, round and side |
 | 2026-10-12 | One running session per user; any number paused |
 | 2026-10-12 | Indexes on every foreign key plus the plan-list and history screens |
+| 2026-10-12 | Built-in library imported from free-exercise-db as text only; its images have unknown origin and aren't used |

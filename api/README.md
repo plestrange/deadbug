@@ -24,6 +24,13 @@ uv run alembic revision --autogenerate -m "..."   # after changing a model; revi
 uv run alembic downgrade -1                       # undo the last migration
 ```
 
+Load the built-in exercise library (876 exercises from free-exercise-db, text only). It's
+safe to rerun: it only changes what differs.
+
+```sh
+uv run python -m deadbug_api.seed.free_exercise_db            # add --dry-run to preview
+```
+
 Autogenerate gets most things right but needs a read-through, e.g. it doesn't drop enum
 types on downgrade.
 
