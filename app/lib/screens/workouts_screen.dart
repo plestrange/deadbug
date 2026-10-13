@@ -1,0 +1,47 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../providers.dart';
+import 'common.dart';
+
+class WorkoutsScreen extends ConsumerWidget {
+  const WorkoutsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workouts = ref.watch(workoutsProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Workouts')),
+      body: AsyncBody(
+        value: workouts,
+        onRetry: () => ref.invalidate(workoutsProvider),
+        builder: (list) => list.isEmpty
+            ? const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'No workouts yet. The workout builder comes next; for '
+                    'now, create one on the API docs page (POST /workouts).',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              )
+            : RefreshIndicator(
+                onRefresh: () => ref.refresh(workoutsProvider.future),
+                child: ListView(
+                  children: [
+                    for (final w in list)
+                      ListTile(
+                        title: Text(w.name),
+                        subtitle: w.notes == null ? null : Text(w.notes!),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.go('/workouts/${w.id}'),
+                      ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+}

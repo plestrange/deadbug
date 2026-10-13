@@ -13,5 +13,9 @@ class Settings(BaseSettings):
     dev_api_key: str | None = None
     dev_user_id: str = "dev-user"
 
+    # Web pages allowed to call the API from a browser (CORS). The default allows the
+    # Flutter web app on any localhost port during development.
+    cors_origin_regex: str = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
+
 
 settings = Settings()

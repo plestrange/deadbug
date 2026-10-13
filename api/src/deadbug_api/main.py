@@ -1,8 +1,16 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
+from deadbug_api.config import settings
 from deadbug_api.routers import exercises, workouts
 
 app = FastAPI(title="Dead Bug API")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=settings.cors_origin_regex,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(exercises.router)
 app.include_router(workouts.workouts)
 app.include_router(workouts.blocks)

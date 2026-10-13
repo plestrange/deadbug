@@ -1,0 +1,77 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import 'screens/exercise_screen.dart';
+import 'screens/exercises_screen.dart';
+import 'screens/workout_screen.dart';
+import 'screens/workouts_screen.dart';
+
+final router = GoRouter(
+  initialLocation: '/workouts',
+  routes: [
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, shell) => _TabsScaffold(shell: shell),
+      branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/workouts',
+              builder: (context, state) => const WorkoutsScreen(),
+              routes: [
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) =>
+                      WorkoutScreen(id: state.pathParameters['id']!),
+                ),
+              ],
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/exercises',
+              builder: (context, state) => const ExercisesScreen(),
+              routes: [
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) =>
+                      ExerciseScreen(id: state.pathParameters['id']!),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+  ],
+);
+
+/// Bottom tabs: Workouts and Exercises.
+class _TabsScaffold extends StatelessWidget {
+  const _TabsScaffold({required this.shell});
+
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: shell,
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: shell.currentIndex,
+      onDestinationSelected: (i) =>
+          shell.goBranch(i, initialLocation: i == shell.currentIndex),
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.list_alt_outlined),
+          selectedIcon: Icon(Icons.list_alt),
+          label: 'Workouts',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.fitness_center_outlined),
+          selectedIcon: Icon(Icons.fitness_center),
+          label: 'Exercises',
+        ),
+      ],
+    ),
+  );
+}

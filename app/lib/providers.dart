@@ -1,0 +1,36 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'api/api_client.dart';
+import 'models/exercise.dart';
+import 'models/workout.dart';
+
+/// Exercises matching a search ('' = all).
+final exercisesProvider = FutureProvider.family<List<Exercise>, String>((
+  ref,
+  search,
+) async {
+  final api = ref.watch(apiClientProvider);
+  final json = await api.get(
+    '/exercises',
+    query: search.isEmpty ? null : {'search': search},
+  );
+  return [for (final e in json as List) Exercise.fromJson(e)];
+});
+
+final exerciseProvider = FutureProvider.family<Exercise, String>((
+  ref,
+  id,
+) async {
+  final json = await ref.watch(apiClientProvider).get('/exercises/$id');
+  return Exercise.fromJson(json);
+});
+
+final workoutsProvider = FutureProvider<List<WorkoutSummary>>((ref) async {
+  final json = await ref.watch(apiClientProvider).get('/workouts');
+  return [for (final w in json as List) WorkoutSummary.fromJson(w)];
+});
+
+final workoutProvider = FutureProvider.family<Workout, String>((ref, id) async {
+  final json = await ref.watch(apiClientProvider).get('/workouts/$id');
+  return Workout.fromJson(json);
+});

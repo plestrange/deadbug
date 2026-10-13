@@ -8,7 +8,7 @@ timers that keep running when the phone is locked. Named after the core exercise
 | Folder | What |
 |---|---|
 | `api/` | FastAPI backend (Python, uv) — see [api/README.md](api/README.md) |
-| `app/` | Flutter app for Android and the web (not created yet) |
+| `app/` | Flutter app for Android and the web — see [app/README.md](app/README.md) |
 | `infra/` | Terraform for GCP and Neon (not written yet) |
 | `shared/` | Test cases both the API and the app must pass, e.g. exercise name matching |
 | `docs/` | Design docs: [data model](docs/data-model.md) |
