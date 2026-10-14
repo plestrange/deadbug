@@ -7,7 +7,15 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
 
-from deadbug_api.models.enums import BlockFlow, DistanceUnit, Sides, WeightUnit
+from deadbug_api.models.enums import (
+    BlockFlow,
+    DistanceUnit,
+    SessionExerciseStatus,
+    SessionStatus,
+    Side,
+    Sides,
+    WeightUnit,
+)
 
 
 class ApiModel(BaseModel):
@@ -260,3 +268,141 @@ class MeUpdate(ApiModel):
         if self.default_distance_unit == DistanceUnit.m:
             raise ValueError("default_distance_unit is km or mi")
         return self
+
+
+# Sessions: workouts as performed. Written on the phone and uploaded as whole snapshots.
+
+
+def _weight_pair(weight: Decimal | None, unit: WeightUnit | None, what: str) -> None:
+    if (weight is None) != (unit is None):
+        raise ValueError(f"{what} and its unit go together")
+
+
+class SessionExerciseFields(ApiModel):
+    """An exercise as it will be (or was) done today, with every timer setting resolved."""
+
+    exercise_id: uuid.UUID
+    position: NonNegative
+    tracks_reps: bool
+    tracks_duration: bool
+    tracks_weight: bool
+    tracks_distance: bool
+    target_reps: NonNegative | None = None
+    target_reps_max: NonNegative | None = None
+    target_duration_s: NonNegative | None = None
+    target_weight: Weight | None = None
+    target_weight_unit: WeightUnit | None = None
+    sides: Sides
+    lead_in_s: NonNegative
+    switch_sides_s: NonNegative
+    rest_after_exercise_s: NonNegative
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def _checks(self) -> Self:
+        _weight_pair(self.target_weight, self.target_weight_unit, "target_weight")
+        if self.target_reps_max is not None and (
+            self.target_reps is None or self.target_reps_max < self.target_reps
+        ):
+            raise ValueError("target_reps_max needs a target_reps no larger than it")
+        return self
+
+
+class SessionBlockFields(ApiModel):
+    position: NonNegative
+    name: str = Field(min_length=1)
+    flow: BlockFlow
+    rounds: int = Field(ge=1)
+    rest_between_rounds_s: NonNegative
+    rest_after_block_s: NonNegative
+
+
+class TemplateExercise(SessionExerciseFields):
+    source_block_exercise_id: uuid.UUID
+    exercise_name: str
+
+
+class TemplateBlock(SessionBlockFields):
+    source_block_id: uuid.UUID
+    exercises: list[TemplateExercise]
+
+
+class SessionTemplate(ApiModel):
+    """A workout version ready to run: the phone caches it and copies it into a new
+    session, generating its own IDs, so a workout can start without signal."""
+
+    workout_id: uuid.UUID
+    name: str
+    blocks: list[TemplateBlock]
+
+
+class SetLogIn(ApiModel):
+    id: uuid.UUID
+    round: int = Field(ge=1)
+    side: Side | None = None
+    reps: NonNegative | None = None
+    duration_s: NonNegative | None = None
+    weight: Weight | None = Field(None, description="In weight_unit, as entered")
+    weight_unit: WeightUnit | None = None
+    completed_at: datetime
+
+    @model_validator(mode="after")
+    def _checks(self) -> Self:
+        _weight_pair(self.weight, self.weight_unit, "weight")
+        return self
+
+
+class SessionExerciseIn(SessionExerciseFields):
+    id: uuid.UUID
+    source_block_exercise_id: uuid.UUID | None = None
+    status: SessionExerciseStatus = SessionExerciseStatus.pending
+    replaces_session_exercise_id: uuid.UUID | None = None
+    sets: list[SetLogIn] = []
+
+
+class SessionBlockIn(SessionBlockFields):
+    id: uuid.UUID
+    source_block_id: uuid.UUID | None = None
+    exercises: list[SessionExerciseIn] = []
+
+
+class SessionIn(ApiModel):
+    """The whole session as the phone has it now. Uploading it again is harmless."""
+
+    workout_id: uuid.UUID | None = None
+    name: str = Field(min_length=1)
+    status: SessionStatus
+    started_at: datetime
+    ended_at: datetime | None = None
+    resume_session_exercise_id: uuid.UUID | None = None
+    resume_round: int | None = Field(None, ge=1)
+    resume_side: Side | None = None
+    notes: str | None = None
+    blocks: list[SessionBlockIn] = []
+
+
+class SetLogOut(SetLogIn):
+    weight_kg: Annotated[Decimal, PlainSerializer(float, return_type=float)] | None
+
+
+class SessionExerciseOut(SessionExerciseIn):
+    exercise_name: str
+    sets: list[SetLogOut]
+
+
+class SessionBlockOut(SessionBlockIn):
+    exercises: list[SessionExerciseOut]
+
+
+class SessionOut(SessionIn):
+    id: uuid.UUID
+    blocks: list[SessionBlockOut]
+
+
+class SessionSummary(ApiModel):
+    id: uuid.UUID
+    workout_id: uuid.UUID | None
+    name: str
+    status: SessionStatus
+    started_at: datetime
+    ended_at: datetime | None

@@ -1,0 +1,331 @@
+"""Sessions: the ready-to-run template, and saving the phone's snapshots."""
+
+import copy
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session as DbSession
+
+from deadbug_api.models import SessionExercise, SetLog, User
+from deadbug_api.models.enums import Sides
+from tests.factories import builtin_exercise, custom_exercise, user
+
+START = datetime(2026, 10, 14, 7, 0, tzinfo=UTC)
+
+
+def dev_user(db: DbSession) -> User:
+    """The user the test client signs in as."""
+    return db.get(User, "dev-user") or user(db, "dev-user")
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+@pytest.fixture
+def pt(client: TestClient, db: DbSession) -> dict[str, Any]:
+    """A PT routine with timer overrides at every level, and a target weight."""
+    clamshell = builtin_exercise(db, "Clamshell", ref="Clamshell")
+    clamshell.default_sides = Sides.each_side
+    squat = builtin_exercise(db, "Goblet squat", ref="Goblet_Squat")
+    db.flush()
+    client.patch("/me", json={"default_lead_in_s": 5, "default_rest_after_block_s": 90})
+    w = client.post(
+        "/workouts",
+        json={
+            "name": "PT routine",
+            "blocks": [
+                {
+                    "block": {
+                        "name": "Mobility",
+                        "flow": "circuit",
+                        "rounds": 3,
+                        "lead_in_s_override": 10,  # block level
+                        "exercises": [
+                            {
+                                "exercise_id": str(clamshell.id),
+                                "target_reps": 12,
+                                "switch_sides_s_override": 2,  # exercise level
+                            },
+                            {
+                                "exercise_id": str(squat.id),
+                                "target_reps": 10,
+                                "tracks_weight": True,
+                                "target_weight": 35,
+                                "target_weight_unit": "lb",
+                                "lead_in_s_override": 0,  # beats the block's 10
+                            },
+                        ],
+                    },
+                    "rounds_override": 2,  # this workout only
+                    "rest_after_block_s_override": 120,
+                }
+            ],
+        },
+    ).json()
+    return w
+
+
+def start(template: dict[str, Any], status: str = "in_progress") -> dict[str, Any]:
+    """Copy a template into a session snapshot, as the phone does."""
+    return {
+        "workout_id": template["workout_id"],
+        "name": template["name"],
+        "status": status,
+        "started_at": START.isoformat(),
+        "blocks": [
+            {
+                **{k: v for k, v in b.items() if k != "exercises"},
+                "id": new_id(),
+                "exercises": [
+                    {
+                        **{k: v for k, v in e.items() if k != "exercise_name"},
+                        "id": new_id(),
+                        "sets": [],
+                    }
+                    for e in b["exercises"]
+                ],
+            }
+            for b in template["blocks"]
+        ],
+    }
+
+
+def log(exercise: dict[str, Any], round: int, side: str | None = None, **values: Any) -> None:
+    done = START + timedelta(minutes=len(exercise["sets"]) + 1)
+    exercise["sets"].append(
+        {"id": new_id(), "round": round, "side": side, "completed_at": done.isoformat(), **values}
+    )
+
+
+def put(client: TestClient, session_id: str, body: dict[str, Any]):
+    return client.put(f"/sessions/{session_id}", json=body)
+
+
+def template(client: TestClient, workout: dict[str, Any]) -> dict[str, Any]:
+    return client.get(f"/workouts/{workout['id']}/session-template").json()
+
+
+# The template
+
+
+def test_template_resolves_every_setting(client: TestClient, pt: dict[str, Any]) -> None:
+    block = template(client, pt)["blocks"][0]
+    assert (block["rounds"], block["rest_between_rounds_s"], block["rest_after_block_s"]) == (
+        2,  # the workout's override, not the block's 3
+        60,  # account default
+        120,  # the workout's override
+    )
+    clamshell, squat = block["exercises"]
+    assert (clamshell["lead_in_s"], clamshell["switch_sides_s"], clamshell["sides"]) == (
+        10,  # block override
+        2,  # exercise override
+        "each_side",
+    )
+    assert (squat["lead_in_s"], squat["switch_sides_s"], squat["rest_after_exercise_s"]) == (
+        0,  # exercise override beats the block's
+        5,  # account default
+        30,  # account default
+    )
+    assert (squat["target_weight"], squat["target_weight_unit"]) == (35.0, "lb")
+
+
+# Saving snapshots
+
+
+def test_start_and_read_back(client: TestClient, pt: dict[str, Any]) -> None:
+    body = start(template(client, pt))
+    session_id = new_id()
+    saved = put(client, session_id, body)
+    assert saved.status_code == 200, saved.json()
+    got = client.get(f"/sessions/{session_id}").json()
+    assert got["status"] == "in_progress"
+    assert [e["exercise_name"] for e in got["blocks"][0]["exercises"]] == [
+        "Clamshell",
+        "Goblet squat",
+    ]
+    assert got["blocks"][0]["exercises"][1]["target_weight"] == 35.0
+
+
+def test_logging_sets_with_weight(client: TestClient, pt: dict[str, Any]) -> None:
+    body = start(template(client, pt))
+    clamshell, squat = body["blocks"][0]["exercises"]
+    log(clamshell, 1, "left", reps=12)
+    log(clamshell, 1, "right", reps=11)
+    log(squat, 1, reps=10, weight=45, weight_unit="lb")
+    saved = put(client, new_id(), body).json()
+
+    sets = saved["blocks"][0]["exercises"][1]["sets"]
+    assert [(s["reps"], s["weight"], s["weight_unit"], s["weight_kg"]) for s in sets] == [
+        (10, 45.0, "lb", 20.4117)
+    ]
+    assert [s["side"] for s in saved["blocks"][0]["exercises"][0]["sets"]] == ["left", "right"]
+
+
+def test_uploading_the_same_snapshot_twice_changes_nothing(
+    client: TestClient, db: DbSession, pt: dict[str, Any]
+) -> None:
+    body = start(template(client, pt))
+    log(body["blocks"][0]["exercises"][0], 1, "left", reps=12)
+    session_id = new_id()
+    first = put(client, session_id, body).json()
+    counts = (
+        db.scalar(select(func.count(SetLog.id))),
+        db.scalar(select(func.count(SessionExercise.id))),
+    )
+    second = put(client, session_id, body).json()
+    assert second == first
+    assert counts == (
+        db.scalar(select(func.count(SetLog.id))),
+        db.scalar(select(func.count(SessionExercise.id))),
+    )
+
+
+def test_a_removed_set_can_be_logged_again(client: TestClient, pt: dict[str, Any]) -> None:
+    body = start(template(client, pt))
+    squat = body["blocks"][0]["exercises"][1]
+    log(squat, 1, reps=8)
+    session_id = new_id()
+    put(client, session_id, body)
+
+    squat["sets"] = []  # fix a mistake: remove it and log round 1 again
+    log(squat, 1, reps=10)
+    saved = put(client, session_id, body)
+    assert saved.status_code == 200
+    assert [s["reps"] for s in saved.json()["blocks"][0]["exercises"][1]["sets"]] == [10]
+
+
+def test_the_same_round_twice_is_rejected(client: TestClient, pt: dict[str, Any]) -> None:
+    body = start(template(client, pt))
+    squat = body["blocks"][0]["exercises"][1]
+    log(squat, 1, reps=10)
+    log(squat, 1, reps=10)  # a double-tap that slipped through
+    response = put(client, new_id(), body)
+    assert response.status_code == 409
+    assert "same round" in response.json()["detail"]
+
+
+def test_swap_skip_reorder_and_move_for_today(
+    client: TestClient, db: DbSession, pt: dict[str, Any]
+) -> None:
+    body = start(template(client, pt))
+    session_id = new_id()
+    put(client, session_id, body)
+
+    bird_dog = custom_exercise(db, dev_user(db), "Bird dog")
+    block = body["blocks"][0]
+    clamshell, squat = block["exercises"]
+    clamshell["status"] = "swapped_out"
+    replacement = copy.deepcopy(clamshell) | {
+        "id": new_id(),
+        "exercise_id": str(bird_dog.id),
+        "source_block_exercise_id": None,
+        "status": "pending",
+        "replaces_session_exercise_id": clamshell["id"],
+        "position": 0,
+    }
+    squat["position"], clamshell["position"] = 0, 1  # squat first today
+    squat["status"] = "skipped"
+    block["exercises"].append(replacement)
+    # A second block for today, and the replacement moves into it.
+    extra = {**{k: v for k, v in block.items() if k != "exercises"}, "id": new_id()}
+    extra |= {"position": 1, "source_block_id": None, "name": "Extra", "exercises": []}
+    block["exercises"].remove(replacement)
+    extra["exercises"] = [replacement]
+    body["blocks"].append(extra)
+    body["resume_session_exercise_id"] = replacement["id"]
+    body["resume_round"] = 1
+
+    saved = put(client, session_id, body).json()
+    first, second = saved["blocks"]
+    assert [(e["exercise_name"], e["status"]) for e in first["exercises"]] == [
+        ("Goblet squat", "skipped"),
+        ("Clamshell", "swapped_out"),
+    ]
+    (moved,) = second["exercises"]
+    assert (moved["exercise_name"], moved["replaces_session_exercise_id"]) == (
+        "Bird dog",
+        clamshell["id"],
+    )
+    assert saved["resume_session_exercise_id"] == replacement["id"]
+
+
+def test_starting_a_workout_pauses_the_running_one(client: TestClient, pt: dict[str, Any]) -> None:
+    t = template(client, pt)
+    first, second = new_id(), new_id()
+    put(client, first, start(t))
+    put(client, second, start(t))
+    statuses = {s["id"]: s["status"] for s in client.get("/sessions").json()}
+    assert statuses == {first: "paused", second: "in_progress"}
+
+
+def test_a_run_logged_afterwards(client: TestClient, db: DbSession) -> None:
+    run = custom_exercise(db, dev_user(db), "Run", tracks_duration=True)
+    body = {
+        "name": "Morning run",
+        "status": "completed",
+        "started_at": START.isoformat(),
+        "ended_at": (START + timedelta(minutes=30)).isoformat(),
+        "blocks": [
+            {
+                "id": new_id(),
+                "position": 0,
+                "name": "Run",
+                "flow": "straight_sets",
+                "rounds": 1,
+                "rest_between_rounds_s": 0,
+                "rest_after_block_s": 0,
+                "exercises": [
+                    {
+                        "id": new_id(),
+                        "exercise_id": str(run.id),
+                        "position": 0,
+                        "tracks_reps": False,
+                        "tracks_duration": True,
+                        "tracks_weight": False,
+                        "tracks_distance": False,
+                        "sides": "both_together",
+                        "lead_in_s": 0,
+                        "switch_sides_s": 0,
+                        "rest_after_exercise_s": 0,
+                        "status": "done",
+                        "sets": [],
+                    }
+                ],
+            }
+        ],
+    }
+    log(body["blocks"][0]["exercises"][0], 1, duration_s=1800)
+    assert put(client, new_id(), body).status_code == 200
+
+
+def test_someone_elses_session_id_is_refused(
+    client: TestClient, db: DbSession, pt: dict[str, Any]
+) -> None:
+    from deadbug_api.models import Session
+
+    other = user(db, "someone-else")
+    taken = Session(user_id=other.id, name="Theirs")
+    db.add(taken)
+    db.flush()
+    response = put(client, str(taken.id), start(template(client, pt)))
+    assert response.status_code == 409
+
+
+def test_resume_must_point_into_the_session(client: TestClient, pt: dict[str, Any]) -> None:
+    body = start(template(client, pt)) | {"resume_session_exercise_id": new_id()}
+    assert put(client, new_id(), body).status_code == 422
+
+
+def test_history_newest_first_and_delete(client: TestClient, pt: dict[str, Any]) -> None:
+    t = template(client, pt)
+    older, newer = new_id(), new_id()
+    put(client, older, start(t, "completed") | {"started_at": "2026-10-01T07:00:00Z"})
+    put(client, newer, start(t, "completed"))
+    assert [s["id"] for s in client.get("/sessions").json()] == [newer, older]
+    assert client.delete(f"/sessions/{older}").status_code == 204
+    assert [s["id"] for s in client.get("/sessions").json()] == [newer]
