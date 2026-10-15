@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api/api_client.dart';
 import 'models/exercise.dart';
 import 'models/workout.dart';
+import 'sessions/session_repository.dart';
 
 /// Exercises matching a search ('' = all).
 final exercisesProvider = FutureProvider.family<List<Exercise>, String>((
@@ -25,9 +28,25 @@ final exerciseProvider = FutureProvider.family<Exercise, String>((
   return Exercise.fromJson(json);
 });
 
+/// Your workouts. With signal, also caches the list and each workout's
+/// session template, so they can be shown and started offline later.
 final workoutsProvider = FutureProvider<List<WorkoutSummary>>((ref) async {
-  final json = await ref.watch(apiClientProvider).get('/workouts');
-  return [for (final w in json as List) WorkoutSummary.fromJson(w)];
+  final store = ref.watch(localStoreProvider);
+  List<dynamic> json;
+  try {
+    json = await ref.watch(apiClientProvider).get('/workouts') as List;
+    await store.saveWorkouts(json);
+    unawaited(
+      ref.read(sessionRepositoryProvider).cacheTemplates([
+        for (final w in json) w['id'] as String,
+      ]),
+    );
+  } on ApiException catch (e) {
+    final cached = e.statusCode == 0 ? await store.workouts() : null;
+    if (cached == null) rethrow;
+    json = cached;
+  }
+  return [for (final w in json) WorkoutSummary.fromJson(w)];
 });
 
 final workoutProvider = FutureProvider.family<Workout, String>((ref, id) async {

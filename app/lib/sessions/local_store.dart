@@ -1,0 +1,91 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Everything the phone keeps for working without signal, as JSON documents:
+/// cached workouts and session templates, sessions, and the upload outbox.
+///
+/// Backed by shared_preferences: Jetpack DataStore on Android (atomic writes,
+/// so a crash can't leave a half-written session) and localStorage on the web.
+class LocalStore {
+  LocalStore([SharedPreferencesAsync? prefs])
+    : _prefs = prefs ?? SharedPreferencesAsync();
+
+  final SharedPreferencesAsync _prefs;
+
+  static const _sessionPrefix = 'session:';
+  static const _templatePrefix = 'template:';
+  static const _outboxKey = 'outbox';
+  static const _workoutsKey = 'workouts';
+
+  Future<Map<String, dynamic>?> _read(String key) async {
+    final text = await _prefs.getString(key);
+    return text == null ? null : jsonDecode(text) as Map<String, dynamic>;
+  }
+
+  Future<void> _write(String key, Object value) =>
+      _prefs.setString(key, jsonEncode(value));
+
+  // Sessions
+
+  Future<Map<String, dynamic>?> session(String id) =>
+      _read('$_sessionPrefix$id');
+
+  Future<void> saveSession(Map<String, dynamic> session) =>
+      _write('$_sessionPrefix${session['id']}', session);
+
+  Future<List<Map<String, dynamic>>> sessions() async {
+    final keys = await _prefs.getKeys();
+    return [
+      for (final key in keys.where((k) => k.startsWith(_sessionPrefix)))
+        ?await _read(key),
+    ];
+  }
+
+  Future<void> deleteSession(String id) => _prefs.remove('$_sessionPrefix$id');
+
+  // Session templates, by workout version
+
+  Future<Map<String, dynamic>?> template(String workoutId) =>
+      _read('$_templatePrefix$workoutId');
+
+  Future<void> saveTemplate(Map<String, dynamic> template) =>
+      _write('$_templatePrefix${template['workout_id']}', template);
+
+  // The workout list, for showing plans without signal
+
+  Future<List<dynamic>?> workouts() async {
+    final text = await _prefs.getString(_workoutsKey);
+    return text == null ? null : jsonDecode(text) as List<dynamic>;
+  }
+
+  Future<void> saveWorkouts(List<dynamic> workouts) =>
+      _write(_workoutsKey, workouts);
+
+  // Outbox: session id -> the revision waiting to upload, and any error
+
+  Future<Map<String, OutboxEntry>> outbox() async {
+    final json = await _read(_outboxKey) ?? {};
+    return json.map((id, e) => MapEntry(id, OutboxEntry.fromJson(e)));
+  }
+
+  Future<void> saveOutbox(Map<String, OutboxEntry> outbox) =>
+      _write(_outboxKey, outbox.map((id, e) => MapEntry(id, e.toJson())));
+}
+
+/// A session waiting to upload. [revision] counts local changes, so an upload
+/// that finishes after a newer change doesn't clear the newer one.
+class OutboxEntry {
+  OutboxEntry({required this.revision, this.error});
+
+  factory OutboxEntry.fromJson(Map<String, dynamic> json) =>
+      OutboxEntry(revision: json['revision'], error: json['error']);
+
+  final int revision;
+
+  /// Set when the server refused the session; it won't be retried until the
+  /// session changes again.
+  final String? error;
+
+  Map<String, dynamic> toJson() => {'revision': revision, 'error': error};
+}

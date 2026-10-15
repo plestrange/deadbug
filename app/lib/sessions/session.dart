@@ -1,0 +1,298 @@
+/// A workout as performed, owned by the phone.
+///
+/// It's started offline from a cached session template (GET
+/// /workouts/{id}/session-template) and uploaded whole as the API's
+/// SessionIn (PUT /sessions/{id}). The phone generates every ID.
+library;
+
+import 'package:uuid/uuid.dart';
+
+const _uuid = Uuid();
+String newId() => _uuid.v4();
+
+class Session {
+  Session({
+    required this.id,
+    required this.name,
+    required this.status,
+    required this.startedAt,
+    required this.blocks,
+    this.workoutId,
+    this.endedAt,
+    this.resumeSessionExerciseId,
+    this.resumeRound,
+    this.resumeSide,
+    this.notes,
+  });
+
+  /// Copy a template into a new, running session.
+  factory Session.start(Map<String, dynamic> template, {DateTime? now}) =>
+      Session(
+        id: newId(),
+        workoutId: template['workout_id'],
+        name: template['name'],
+        status: 'in_progress',
+        startedAt: (now ?? DateTime.now()).toUtc(),
+        blocks: [
+          for (final b in template['blocks'] as List)
+            SessionBlock.fromJson({...b, 'id': newId()}),
+        ],
+      );
+
+  factory Session.fromJson(Map<String, dynamic> json) => Session(
+    id: json['id'],
+    workoutId: json['workout_id'],
+    name: json['name'],
+    status: json['status'],
+    startedAt: DateTime.parse(json['started_at']),
+    endedAt: json['ended_at'] == null ? null : DateTime.parse(json['ended_at']),
+    resumeSessionExerciseId: json['resume_session_exercise_id'],
+    resumeRound: json['resume_round'],
+    resumeSide: json['resume_side'],
+    notes: json['notes'],
+    blocks: [for (final b in json['blocks'] as List) SessionBlock.fromJson(b)],
+  );
+
+  final String id;
+  final String? workoutId;
+  String name;
+
+  /// in_progress, paused, completed or abandoned.
+  String status;
+  final DateTime startedAt;
+  DateTime? endedAt;
+  String? resumeSessionExerciseId;
+  int? resumeRound;
+  String? resumeSide;
+  String? notes;
+  final List<SessionBlock> blocks;
+
+  bool get isRunning => status == 'in_progress';
+  bool get isUnfinished => status == 'in_progress' || status == 'paused';
+
+  /// The API's SessionIn, plus the id so a stored copy is self-contained.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'workout_id': workoutId,
+    'name': name,
+    'status': status,
+    'started_at': startedAt.toUtc().toIso8601String(),
+    'ended_at': endedAt?.toUtc().toIso8601String(),
+    'resume_session_exercise_id': resumeSessionExerciseId,
+    'resume_round': resumeRound,
+    'resume_side': resumeSide,
+    'notes': notes,
+    'blocks': [for (final b in blocks) b.toJson()],
+  };
+}
+
+class SessionBlock {
+  SessionBlock({
+    required this.id,
+    required this.position,
+    required this.name,
+    required this.flow,
+    required this.rounds,
+    required this.restBetweenRoundsS,
+    required this.restAfterBlockS,
+    required this.exercises,
+    this.sourceBlockId,
+  });
+
+  /// From a stored session, or from a template block (given a new id).
+  factory SessionBlock.fromJson(Map<String, dynamic> json) => SessionBlock(
+    id: json['id'],
+    sourceBlockId: json['source_block_id'],
+    position: json['position'],
+    name: json['name'],
+    flow: json['flow'],
+    rounds: json['rounds'],
+    restBetweenRoundsS: json['rest_between_rounds_s'],
+    restAfterBlockS: json['rest_after_block_s'],
+    exercises: [
+      for (final e in json['exercises'] as List)
+        SessionExercise.fromJson({'id': newId(), ...e}),
+    ],
+  );
+
+  final String id;
+  final String? sourceBlockId;
+  int position;
+  String name;
+  String flow;
+  int rounds;
+  int restBetweenRoundsS;
+  int restAfterBlockS;
+  final List<SessionExercise> exercises;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source_block_id': sourceBlockId,
+    'position': position,
+    'name': name,
+    'flow': flow,
+    'rounds': rounds,
+    'rest_between_rounds_s': restBetweenRoundsS,
+    'rest_after_block_s': restAfterBlockS,
+    'exercises': [for (final e in exercises) e.toJson()],
+  };
+}
+
+class SessionExercise {
+  SessionExercise({
+    required this.id,
+    required this.exerciseId,
+    required this.exerciseName,
+    required this.position,
+    required this.sides,
+    required this.leadInS,
+    required this.switchSidesS,
+    required this.restAfterExerciseS,
+    this.sourceBlockExerciseId,
+    this.tracksReps = true,
+    this.tracksDuration = false,
+    this.tracksWeight = false,
+    this.tracksDistance = false,
+    this.targetReps,
+    this.targetRepsMax,
+    this.targetDurationS,
+    this.targetWeight,
+    this.targetWeightUnit,
+    this.notes,
+    this.status = 'pending',
+    this.replacesSessionExerciseId,
+    List<SetLog>? sets,
+  }) : sets = sets ?? [];
+
+  /// A stored exercise keeps its id; a template exercise is given one.
+  factory SessionExercise.fromJson(Map<String, dynamic> json) =>
+      SessionExercise(
+        id: json['id'],
+        exerciseId: json['exercise_id'],
+        exerciseName: json['exercise_name'],
+        sourceBlockExerciseId: json['source_block_exercise_id'],
+        position: json['position'],
+        tracksReps: json['tracks_reps'],
+        tracksDuration: json['tracks_duration'],
+        tracksWeight: json['tracks_weight'],
+        tracksDistance: json['tracks_distance'],
+        targetReps: json['target_reps'],
+        targetRepsMax: json['target_reps_max'],
+        targetDurationS: json['target_duration_s'],
+        targetWeight: (json['target_weight'] as num?)?.toDouble(),
+        targetWeightUnit: json['target_weight_unit'],
+        sides: json['sides'],
+        leadInS: json['lead_in_s'],
+        switchSidesS: json['switch_sides_s'],
+        restAfterExerciseS: json['rest_after_exercise_s'],
+        notes: json['notes'],
+        status: json['status'] ?? 'pending',
+        replacesSessionExerciseId: json['replaces_session_exercise_id'],
+        sets: [
+          for (final s in (json['sets'] as List?) ?? []) SetLog.fromJson(s),
+        ],
+      );
+
+  final String id;
+  final String exerciseId;
+  final String exerciseName;
+  final String? sourceBlockExerciseId;
+  int position;
+  bool tracksReps;
+  bool tracksDuration;
+  bool tracksWeight;
+  bool tracksDistance;
+  int? targetReps;
+  int? targetRepsMax;
+  int? targetDurationS;
+  double? targetWeight;
+  String? targetWeightUnit;
+
+  /// both_together, each_side or alternating.
+  String sides;
+  int leadInS;
+  int switchSidesS;
+  int restAfterExerciseS;
+  String? notes;
+
+  /// pending, done, skipped or swapped_out.
+  String status;
+  String? replacesSessionExerciseId;
+  final List<SetLog> sets;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'exercise_id': exerciseId,
+    // Not part of the API's input (it ignores it); kept so a stored session can
+    // be shown offline.
+    'exercise_name': exerciseName,
+    'source_block_exercise_id': sourceBlockExerciseId,
+    'position': position,
+    'tracks_reps': tracksReps,
+    'tracks_duration': tracksDuration,
+    'tracks_weight': tracksWeight,
+    'tracks_distance': tracksDistance,
+    'target_reps': targetReps,
+    'target_reps_max': targetRepsMax,
+    'target_duration_s': targetDurationS,
+    'target_weight': targetWeight,
+    'target_weight_unit': targetWeight == null ? null : targetWeightUnit,
+    'sides': sides,
+    'lead_in_s': leadInS,
+    'switch_sides_s': switchSidesS,
+    'rest_after_exercise_s': restAfterExerciseS,
+    'notes': notes,
+    'status': status,
+    'replaces_session_exercise_id': replacesSessionExerciseId,
+    'sets': [for (final s in sets) s.toJson()],
+  };
+}
+
+/// One completed piece of work: a round of reps, or one side of a hold.
+class SetLog {
+  SetLog({
+    required this.id,
+    required this.round,
+    required this.completedAt,
+    this.side,
+    this.reps,
+    this.durationS,
+    this.weight,
+    this.weightUnit,
+  });
+
+  factory SetLog.fromJson(Map<String, dynamic> json) => SetLog(
+    id: json['id'],
+    round: json['round'],
+    side: json['side'],
+    reps: json['reps'],
+    durationS: json['duration_s'],
+    weight: (json['weight'] as num?)?.toDouble(),
+    weightUnit: json['weight_unit'],
+    completedAt: DateTime.parse(json['completed_at']),
+  );
+
+  final String id;
+  int round;
+
+  /// left or right for each_side exercises; null otherwise.
+  String? side;
+  int? reps;
+  int? durationS;
+
+  /// In [weightUnit], as entered. The API also stores kg.
+  double? weight;
+  String? weightUnit;
+  DateTime completedAt;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'round': round,
+    'side': side,
+    'reps': reps,
+    'duration_s': durationS,
+    'weight': weight,
+    'weight_unit': weight == null ? null : weightUnit,
+    'completed_at': completedAt.toUtc().toIso8601String(),
+  };
+}

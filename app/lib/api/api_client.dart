@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,14 +19,21 @@ class ApiException implements Exception {
 
 /// Thin JSON wrapper around the Dead Bug API.
 class ApiClient {
-  ApiClient({http.Client? httpClient, String? baseUrl, String? apiKey})
-    : _http = httpClient ?? http.Client(),
-      _baseUrl = baseUrl ?? Config.apiBaseUrl,
-      _apiKey = apiKey ?? Config.devApiKey;
+  ApiClient({
+    http.Client? httpClient,
+    String? baseUrl,
+    String? apiKey,
+    this.timeout = const Duration(seconds: 15),
+  }) : _http = httpClient ?? http.Client(),
+       _baseUrl = baseUrl ?? Config.apiBaseUrl,
+       _apiKey = apiKey ?? Config.devApiKey;
 
   final http.Client _http;
   final String _baseUrl;
   final String _apiKey;
+
+  /// A weak signal shouldn't leave a request hanging.
+  final Duration timeout;
 
   Future<dynamic> get(String path, {Map<String, String>? query}) =>
       _send('GET', path, query: query);
@@ -58,9 +66,12 @@ class ApiClient {
 
     final http.Response response;
     try {
-      response = await http.Response.fromStream(await _http.send(request));
+      response = await http.Response.fromStream(await _http.send(request))
+          .timeout(timeout);
     } on http.ClientException {
       throw ApiException(0, "Can't reach the server. Is the API running?");
+    } on TimeoutException {
+      throw ApiException(0, 'The server took too long to answer.');
     }
 
     final decoded = response.body.isEmpty

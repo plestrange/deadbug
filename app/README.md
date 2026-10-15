@@ -10,7 +10,9 @@ So far:
 - **Exercises:** search the library, view instructions, add your own note. New custom
   exercises can be created from the builder's exercise picker.
 
-Workout logging comes next.
+Workout logging is in progress. Sessions are saved on the phone first (as JSON documents via
+shared_preferences) and uploaded from an outbox when there's signal, so a workout survives
+losing signal or the app being killed. Workouts seen once with signal can start offline.
 
 ## Run it
 
@@ -49,5 +51,6 @@ dart format lib test
 | `lib/providers.dart` | Riverpod providers that load data |
 | `lib/screens/` | One file per screen |
 | `lib/editor/` | The workout builder: editable drafts, pickers, the editor screen |
+| `lib/sessions/` | Workouts as performed: the session model, local storage and the upload outbox |
 | `lib/router.dart` | Routes and the bottom tabs (go_router) |
 | `lib/names.dart` | Exercise name matching, the Dart twin of the API's |
