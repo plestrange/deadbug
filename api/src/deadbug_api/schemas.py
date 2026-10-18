@@ -317,9 +317,20 @@ class SessionBlockFields(ApiModel):
     rest_after_block_s: NonNegative
 
 
+class LastTime(ApiModel):
+    """Your most recent logged set of an exercise, for pre-filling a new one."""
+
+    reps: int | None
+    duration_s: int | None
+    weight: Weight | None
+    weight_unit: WeightUnit | None
+    completed_at: datetime
+
+
 class TemplateExercise(SessionExerciseFields):
     source_block_exercise_id: uuid.UUID
     exercise_name: str
+    last: LastTime | None = Field(description="Your most recent set of this exercise")
 
 
 class TemplateBlock(SessionBlockFields):
@@ -333,6 +344,7 @@ class SessionTemplate(ApiModel):
 
     workout_id: uuid.UUID
     name: str
+    default_weight_unit: WeightUnit = Field(description="For weights with no unit history")
     blocks: list[TemplateBlock]
 
 

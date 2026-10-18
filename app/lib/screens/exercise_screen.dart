@@ -1,10 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
 import '../models/exercise.dart';
 import '../providers.dart';
 import 'common.dart';
+
+/// Copy a built-in exercise into one of your own, then open it for editing.
+Future<void> _copy(BuildContext context, WidgetRef ref, Exercise ex) async {
+  try {
+    final copy = await ref
+        .read(apiClientProvider)
+        .post('/exercises/${ex.id}/duplicate', {});
+    ref.invalidate(exercisesProvider);
+    if (context.mounted) context.go('/exercises/${copy['id']}/edit');
+  } on ApiException catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+}
 
 class ExerciseScreen extends ConsumerWidget {
   const ExerciseScreen({super.key, required this.id});
@@ -15,7 +32,23 @@ class ExerciseScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final exercise = ref.watch(exerciseProvider(id));
     return Scaffold(
-      appBar: AppBar(title: Text(exercise.value?.name ?? '')),
+      appBar: AppBar(
+        title: Text(exercise.value?.name ?? ''),
+        actions: [
+          if (exercise.value case final ex?)
+            ex.custom
+                ? IconButton(
+                    tooltip: 'Edit exercise',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => context.go('/exercises/${ex.id}/edit'),
+                  )
+                : TextButton.icon(
+                    onPressed: () => _copy(context, ref, ex),
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Make my own copy'),
+                  ),
+        ],
+      ),
       body: AsyncBody(
         value: exercise,
         onRetry: () => ref.invalidate(exerciseProvider(id)),

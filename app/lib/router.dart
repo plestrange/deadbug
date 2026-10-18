@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'editor/workout_editor_screen.dart';
+import 'screens/exercise_edit_screen.dart';
 import 'screens/exercise_screen.dart';
+import 'sessions/session_screen.dart';
 import 'screens/exercises_screen.dart';
 import 'screens/workout_screen.dart';
 import 'screens/workouts_screen.dart';
@@ -10,6 +12,11 @@ import 'screens/workouts_screen.dart';
 final router = GoRouter(
   initialLocation: '/workouts',
   routes: [
+    GoRoute(
+      path: '/session/:id',
+      builder: (context, state) =>
+          SessionScreen(id: state.pathParameters['id']!),
+    ),
     StatefulShellRoute.indexedStack(
       builder: (context, state, shell) => _TabsScaffold(shell: shell),
       branches: [
@@ -49,6 +56,13 @@ final router = GoRouter(
                   path: ':id',
                   builder: (context, state) =>
                       ExerciseScreen(id: state.pathParameters['id']!),
+                  routes: [
+                    GoRoute(
+                      path: 'edit',
+                      builder: (context, state) =>
+                          ExerciseEditScreen(id: state.pathParameters['id']!),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
@@ -45,6 +46,7 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
         .where(WorkoutBlock.workout_id == workout.id, WorkoutBlock.deleted_at.is_(None))
         .order_by(WorkoutBlock.position)
     ).all()
+    last = _last_sets(db, user)
     blocks = []
     for position, placement in enumerate(placements):
         block = db.get(Block, placement.block_id)
@@ -73,9 +75,46 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
                 ],
             }
         )
+    for block in blocks:
+        for exercise in block["exercises"]:
+            exercise["last"] = last.get(exercise["exercise_id"])
     return schemas.SessionTemplate.model_validate(
-        {"workout_id": workout.id, "name": workout.name, "blocks": blocks}
+        {
+            "workout_id": workout.id,
+            "name": workout.name,
+            "default_weight_unit": user.default_weight_unit,
+            "blocks": blocks,
+        }
     )
+
+
+def _last_sets(db: DbSession, user: User) -> dict[uuid.UUID, dict[str, Any]]:
+    """Each exercise's most recently completed live set, from your live sessions."""
+    latest = (
+        select(SetLog, SessionExercise.exercise_id)
+        .join(SessionExercise, SessionExercise.id == SetLog.session_exercise_id)
+        .join(SessionBlock, SessionBlock.id == SessionExercise.session_block_id)
+        .join(Session, Session.id == SessionBlock.session_id)
+        .where(
+            Session.user_id == user.id,
+            Session.deleted_at.is_(None),
+            SessionBlock.deleted_at.is_(None),
+            SessionExercise.deleted_at.is_(None),
+            SetLog.deleted_at.is_(None),
+        )
+        .order_by(SessionExercise.exercise_id, SetLog.completed_at.desc(), SetLog.id)
+        .ext(distinct_on(SessionExercise.exercise_id))
+    )
+    return {
+        exercise_id: {
+            "reps": log.reps,
+            "duration_s": log.duration_s,
+            "weight": _shown(log.weight_kg, log.weight_unit),
+            "weight_unit": log.weight_unit,
+            "completed_at": log.completed_at,
+        }
+        for log, exercise_id in db.execute(latest)
+    }
 
 
 def _template_exercise(

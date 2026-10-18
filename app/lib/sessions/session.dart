@@ -23,6 +23,7 @@ class Session {
     this.resumeRound,
     this.resumeSide,
     this.notes,
+    this.defaultWeightUnit = 'kg',
   });
 
   /// Copy a template into a new, running session.
@@ -33,6 +34,7 @@ class Session {
         name: template['name'],
         status: 'in_progress',
         startedAt: (now ?? DateTime.now()).toUtc(),
+        defaultWeightUnit: template['default_weight_unit'] ?? 'kg',
         blocks: [
           for (final b in template['blocks'] as List)
             SessionBlock.fromJson({...b, 'id': newId()}),
@@ -50,6 +52,7 @@ class Session {
     resumeRound: json['resume_round'],
     resumeSide: json['resume_side'],
     notes: json['notes'],
+    defaultWeightUnit: json['default_weight_unit'] ?? 'kg',
     blocks: [for (final b in json['blocks'] as List) SessionBlock.fromJson(b)],
   );
 
@@ -65,6 +68,9 @@ class Session {
   int? resumeRound;
   String? resumeSide;
   String? notes;
+
+  /// For weights with no history; phone-only (the API ignores it).
+  final String defaultWeightUnit;
   final List<SessionBlock> blocks;
 
   bool get isRunning => status == 'in_progress';
@@ -82,6 +88,7 @@ class Session {
     'resume_round': resumeRound,
     'resume_side': resumeSide,
     'notes': notes,
+    'default_weight_unit': defaultWeightUnit,
     'blocks': [for (final b in blocks) b.toJson()],
   };
 }
@@ -161,6 +168,7 @@ class SessionExercise {
     this.notes,
     this.status = 'pending',
     this.replacesSessionExerciseId,
+    this.last,
     List<SetLog>? sets,
   }) : sets = sets ?? [];
 
@@ -188,6 +196,7 @@ class SessionExercise {
         notes: json['notes'],
         status: json['status'] ?? 'pending',
         replacesSessionExerciseId: json['replaces_session_exercise_id'],
+        last: json['last'] == null ? null : LastTime.fromJson(json['last']),
         sets: [
           for (final s in (json['sets'] as List?) ?? []) SetLog.fromJson(s),
         ],
@@ -218,6 +227,9 @@ class SessionExercise {
   /// pending, done, skipped or swapped_out.
   String status;
   String? replacesSessionExerciseId;
+
+  /// Your most recent set of this exercise before this session, if any.
+  final LastTime? last;
   final List<SetLog> sets;
 
   Map<String, dynamic> toJson() => {
@@ -244,6 +256,7 @@ class SessionExercise {
     'notes': notes,
     'status': status,
     'replaces_session_exercise_id': replacesSessionExerciseId,
+    'last': last?.toJson(), // phone-only
     'sets': [for (final s in sets) s.toJson()],
   };
 }
@@ -294,5 +307,29 @@ class SetLog {
     'weight': weight,
     'weight_unit': weight == null ? null : weightUnit,
     'completed_at': completedAt.toUtc().toIso8601String(),
+  };
+}
+
+/// Your most recent set of an exercise from earlier sessions, for pre-filling.
+class LastTime {
+  LastTime({this.reps, this.durationS, this.weight, this.weightUnit});
+
+  factory LastTime.fromJson(Map<String, dynamic> json) => LastTime(
+    reps: json['reps'],
+    durationS: json['duration_s'],
+    weight: (json['weight'] as num?)?.toDouble(),
+    weightUnit: json['weight_unit'],
+  );
+
+  final int? reps;
+  final int? durationS;
+  final double? weight;
+  final String? weightUnit;
+
+  Map<String, dynamic> toJson() => {
+    'reps': reps,
+    'duration_s': durationS,
+    'weight': weight,
+    'weight_unit': weightUnit,
   };
 }

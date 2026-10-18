@@ -1,0 +1,167 @@
+import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/sessions/flow.dart';
+import 'package:deadbug/sessions/local_store.dart';
+import 'package:deadbug/sessions/session.dart';
+import 'package:deadbug/sessions/session_repository.dart';
+import 'package:deadbug/sessions/session_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+import 'flow_test.dart' show block, exercise;
+
+void main() {
+  late SessionRepository repo;
+  late Session session;
+
+  /// Set up inside the test, so all the storage futures belong to the test's
+  /// fake clock (a future from setUp would never complete under pump()).
+  Future<void> open(WidgetTester tester) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    // Offline: everything stays on the phone, which is what's being tested.
+    final api = ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient(
+        (_) async => throw http.ClientException('offline'),
+      ),
+    );
+    repo = SessionRepository(api, LocalStore(SharedPreferencesAsync()));
+    session = Session.start({
+      'workout_id': 'w1',
+      'name': 'PT routine',
+      'default_weight_unit': 'lb',
+      'blocks': [
+        block('Mobility', 'circuit', 2, [
+          exercise('Clamshell', sides: 'each_side', targetReps: 12),
+          exercise(
+            'Goblet squat',
+            weight: true,
+            targetReps: 10,
+            targetWeight: 35,
+            targetWeightUnit: 'lb',
+          ),
+        ]),
+      ],
+    });
+    await repo.save(session, sync: false);
+    tester.view
+      ..physicalSize =
+          const Size(390, 844) // a phone
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sessionRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp.router(
+          routerConfig: GoRouter(
+            initialLocation: '/session/${session.id}',
+            routes: [
+              GoRoute(
+                path: '/session/:id',
+                builder: (_, state) =>
+                    SessionScreen(id: state.pathParameters['id']!),
+              ),
+              GoRoute(
+                path: '/workouts',
+                builder: (_, _) => const Text('Workouts'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<Session> stored() async => (await repo.session(session.id))!;
+
+  testWidgets('Done logs the step and moves on; Undo takes it back', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(find.text('Clamshell'), findsOneWidget);
+    expect(find.text('Left side'), findsOneWidget);
+    expect(find.text('Mobility · Round 1 of 2'), findsOneWidget);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Right side'), findsOneWidget);
+    var saved = await stored();
+    expect(saved.blocks.first.exercises.first.sets.single.reps, 12);
+
+    expect(find.text('Undo Clamshell (left) · 12 reps'), findsOneWidget);
+    await tester.tap(find.textContaining('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Left side'), findsOneWidget);
+    saved = await stored();
+    expect(saved.blocks.first.exercises.first.sets, isEmpty);
+  });
+
+  testWidgets('change the numbers before Done', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Done')); // left
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done')); // right
+    await tester.pumpAndSettle();
+    expect(find.text('Goblet squat'), findsOneWidget);
+    expect(find.text('35'), findsOneWidget); // target weight, in lb
+
+    await tester.tap(find.byIcon(Icons.add).last); // +5 lb
+    await tester.pumpAndSettle();
+    expect(find.text('40'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    final squat = (await stored()).blocks.first.exercises[1];
+    expect(
+      [
+        squat.sets.single.reps,
+        squat.sets.single.weight,
+        squat.sets.single.weightUnit,
+      ],
+      [10, 40.0, 'lb'],
+    );
+  });
+
+  testWidgets('the overview shows where you are and can jump', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('Overview'));
+    await tester.pumpAndSettle();
+    expect(find.text('Now · 0 of 4 done'), findsOneWidget);
+    expect(find.text('0 of 2 done'), findsOneWidget);
+
+    await tester.tap(find.text('Goblet squat').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Mobility · Round 1 of 2'), findsOneWidget);
+    expect(find.text('Goblet squat'), findsOneWidget);
+    expect((await stored()).current.toString(), 'Goblet squat r1');
+  });
+
+  testWidgets('skipping and finishing', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Skip exercise'));
+    await tester.pumpAndSettle();
+    expect(find.text('Goblet squat'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('All done!'), findsOneWidget);
+    await tester.tap(find.text('Finish workout'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Workouts'), findsOneWidget);
+    final saved = await stored();
+    expect(saved.status, 'completed');
+    expect(saved.blocks.first.exercises.first.status, 'skipped');
+    expect((await repo.pending()).keys, [session.id]); // waiting for signal
+  });
+}

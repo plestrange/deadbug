@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../api/api_client.dart';
+import '../models/exercise.dart';
+import '../providers.dart';
+import 'common.dart';
+
+/// Edit one of your own exercises. Its defaults (metrics, sides) pre-fill it
+/// when it's added to a plan; plans that already use it keep their own
+/// settings.
+class ExerciseEditScreen extends ConsumerWidget {
+  const ExerciseEditScreen({super.key, required this.id});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final exercise = ref.watch(exerciseProvider(id));
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit exercise')),
+      body: AsyncBody(
+        value: exercise,
+        onRetry: () => ref.invalidate(exerciseProvider(id)),
+        builder: (ex) => ex.custom
+            ? _ExerciseForm(exercise: ex)
+            : const Center(child: Text('Built-in exercises can\'t be edited.')),
+      ),
+    );
+  }
+}
+
+class _ExerciseForm extends ConsumerStatefulWidget {
+  const _ExerciseForm({required this.exercise});
+
+  final Exercise exercise;
+
+  @override
+  ConsumerState<_ExerciseForm> createState() => _ExerciseFormState();
+}
+
+class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
+  late final _name = TextEditingController(text: widget.exercise.name);
+  late final _equipment = TextEditingController(
+    text: widget.exercise.equipment,
+  );
+  late final _instructions = TextEditingController(
+    text: widget.exercise.instructions,
+  );
+  late String _sides = widget.exercise.defaultSides;
+  late bool _reps = widget.exercise.tracksReps;
+  late bool _duration = widget.exercise.tracksDuration;
+  late bool _weight = widget.exercise.tracksWeight;
+  late bool _distance = widget.exercise.tracksDistance;
+  bool _saving = false;
+
+  static String? _blankToNull(String text) =>
+      text.trim().isEmpty ? null : text.trim();
+
+  Future<void> _save() async {
+    if (_name.text.trim().isEmpty) {
+      _snack('Give the exercise a name');
+      return;
+    }
+    setState(() => _saving = true);
+    final id = widget.exercise.id;
+    try {
+      await ref.read(apiClientProvider).patch('/exercises/$id', {
+        'name': _name.text.trim(),
+        'default_sides': _sides,
+        'tracks_reps': _reps,
+        'tracks_duration': _duration,
+        'tracks_weight': _weight,
+        'tracks_distance': _distance,
+        'equipment': _blankToNull(_equipment.text),
+        'instructions': _blankToNull(_instructions.text),
+      });
+      ref.invalidate(exerciseProvider(id));
+      ref.invalidate(exercisesProvider);
+      if (mounted) context.pop();
+    } on ApiException catch (e) {
+      setState(() => _saving = false);
+      _snack(e.message); // e.g. "You already have Bird dog"
+    }
+  }
+
+  void _snack(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+
+  Widget _metric(String label, bool value, ValueChanged<bool> onChanged) =>
+      CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(label),
+        value: value,
+        onChanged: (v) => setState(() => onChanged(v!)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final form = ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        TextField(
+          controller: _name,
+          decoration: const InputDecoration(labelText: 'Name'),
+        ),
+        const SizedBox(height: 24),
+        Text('Sides', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final s in ['both_together', 'each_side', 'alternating'])
+              ChoiceChip(
+                label: Text(sidesLabel(s)),
+                selected: _sides == s,
+                onSelected: (_) => setState(() => _sides = s),
+              ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Text('Tracks', style: text.titleMedium),
+        _metric('Reps', _reps, (v) => _reps = v),
+        _metric('Time', _duration, (v) => _duration = v),
+        _metric('Weight', _weight, (v) => _weight = v),
+        _metric('Distance', _distance, (v) => _distance = v),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _equipment,
+          decoration: const InputDecoration(
+            labelText: 'Equipment',
+            hintText: 'e.g. band, dumbbell',
+          ),
+        ),
+        TextField(
+          controller: _instructions,
+          decoration: const InputDecoration(
+            labelText: 'Instructions',
+            hintText: 'One step per line',
+          ),
+          maxLines: null,
+          minLines: 3,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'These are the defaults when you add this exercise to a plan. '
+          'Plans that already use it keep their own settings; change '
+          'those in the workout editor.',
+          style: text.bodySmall,
+        ),
+      ],
+    );
+    // Save stays pinned at the bottom, so it's visible without scrolling.
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: Column(
+          children: [
+            Expanded(child: form),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: FilledButton(
+                    onPressed: _saving ? null : _save,
+                    child: Text(_saving ? 'Saving…' : 'Save'),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

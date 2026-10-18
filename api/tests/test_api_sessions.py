@@ -329,3 +329,27 @@ def test_history_newest_first_and_delete(client: TestClient, pt: dict[str, Any])
     assert [s["id"] for s in client.get("/sessions").json()] == [newer, older]
     assert client.delete(f"/sessions/{older}").status_code == 204
     assert [s["id"] for s in client.get("/sessions").json()] == [newer]
+
+
+def test_template_brings_last_time(client: TestClient, pt: dict[str, Any]) -> None:
+    t = template(client, pt)
+    assert t["default_weight_unit"] == "kg"
+    assert [e["last"] for e in t["blocks"][0]["exercises"]] == [None, None]
+
+    body = start(t)
+    squat = body["blocks"][0]["exercises"][1]
+    log(squat, 1, reps=10, weight=40, weight_unit="lb")
+    log(squat, 2, reps=8, weight=45, weight_unit="lb")  # the latest
+    put(client, new_id(), body)
+
+    last = template(client, pt)["blocks"][0]["exercises"][1]["last"]
+    assert (last["reps"], last["weight"], last["weight_unit"]) == (8, 45.0, "lb")
+
+
+def test_last_time_ignores_deleted_sessions(client: TestClient, pt: dict[str, Any]) -> None:
+    body = start(template(client, pt))
+    log(body["blocks"][0]["exercises"][1], 1, reps=10)
+    session_id = new_id()
+    put(client, session_id, body)
+    client.delete(f"/sessions/{session_id}")
+    assert template(client, pt)["blocks"][0]["exercises"][1]["last"] is None

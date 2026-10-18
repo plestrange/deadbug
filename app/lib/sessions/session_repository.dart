@@ -88,6 +88,18 @@ class SessionRepository {
     }
   }
 
+  /// Carry on with a paused session; pauses whichever one was running.
+  Future<void> resume(Session session) async {
+    for (final other in await unfinished()) {
+      if (other.isRunning && other.id != session.id) {
+        other.status = 'paused';
+        await save(other, sync: false);
+      }
+    }
+    session.status = 'in_progress';
+    await save(session);
+  }
+
   // Reading and saving
 
   Future<Session?> session(String id) async {
@@ -175,6 +187,11 @@ class SessionRepository {
 }
 
 final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());
+
+/// Running and paused sessions on this phone, most recent first.
+final unfinishedSessionsProvider = FutureProvider<List<Session>>(
+  (ref) => ref.watch(sessionRepositoryProvider).unfinished(),
+);
 
 final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
   final repository = SessionRepository(

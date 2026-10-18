@@ -49,3 +49,4 @@ app.*.map.json
 
 # Local settings with the dev key
 /dev.json
+/dev-*.json

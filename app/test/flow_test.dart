@@ -1,0 +1,286 @@
+import 'package:deadbug/sessions/flow.dart';
+import 'package:deadbug/sessions/session.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Map<String, dynamic> exercise(
+  String name, {
+  String sides = 'both_together',
+  bool reps = true,
+  bool duration = false,
+  bool weight = false,
+  int? targetReps,
+  int? targetDurationS,
+  double? targetWeight,
+  String? targetWeightUnit,
+  Map<String, dynamic>? last,
+}) => {
+  'exercise_id': 'id-$name',
+  'exercise_name': name,
+  'source_block_exercise_id': null,
+  'position': 0,
+  'tracks_reps': reps,
+  'tracks_duration': duration,
+  'tracks_weight': weight,
+  'tracks_distance': false,
+  'target_reps': targetReps,
+  'target_reps_max': null,
+  'target_duration_s': targetDurationS,
+  'target_weight': targetWeight,
+  'target_weight_unit': targetWeightUnit,
+  'sides': sides,
+  'lead_in_s': 5,
+  'switch_sides_s': 5,
+  'rest_after_exercise_s': 30,
+  'notes': null,
+  'last': last,
+};
+
+Map<String, dynamic> block(
+  String name,
+  String flow,
+  int rounds,
+  List<Map<String, dynamic>> exercises,
+) => {
+  'source_block_id': null,
+  'position': 0,
+  'name': name,
+  'flow': flow,
+  'rounds': rounds,
+  'rest_between_rounds_s': 60,
+  'rest_after_block_s': 90,
+  'exercises': exercises,
+};
+
+Session session(List<Map<String, dynamic>> blocks) => Session.start({
+  'workout_id': 'w1',
+  'name': 'PT routine',
+  'default_weight_unit': 'lb',
+  'blocks': blocks,
+});
+
+List<String> names(Iterable<WorkoutStep> steps) => [
+  for (final s in steps) '$s',
+];
+
+void doAll(Session s, int count) {
+  for (var i = 0; i < count; i++) {
+    s.log(s.current!, s.prefill(s.current!));
+  }
+}
+
+void main() {
+  group('order', () {
+    test(
+      'a circuit repeats the exercises each round; each side is two steps',
+      () {
+        final s = session([
+          block('Mobility', 'circuit', 2, [
+            exercise('Clamshell', sides: 'each_side'),
+            exercise('Bird dog', sides: 'alternating'),
+          ]),
+        ]);
+        expect(names(s.steps), [
+          'Clamshell r1 left',
+          'Clamshell r1 right',
+          'Bird dog r1',
+          'Clamshell r2 left',
+          'Clamshell r2 right',
+          'Bird dog r2',
+        ]);
+      },
+    );
+
+    test('straight sets finish one exercise before the next', () {
+      final s = session([
+        block('Strength', 'straight_sets', 2, [
+          exercise('Squat'),
+          exercise('Row'),
+        ]),
+      ]);
+      expect(names(s.steps), ['Squat r1', 'Squat r2', 'Row r1', 'Row r2']);
+    });
+
+    test('blocks follow each other', () {
+      final s = session([
+        block('A', 'circuit', 1, [exercise('Plank')]),
+        block('B', 'straight_sets', 1, [exercise('Squat')]),
+      ]);
+      expect(names(s.steps), ['Plank r1', 'Squat r1']);
+    });
+  });
+
+  group('progress', () {
+    test('Done logs the step and moves to the next', () {
+      final s = session([
+        block('Mobility', 'circuit', 2, [
+          exercise('Clamshell', sides: 'each_side', targetReps: 12),
+        ]),
+      ]);
+      expect('${s.current}', 'Clamshell r1 left');
+      s.log(s.current!, s.prefill(s.current!));
+      expect('${s.current}', 'Clamshell r1 right');
+      doAll(s, 3);
+      expect(s.allDone, isTrue);
+      expect(s.blocks.first.exercises.first.status, 'done');
+      expect(s.setsLogged, 4);
+    });
+
+    test('where you are survives a save and reload', () {
+      final s = session([
+        block('Core', 'circuit', 2, [exercise('Plank'), exercise('Bug')]),
+      ]);
+      doAll(s, 1);
+      final reloaded = Session.fromJson(s.toJson());
+      expect('${reloaded.current}', 'Bug r1');
+    });
+
+    test('undo goes back to that step', () {
+      final s = session([
+        block('Core', 'circuit', 1, [exercise('Plank'), exercise('Bug')]),
+      ]);
+      final first = s.log(s.current!, s.prefill(s.current!));
+      final second = s.log(s.current!, s.prefill(s.current!));
+      expect(s.allDone, isTrue);
+      s.undo(second);
+      expect('${s.current}', 'Bug r1');
+      expect(s.blocks.first.exercises[1].status, 'pending');
+      s.undo(first);
+      expect('${s.current}', 'Plank r1');
+    });
+
+    test('jumping ahead, then wrapping back to what was left', () {
+      final s = session([
+        block('Core', 'circuit', 1, [
+          exercise('Plank'),
+          exercise('Bug'),
+          exercise('Bridge'),
+        ]),
+      ]);
+      s.jumpTo(s.blocks.first.exercises[2]); // do Bridge first
+      expect('${s.current}', 'Bridge r1');
+      doAll(s, 1);
+      expect('${s.current}', 'Plank r1'); // back to the start
+      doAll(s, 2);
+      expect(s.allDone, isTrue);
+    });
+  });
+
+  group('changes for today', () {
+    test('a skipped exercise has no steps and is passed over', () {
+      final s = session([
+        block('Core', 'circuit', 2, [exercise('Plank'), exercise('Bug')]),
+      ]);
+      s.skip(s.blocks.first.exercises.first);
+      expect(names(s.steps), ['Bug r1', 'Bug r2']);
+      expect('${s.current}', 'Bug r1');
+      s.unskip(s.blocks.first.exercises.first);
+      expect(s.steps, hasLength(4));
+    });
+
+    test('swap puts the replacement in its place and keeps logged sets', () {
+      final s = session([
+        block('Mobility', 'circuit', 2, [
+          exercise('Clamshell', sides: 'each_side', targetReps: 12),
+          exercise('Bird dog'),
+        ]),
+      ]);
+      doAll(s, 1); // Clamshell r1 left, then it hurts
+      final clamshell = s.blocks.first.exercises.first;
+      final band = s.swap(
+        clamshell,
+        exerciseId: 'id-band',
+        exerciseName: 'Band walk',
+        tracksReps: true,
+        tracksDuration: false,
+        tracksWeight: false,
+        sides: 'both_together',
+      );
+      expect(clamshell.status, 'swapped_out');
+      expect(clamshell.sets, hasLength(1));
+      expect(band.replacesSessionExerciseId, clamshell.id);
+      expect(band.targetReps, 12);
+      expect('${s.current}', 'Band walk r1');
+      expect(names(s.steps), [
+        'Band walk r1',
+        'Bird dog r1',
+        'Band walk r2',
+        'Bird dog r2',
+      ]);
+    });
+
+    test('reordering changes the order of steps', () {
+      final s = session([
+        block('Core', 'circuit', 1, [exercise('Plank'), exercise('Bug')]),
+      ]);
+      s.move(s.blocks.first.exercises.last, -1);
+      s.renumber();
+      expect(names(s.steps), ['Bug r1', 'Plank r1']);
+      expect([for (final e in s.blocks.first.exercises) e.position], [0, 1]);
+    });
+  });
+
+  group('pre-fill', () {
+    Session squat({double? target, Map<String, dynamic>? last}) => session([
+      block('Strength', 'straight_sets', 3, [
+        exercise(
+          'Squat',
+          weight: true,
+          targetReps: 10,
+          targetWeight: target,
+          targetWeightUnit: target == null ? null : 'lb',
+          last: last,
+        ),
+      ]),
+    ]);
+
+    test('the plan\'s target comes first', () {
+      final s = squat(
+        target: 35,
+        last: {'reps': 8, 'weight': 50.0, 'weight_unit': 'kg'},
+      );
+      final v = s.prefill(s.current!);
+      expect([v.reps, v.weight, v.weightUnit], [10, 35.0, 'lb']);
+    });
+
+    test('with no target: last time, then what you did this session', () {
+      final s = squat(last: {'reps': 8, 'weight': 20.0, 'weight_unit': 'kg'});
+      var v = s.prefill(s.current!);
+      expect([v.weight, v.weightUnit], [20.0, 'kg']);
+      v.weight = 22.5;
+      s.log(s.current!, v);
+      v = s.prefill(s.current!); // round 2 starts from round 1
+      expect([v.weight, v.weightUnit], [22.5, 'kg']);
+    });
+
+    test('nothing to go on: blank weight in the account unit', () {
+      final s = squat();
+      final v = s.prefill(s.current!);
+      expect([v.reps, v.weight, v.weightUnit], [10, null, 'lb']);
+    });
+
+    test('only tracked metrics are filled', () {
+      final s = session([
+        block('Core', 'circuit', 1, [
+          exercise('Plank', reps: false, duration: true, targetDurationS: 30),
+        ]),
+      ]);
+      final v = s.prefill(s.current!);
+      expect(
+        [v.reps, v.durationS, v.weight, v.weightUnit],
+        [null, 30, null, null],
+      );
+    });
+  });
+
+  test('pause, resume and finish', () {
+    final s = session([
+      block('Core', 'circuit', 1, [exercise('Plank')]),
+    ]);
+    s.pause();
+    expect(s.status, 'paused');
+    s.resume();
+    expect(s.isRunning, isTrue);
+    s.finish(now: DateTime.utc(2026, 10, 15, 8));
+    expect([s.status, s.endedAt], ['completed', DateTime.utc(2026, 10, 15, 8)]);
+  });
+}

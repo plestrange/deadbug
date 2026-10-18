@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../models/exercise.dart';
 import '../models/workout.dart';
 import '../providers.dart';
+import '../sessions/session_repository.dart';
 import 'common.dart';
 
 class WorkoutScreen extends ConsumerWidget {
@@ -12,10 +13,20 @@ class WorkoutScreen extends ConsumerWidget {
 
   final String id;
 
+  Future<void> _start(BuildContext context, WidgetRef ref) =>
+      _startWorkout(context, ref, id);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final workout = ref.watch(workoutProvider(id));
     return Scaffold(
+      floatingActionButton: (workout.value?.isCurrent ?? false)
+          ? FloatingActionButton.extended(
+              onPressed: () => _start(context, ref),
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Start workout'),
+            )
+          : null,
       appBar: AppBar(
         title: Text(workout.value?.name ?? ''),
         actions: [
@@ -50,6 +61,23 @@ class WorkoutScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+Future<void> _startWorkout(
+  BuildContext context,
+  WidgetRef ref,
+  String workoutId,
+) async {
+  try {
+    final session = await ref.read(sessionRepositoryProvider).start(workoutId);
+    ref.invalidate(unfinishedSessionsProvider);
+    if (context.mounted) context.go('/session/${session.id}');
+  } on CantStart catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 }
 

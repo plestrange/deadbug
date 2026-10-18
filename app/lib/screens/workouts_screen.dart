@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers.dart';
+import '../sessions/session.dart';
+import '../sessions/session_repository.dart';
 import 'common.dart';
 
 class WorkoutsScreen extends ConsumerWidget {
@@ -11,6 +13,7 @@ class WorkoutsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final workouts = ref.watch(workoutsProvider);
+    final unfinished = ref.watch(unfinishedSessionsProvider).value ?? [];
     return Scaffold(
       appBar: AppBar(title: const Text('Workouts')),
       floatingActionButton: FloatingActionButton.extended(
@@ -35,6 +38,7 @@ class WorkoutsScreen extends ConsumerWidget {
                 onRefresh: () => ref.refresh(workoutsProvider.future),
                 child: ListView(
                   children: [
+                    for (final session in unfinished) _ResumeCard(session),
                     for (final w in list)
                       ListTile(
                         title: Text(w.name),
@@ -48,4 +52,23 @@ class WorkoutsScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A workout that's running or paused on this phone.
+class _ResumeCard extends StatelessWidget {
+  const _ResumeCard(this.session);
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+    color: Theme.of(context).colorScheme.primaryContainer,
+    child: ListTile(
+      leading: const Icon(Icons.play_circle_fill, size: 36),
+      title: Text('Resume ${session.name}'),
+      subtitle: Text(session.isRunning ? 'In progress' : 'Paused'),
+      onTap: () => context.go('/session/${session.id}'),
+    ),
+  );
 }
