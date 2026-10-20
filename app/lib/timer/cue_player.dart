@@ -8,7 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'workout_timer.dart';
 
-/// Plays the timer's cues: a beep for each, plus spoken words if turned on.
+/// Plays the timer's cues: a beep for each, plus spoken words if turned on,
+/// unless muted.
 ///
 /// Cues briefly lower other audio (music, podcasts) instead of stopping it,
 /// and play with the screen locked.
@@ -17,12 +18,16 @@ class CuePlayer {
     : _prefs = prefs ?? SharedPreferencesAsync();
 
   static const _spokenKey = 'spoken_cues';
+  static const _mutedKey = 'cues_muted';
 
   final SharedPreferencesAsync _prefs;
   final Map<Cue, AudioPlayer> _players = {};
   final _tts = FlutterTts();
   AudioSession? _session;
   bool spoken = false;
+
+  /// No beeps or words; the timer still runs.
+  bool muted = false;
   int _playing = 0;
 
   /// Why the sounds couldn't be loaded, if they couldn't.
@@ -30,6 +35,7 @@ class CuePlayer {
 
   Future<void> init() async {
     spoken = await _prefs.getBool(_spokenKey) ?? false;
+    muted = await _prefs.getBool(_mutedKey) ?? false;
     try {
       _session = await AudioSession.instance;
       await _session!.configure(
@@ -71,10 +77,16 @@ class CuePlayer {
     await _prefs.setBool(_spokenKey, on);
   }
 
-  /// Play a cue. Words are spoken after the beep, if spoken cues are on.
-  Future<void> play(Cue cue, String? words) async {
+  Future<void> setMuted(bool on) async {
+    muted = on;
+    await _prefs.setBool(_mutedKey, on);
+  }
+
+  /// Play a cue, unless muted. Words are spoken after the beep, if spoken
+  /// cues are on. [evenIfMuted] is for "Test sound".
+  Future<void> play(Cue cue, String? words, {bool evenIfMuted = false}) async {
     final player = _players[cue];
-    if (player == null) return;
+    if (player == null || (muted && !evenIfMuted)) return;
     _playing++;
     try {
       await _session?.setActive(true);

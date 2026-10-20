@@ -194,4 +194,27 @@ void main() {
     expect(find.text('Done'), findsOneWidget); // reps wait for you
     expect(find.text('Right side'), findsOneWidget);
   });
+
+  testWidgets('mute turns the cues off and is remembered', (tester) async {
+    await open(tester);
+    expect(await SharedPreferencesAsync().getBool('cues_muted'), isNull);
+    await tester.tap(find.byTooltip('Mute sounds'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Turn sounds on'), findsOneWidget);
+    expect(await SharedPreferencesAsync().getBool('cues_muted'), isTrue);
+
+    // A new workout screen starts muted.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sessionRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(home: SessionScreen(id: session.id)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Turn sounds on'), findsOneWidget);
+    await tester.tap(find.byTooltip('Turn sounds on'));
+    await tester.pumpAndSettle();
+    expect(await SharedPreferencesAsync().getBool('cues_muted'), isFalse);
+  });
 }

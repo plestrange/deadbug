@@ -53,11 +53,19 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Future<void> _initCues() async {
     await _cues.init();
+    if (mounted) setState(() {}); // show the saved sound settings
     if (_cues.problem != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Timer sounds unavailable: ${_cues.problem}')),
       );
     }
+  }
+
+  /// Change a sound setting: it takes effect at once and is saved behind.
+  /// (setState mustn't be given the save's Future.)
+  void _changeCues(Future<void> Function() change) {
+    unawaited(change());
+    setState(() {});
   }
 
   @override
@@ -268,14 +276,19 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         title: Text(session.name),
         actions: [
           IconButton(
+            tooltip: _cues.muted ? 'Turn sounds on' : 'Mute sounds',
+            icon: Icon(_cues.muted ? Icons.volume_off : Icons.volume_up),
+            onPressed: () => _changeCues(() => _cues.setMuted(!_cues.muted)),
+          ),
+          IconButton(
             tooltip: 'Overview',
             icon: const Icon(Icons.format_list_bulleted),
             onPressed: _openOverview,
           ),
           PopupMenuButton<String>(
             onSelected: (choice) => switch (choice) {
-              'spoken' => setState(() => _cues.setSpoken(!_cues.spoken)),
-              'test' => _cues.play(Cue.go, 'Sound check'),
+              'spoken' => _changeCues(() => _cues.setSpoken(!_cues.spoken)),
+              'test' => _cues.play(Cue.go, 'Sound check', evenIfMuted: true),
               'pause' => _pause(),
               _ => _finish(),
             },
