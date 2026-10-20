@@ -180,9 +180,14 @@ void main() {
     await open(tester, rests: true);
     await tester.tap(find.text('Done')); // Clamshell, left
     await tester.pump();
-    expect(find.text('Switch sides'), findsOneWidget);
-    expect(find.text('Up next'), findsOneWidget);
+    // Reps: no switch-sides countdown, the right side waits for Done.
+    expect(find.text('Switch sides'), findsNothing);
     expect(find.text('Right side'), findsOneWidget);
+    await tester.tap(find.text('Done')); // Clamshell, right
+    await tester.pump();
+    expect(find.text('Rest'), findsOneWidget);
+    expect(find.text('Up next'), findsOneWidget);
+    expect(find.text('Goblet squat'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Pause'));
     await tester.pump();
@@ -190,9 +195,9 @@ void main() {
 
     await tester.tap(find.text('Skip rest'));
     await tester.pump();
-    expect(find.text('Switch sides'), findsNothing);
+    expect(find.text('Rest'), findsNothing);
     expect(find.text('Done'), findsOneWidget); // reps wait for you
-    expect(find.text('Right side'), findsOneWidget);
+    expect(find.text('Goblet squat'), findsOneWidget);
   });
 
   testWidgets('mute turns the cues off and is remembered', (tester) async {

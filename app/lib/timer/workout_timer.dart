@@ -2,7 +2,8 @@
 ///
 /// A timed hold runs itself: a get-ready countdown, the hold, an automatic
 /// log, a switch-sides pause, the other side, then a rest. A rep exercise
-/// waits for Done, then the rest starts. When a pause ends, a hold starts
+/// waits for Done (on each side, with no switch-sides pause between), then
+/// the rest starts. When a pause ends, a hold starts
 /// straight away (the pause was the countdown); a rep exercise waits.
 ///
 /// Time comes from [clock] and moves on when [tick] is called, so tests can
@@ -42,11 +43,16 @@ bool isHold(WorkoutStep step) {
   return e.tracksDuration && !e.tracksReps && (e.targetDurationS ?? 0) > 0;
 }
 
-/// The pause after finishing [done], before [next].
+/// The pause after finishing [done], before [next]. Switching sides only
+/// counts down before a hold, which starts by itself; reps wait for Done
+/// anyway.
 (PhaseKind, int) pauseBetween(WorkoutStep done, WorkoutStep next) {
   final sameExercise = next.exercise.id == done.exercise.id;
   if (sameExercise && next.round == done.round) {
-    return (PhaseKind.switchSides, done.exercise.switchSidesS);
+    return (
+      PhaseKind.switchSides,
+      isHold(next) ? done.exercise.switchSidesS : 0,
+    );
   }
   if (!identical(next.block, done.block)) {
     return (PhaseKind.blockRest, done.block.restAfterBlockS);

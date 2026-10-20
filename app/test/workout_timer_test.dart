@@ -177,4 +177,18 @@ void main() {
     h.wait(5 + 30);
     expect(h.phase, 'hold Side plank r1 right');
   });
+
+  test('each-side reps go straight to the other side, with no countdown', () {
+    final h = Harness([
+      block('Mobility', 'circuit', 1, [
+        exercise('Clamshell', sides: 'each_side', targetReps: 12),
+      ]),
+    ]);
+    final left = h.session.current!;
+    h.session.log(left, h.session.prefill(left));
+    h.timer.stepLogged(left);
+    expect(h.timer.phase?.isPause ?? false, isFalse); // waiting for Done
+    expect(h.session.current.toString(), 'Clamshell r1 right');
+    expect(h.said, isNot(contains('switchSides: Switch sides')));
+  });
 }
