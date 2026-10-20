@@ -232,6 +232,55 @@ void main() {
     });
   });
 
+  test('the not-uploaded mark goes once the upload happens', () async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    var online = false;
+    final onServer = <Map<String, dynamic>>[];
+    final api = ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient((request) async {
+        if (!online) throw http.ClientException('no signal');
+        if (request.method == 'PUT') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          onServer.add(
+            summaryJson(body['id'], DateTime.parse(body['started_at'])),
+          );
+          return http.Response(request.body, 200);
+        }
+        return http.Response(jsonEncode(onServer), 200);
+      }),
+    );
+    final store = LocalStore(SharedPreferencesAsync());
+    final repo = SessionRepository(api, store);
+    final container = ProviderContainer(
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        sessionRepositoryProvider.overrideWithValue(repo),
+      ],
+    );
+    addTearDown(container.dispose);
+    final s = session('past', DateTime.utc(2026, 10, 16, 14));
+    await repo.save(s, sync: false); // logged with no signal
+    final sub = container.listen(historyProvider, (_, _) {});
+    addTearDown(sub.close);
+    expect(
+      (await container.read(historyProvider.future))
+          .sessions
+          .single
+          .pendingUpload,
+      isTrue,
+    );
+
+    online = true;
+    await repo.sync(); // e.g. the 30-second retry
+    await Future<void>.delayed(Duration.zero);
+    final history = await container.read(historyProvider.future);
+    expect(history.offline, isFalse);
+    expect(history.sessions.single.pendingUpload, isFalse);
+  });
+
   group('screen', () {
     final today = DateTime(2026, 10, 21); // a Wednesday
     final sessions = [

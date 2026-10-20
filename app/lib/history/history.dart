@@ -126,12 +126,19 @@ Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
   );
 }
 
-final historyProvider = FutureProvider<History>(
-  (ref) => loadHistory(
-    ref.watch(apiClientProvider),
-    ref.watch(sessionRepositoryProvider),
-  ),
-);
+final historyProvider = FutureProvider<History>((ref) async {
+  final repo = ref.watch(sessionRepositoryProvider);
+  History? history;
+  // Drop a "not uploaded yet" mark once that session uploads, whenever that
+  // is (e.g. a retry after signal comes back).
+  final uploads = repo.uploaded.listen((id) {
+    if (history?.sessions.any((s) => s.id == id && s.pendingUpload) ?? false) {
+      ref.invalidateSelf();
+    }
+  });
+  ref.onDispose(uploads.cancel);
+  return history = await loadHistory(ref.watch(apiClientProvider), repo);
+});
 
 /// A past session in full: the phone's copy if it has one, else the API's.
 final pastSessionProvider = FutureProvider.family<Session, String>((

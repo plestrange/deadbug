@@ -25,6 +25,7 @@ class SessionRepository {
 
   final ApiClient _api;
   final LocalStore _store;
+  final _uploaded = StreamController<String>.broadcast();
   Future<void>? _syncing;
   bool _syncAgain = false;
   Future<void> _outboxTurn = Future.value();
@@ -192,10 +193,14 @@ class SessionRepository {
         if (outbox[id]?.revision != revision) return;
         if (error == null) {
           outbox.remove(id);
+          _uploaded.add(id);
         } else {
           outbox[id] = OutboxEntry(revision: revision, error: error);
         }
       });
+
+  /// The id of each session as its latest change finishes uploading.
+  Stream<String> get uploaded => _uploaded.stream;
 
   /// Sessions waiting to upload, and why any were refused.
   Future<Map<String, OutboxEntry>> pending() => _store.outbox();

@@ -194,8 +194,6 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Future<void> _finish() async {
     final session = _session!;
-    // This screen is gone by the time the upload ends, so not ref.
-    final container = ProviderScope.containerOf(context, listen: false);
     if (!session.allDone) {
       final sure = await showDialog<bool>(
         context: context,
@@ -222,11 +220,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _timer?.cancel();
     unawaited(letGo()); // don't hold up leaving the screen
     await _change((s) => s.finish());
-    // Show it in History now, and again once it's uploaded.
-    container.invalidate(historyProvider);
-    unawaited(
-      _repo.sync().whenComplete(() => container.invalidate(historyProvider)),
-    );
+    ref.invalidate(historyProvider); // it updates again once uploaded
     if (mounted) context.go('/workouts');
   }
 

@@ -67,7 +67,7 @@ class _LogPastDialogState extends ConsumerState<_LogPastDialog> {
       final session = await ref
           .read(sessionRepositoryProvider)
           .logAsPlanned(_workout!.id, _startedAt);
-      ref.invalidate(historyProvider);
+      ref.invalidate(historyProvider); // it updates again once uploaded
       if (mounted) Navigator.pop(context, session);
     } on CantStart catch (e) {
       setState(() {
