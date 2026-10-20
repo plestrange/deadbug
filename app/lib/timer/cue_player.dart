@@ -1,0 +1,116 @@
+import 'dart:async';
+
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'workout_timer.dart';
+
+/// Plays the timer's cues: a beep for each, plus spoken words if turned on.
+///
+/// Cues briefly lower other audio (music, podcasts) instead of stopping it,
+/// and play with the screen locked.
+class CuePlayer {
+  CuePlayer([SharedPreferencesAsync? prefs])
+    : _prefs = prefs ?? SharedPreferencesAsync();
+
+  static const _spokenKey = 'spoken_cues';
+
+  final SharedPreferencesAsync _prefs;
+  final Map<Cue, AudioPlayer> _players = {};
+  final _tts = FlutterTts();
+  AudioSession? _session;
+  bool spoken = false;
+  int _playing = 0;
+
+  /// Why the sounds couldn't be loaded, if they couldn't.
+  String? problem;
+
+  Future<void> init() async {
+    spoken = await _prefs.getBool(_spokenKey) ?? false;
+    try {
+      _session = await AudioSession.instance;
+      await _session!.configure(
+        const AudioSessionConfiguration(
+          // Like a map app's directions: plays at media volume (system
+          // sounds, used before, are often quiet or off, and silent on
+          // vibrate), and other audio dips while it plays.
+          androidAudioAttributes: AndroidAudioAttributes(
+            usage: AndroidAudioUsage.assistanceNavigationGuidance,
+            contentType: AndroidAudioContentType.sonification,
+          ),
+          // Lower other audio while a cue plays, then give it back.
+          androidAudioFocusGainType:
+              AndroidAudioFocusGainType.gainTransientMayDuck,
+          androidWillPauseWhenDucked: false,
+          avAudioSessionCategory: AVAudioSessionCategory.playback,
+          avAudioSessionCategoryOptions:
+              AVAudioSessionCategoryOptions.duckOthers,
+        ),
+      );
+      for (final cue in Cue.values) {
+        final player = AudioPlayer(handleAudioSessionActivation: false);
+        await player.setAsset('assets/sounds/${cue.soundName}.wav');
+        _players[cue] = player;
+      }
+      await _tts.awaitSpeakCompletion(true);
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        await _tts.setAudioAttributesForNavigation();
+      }
+    } catch (e) {
+      // No sound is better than no timer, but say so.
+      problem = '$e';
+      debugPrint('Cue sounds unavailable: $e');
+    }
+  }
+
+  Future<void> setSpoken(bool on) async {
+    spoken = on;
+    await _prefs.setBool(_spokenKey, on);
+  }
+
+  /// Play a cue. Words are spoken after the beep, if spoken cues are on.
+  Future<void> play(Cue cue, String? words) async {
+    final player = _players[cue];
+    if (player == null) return;
+    _playing++;
+    try {
+      await _session?.setActive(true);
+      await player.seek(Duration.zero);
+      // play() only returns once paused, so wait for the end of the sound
+      // and pause it, ready for next time.
+      final finished = player.processingStateStream.firstWhere(
+        (state) => state == ProcessingState.completed,
+      );
+      unawaited(player.play());
+      await finished.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => ProcessingState.completed,
+      );
+      await player.pause();
+      if (spoken && words != null) await _tts.speak(words);
+    } catch (e) {
+      debugPrint('Cue failed: $e');
+    } finally {
+      _playing--;
+      // Give other audio its volume back once nothing is playing.
+      if (_playing == 0) unawaited(_session?.setActive(false));
+    }
+  }
+
+  Future<void> dispose() async {
+    for (final player in _players.values) {
+      await player.dispose();
+    }
+    await _tts.stop();
+  }
+}
+
+extension on Cue {
+  String get soundName => switch (this) {
+    Cue.switchSides => 'switch',
+    _ => name,
+  };
+}

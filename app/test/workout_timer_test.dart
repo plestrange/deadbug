@@ -1,0 +1,180 @@
+import 'package:deadbug/sessions/flow.dart';
+import 'package:deadbug/sessions/session.dart';
+import 'package:deadbug/timer/workout_timer.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'flow_test.dart' show block, exercise;
+
+/// A timer on a fake clock, recording every cue and log.
+class Harness {
+  Harness(List<Map<String, dynamic>> blocks)
+    : session = Session.start({
+        'workout_id': 'w1',
+        'name': 'PT',
+        'default_weight_unit': 'lb',
+        'blocks': blocks,
+      }) {
+    timer = WorkoutTimer(
+      session,
+      clock: () => now,
+      onLogged: logs.add,
+      onCue: (cue, words) =>
+          cues.add(words == null ? cue.name : '${cue.name}: $words'),
+    );
+  }
+
+  final Session session;
+  late final WorkoutTimer timer;
+  DateTime now = DateTime.utc(2026, 10, 19, 7);
+  final cues = <String>[];
+  final logs = <SetLog>[];
+
+  /// Let [seconds] pass, ticking 4 times a second as the screen does.
+  void wait(double seconds) {
+    for (var i = 0; i < (seconds * 4).round(); i++) {
+      now = now.add(const Duration(milliseconds: 250));
+      timer.tick();
+    }
+  }
+
+  String? get phase => timer.phase == null
+      ? null
+      : '${timer.phase!.kind.name} ${timer.phase!.step}';
+
+  /// Cues other than the countdown ticks.
+  List<String> get said => cues.where((c) => c != 'tick').toList();
+}
+
+Map<String, dynamic> hold(
+  String name, {
+  String sides = 'both_together',
+  int s = 30,
+}) => exercise(
+  name,
+  reps: false,
+  duration: true,
+  targetDurationS: s,
+  sides: sides,
+);
+
+void main() {
+  test('an each-side hold runs itself, then rests', () {
+    final h = Harness([
+      block('Stretch', 'circuit', 1, [
+        hold('Hamstring stretch', sides: 'each_side'),
+        exercise('Bird dog', targetReps: 10),
+      ]),
+    ]);
+    h.timer.startHold();
+    expect(h.phase, 'getReady Hamstring stretch r1 left');
+    h.wait(5); // lead-in is 5 s
+    expect(h.phase, 'hold Hamstring stretch r1 left');
+    h.wait(30);
+    expect(h.logs.single.durationS, 30);
+    expect(h.phase, 'switchSides Hamstring stretch r1 right');
+    h.wait(5); // switch sides is 5 s, then straight into the hold
+    expect(h.phase, 'hold Hamstring stretch r1 right');
+    h.wait(30);
+    expect(h.phase, 'rest Bird dog r1');
+    h.wait(30);
+    expect(h.phase, isNull); // a rep exercise waits for Done
+    expect('${h.session.current}', 'Bird dog r1');
+    expect(h.said, [
+      'rest: Get ready. Hamstring stretch, left side',
+      'go: Hamstring stretch, left side',
+      'switchSides: Switch sides',
+      'go: Hamstring stretch, right side',
+      'rest: Rest 30 seconds. Next, Bird dog',
+      'go: Bird dog',
+    ]);
+  });
+
+  test('the last three seconds of every countdown tick once each', () {
+    final h = Harness([
+      block('Core', 'circuit', 1, [hold('Plank', s: 10)]),
+    ]);
+    h.timer.startHold();
+    h.wait(5); // get ready: 3 ticks
+    expect(h.cues.where((c) => c == 'tick'), hasLength(3));
+    h.wait(10); // the hold: 3 more
+    expect(h.cues.where((c) => c == 'tick'), hasLength(6));
+  });
+
+  test('Done on a rep exercise starts the rest; then the next hold starts', () {
+    final h = Harness([
+      block('Core', 'circuit', 1, [
+        exercise('Bird dog', targetReps: 10),
+        hold('Plank'),
+      ]),
+    ]);
+    final step = h.session.current!;
+    h.session.log(step, h.session.prefill(step));
+    h.timer.stepLogged(step);
+    expect(h.phase, 'rest Plank r1');
+    h.wait(30);
+    expect(h.phase, 'hold Plank r1'); // no second countdown after a rest
+  });
+
+  test('rests: between exercises, rounds and blocks', () {
+    final h = Harness([
+      block('A', 'circuit', 2, [
+        exercise('Bug', targetReps: 10),
+        exercise('Bridge', targetReps: 10),
+      ]),
+      block('B', 'straight_sets', 2, [exercise('Squat', targetReps: 8)]),
+    ]);
+    final kinds = <String>[];
+    while (h.session.current != null) {
+      final step = h.session.current!;
+      h.session.log(step, h.session.prefill(step));
+      h.timer.stepLogged(step);
+      if (h.timer.phase != null) {
+        kinds.add('${h.timer.phase!.kind.name} ${h.timer.phase!.totalS}');
+        h.timer.finishNow(); // skip the rest
+      }
+    }
+    expect(kinds, [
+      'rest 30', // Bug -> Bridge
+      'roundRest 60', // end of round 1
+      'rest 30',
+      'blockRest 90', // A -> B
+      'roundRest 60', // straight sets: between sets of Squat
+    ]);
+    expect(h.said.last, 'finished: Workout complete');
+  });
+
+  test('pause holds the time; resume carries on', () {
+    final h = Harness([
+      block('Core', 'circuit', 1, [hold('Plank')]),
+    ]);
+    h.timer.startHold();
+    h.wait(5);
+    h.wait(10);
+    h.timer.pause();
+    h.wait(60); // a phone call
+    expect(h.timer.remaining.inSeconds, 20);
+    h.timer.resume();
+    h.wait(20);
+    expect(h.logs.single.durationS, 30);
+  });
+
+  test('ending a hold early logs the time held', () {
+    final h = Harness([
+      block('Core', 'circuit', 1, [hold('Plank')]),
+    ]);
+    h.timer.startHold();
+    h.wait(5 + 22);
+    h.timer.finishNow();
+    expect(h.logs.single.durationS, 22);
+  });
+
+  test('a zero-second pause goes straight on', () {
+    final h = Harness([
+      block('Core', 'circuit', 1, [hold('Side plank', sides: 'each_side')]),
+    ]);
+    h.session.blocks.first.exercises.first.switchSidesS = 0;
+    h.timer.startHold();
+    h.wait(5 + 30);
+    expect(h.phase, 'hold Side plank r1 right');
+  });
+}

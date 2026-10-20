@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'router.dart';
+import 'timer/keep_alive.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  initKeepAlive();
   runApp(const ProviderScope(child: DeadBugApp()));
 }
 

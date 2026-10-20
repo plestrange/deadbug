@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,9 @@ import 'package:go_router/go_router.dart';
 import '../editor/draft.dart' show formatWeight;
 import '../editor/pickers.dart';
 import '../models/exercise.dart' show sidesLabel;
+import '../timer/cue_player.dart';
+import '../timer/keep_alive.dart';
+import '../timer/workout_timer.dart';
 import 'flow.dart';
 import 'session.dart';
 import 'session_repository.dart';
@@ -31,12 +36,79 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// The last thing logged, and how to describe it, for Undo.
   (SetLog, String)? _lastLogged;
 
+  WorkoutTimer? _timer;
+  Timer? _ticker;
+  final _cues = CuePlayer();
+  String? _notified;
+
   SessionRepository get _repo => ref.read(sessionRepositoryProvider);
 
   @override
   void initState() {
     super.initState();
+    _initCues();
     _load();
+  }
+
+  Future<void> _initCues() async {
+    await _cues.init();
+    if (_cues.problem != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Timer sounds unavailable: ${_cues.problem}')),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _timer?.dispose();
+    _cues.dispose();
+    letGo();
+    super.dispose();
+  }
+
+  void _startTimer(Session session) {
+    final timer = WorkoutTimer(
+      session,
+      onLogged: (log) {
+        // A hold finished by itself: save it, and offer Undo.
+        final step = session.steps.firstWhere(
+          (s) => s.exercise.sets.contains(log),
+        );
+        _lastLogged = (log, _describe(step, log));
+        _valuesFor = null;
+        _change((_) {});
+      },
+      onCue: (cue, words) => _cues.play(cue, words),
+    )..addListener(_onTimer);
+    _timer = timer;
+    _ticker = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => timer.tick(),
+    );
+    _onTimer();
+  }
+
+  /// Redraw, and keep the ongoing notification up to date.
+  void _onTimer() {
+    if (!mounted) return;
+    setState(() {});
+    final session = _session!;
+    if (!session.isRunning) return;
+    final phase = _timer?.phase;
+    final next = session.current;
+    final text = phase != null
+        ? '${_phaseLabel(phase.kind)} ${_clock(_timer!.remaining)}'
+              '${_timer!.isPaused ? ' (paused)' : ''}'
+              ' · ${phase.step.exercise.exerciseName}'
+        : next == null
+        ? 'All done'
+        : 'Up next: ${next.exercise.exerciseName}';
+    if (text != _notified) {
+      _notified = text;
+      keepAlive(session.name, text);
+    }
   }
 
   Future<void> _load() async {
@@ -47,6 +119,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     }
     if (session.status == 'paused') await _repo.resume(session);
     setState(() => _session = session);
+    _startTimer(session);
   }
 
   /// Save every change locally right away; it uploads when there's signal.
@@ -73,6 +146,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _valuesFor = null;
     setState(() => _lastLogged = (logged, _describe(step, logged)));
     HapticFeedback.mediumImpact();
+    _timer?.stepLogged(step);
   }
 
   /// Take back the last log. Shown on screen rather than in a snackbar, which
@@ -81,6 +155,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final (logged, _) = _lastLogged!;
     _valuesFor = null;
     _lastLogged = null;
+    _timer?.cancel();
     await _change((s) => s.undo(logged));
   }
 
@@ -94,6 +169,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Future<void> _swap(SessionExercise original) async {
     final picked = await pickExercise(context);
     if (picked == null) return;
+    _timer?.cancel();
     await _change(
       (s) => s.swap(
         original,
@@ -109,6 +185,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   }
 
   Future<void> _pause() async {
+    _timer?.cancel();
+    unawaited(letGo()); // don't hold up leaving the screen
     await _change((s) => s.pause());
     if (mounted) context.go('/workouts');
   }
@@ -138,6 +216,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       );
       if (sure != true) return;
     }
+    _timer?.cancel();
+    unawaited(letGo()); // don't hold up leaving the screen
     await _change((s) => s.finish());
     if (mounted) context.go('/workouts');
   }
@@ -151,9 +231,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       onJump: (e) {
         Navigator.pop(context);
         _valuesFor = null;
+        _timer?.cancel();
         _change((s) => s.jumpTo(e));
       },
-      onSkip: (e) => _change((s) => s.skip(e)),
+      onSkip: (e) {
+        _timer?.cancel();
+        return _change((s) => s.skip(e));
+      },
       onUnskip: (e) => _change((s) => s.unskip(e)),
       onSwap: (e) {
         Navigator.pop(context);
@@ -187,10 +271,27 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             onPressed: _openOverview,
           ),
           PopupMenuButton<String>(
-            onSelected: (choice) => choice == 'pause' ? _pause() : _finish(),
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'pause', child: Text('Pause for later')),
-              PopupMenuItem(value: 'finish', child: Text('Finish workout')),
+            onSelected: (choice) => switch (choice) {
+              'spoken' => setState(() => _cues.setSpoken(!_cues.spoken)),
+              'test' => _cues.play(Cue.go, 'Sound check'),
+              'pause' => _pause(),
+              _ => _finish(),
+            },
+            itemBuilder: (context) => [
+              CheckedPopupMenuItem(
+                value: 'spoken',
+                checked: _cues.spoken,
+                child: const Text('Spoken cues'),
+              ),
+              const PopupMenuItem(value: 'test', child: Text('Test sound')),
+              const PopupMenuItem(
+                value: 'pause',
+                child: Text('Pause for later'),
+              ),
+              const PopupMenuItem(
+                value: 'finish',
+                child: Text('Finish workout'),
+              ),
             ],
           ),
         ],
@@ -206,11 +307,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             : _StepView(
                 session: session,
                 step: step,
+                timer: _timer!,
                 values: _currentValues(step),
                 onChanged: () => setState(() {}),
                 onDone: () => _done(step),
                 onSkip: () {
                   _valuesFor = null;
+                  _timer?.cancel();
                   _change((s) => s.skip(step.exercise));
                 },
                 onSwap: () => _swap(step.exercise),
@@ -233,6 +336,7 @@ class _StepView extends StatelessWidget {
   const _StepView({
     required this.session,
     required this.step,
+    required this.timer,
     required this.values,
     required this.onChanged,
     required this.onDone,
@@ -244,6 +348,7 @@ class _StepView extends StatelessWidget {
 
   final Session session;
   final WorkoutStep step;
+  final WorkoutTimer timer;
   final Values values;
   final VoidCallback onChanged;
   final VoidCallback onDone;
@@ -262,6 +367,19 @@ class _StepView extends StatelessWidget {
     final all = session.steps;
     final done = all.where((s) => s.isDone).length;
     final weightStep = values.weightUnit == 'kg' ? 2.5 : 5.0;
+    final phase = timer.phase;
+    final hold = isHold(step);
+    // During a rest, this step is the one coming up.
+    final upNext = phase != null && phase.isPause;
+    // A running hold needs no numbers: the timer logs it.
+    final showNumbers = !(hold && phase != null && !upNext);
+    final (String label, VoidCallback action) = switch (phase?.kind) {
+      null when hold => ('Start', timer.startHold),
+      null => ('Done', onDone),
+      PhaseKind.getReady => ('Start now', timer.finishNow),
+      PhaseKind.hold => ('Done', timer.finishNow),
+      _ => ('Skip rest', timer.finishNow),
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       child: Column(
@@ -274,6 +392,11 @@ class _StepView extends StatelessWidget {
             style: text.titleMedium?.copyWith(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: 8),
+          if (upNext)
+            Text(
+              'Up next',
+              style: text.labelLarge?.copyWith(color: scheme.primary),
+            ),
           Text(e.exerciseName, style: text.displaySmall),
           if (step.side != null || e.sides == 'alternating')
             Padding(
@@ -294,11 +417,21 @@ class _StepView extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8),
               child: Text(e.notes!, style: text.bodyLarge),
             ),
+          if (phase != null)
+            _Countdown(timer: timer, phase: phase)
+          else if (hold)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(
+                '${e.targetDurationS} s hold. Start counts you in.',
+                style: text.titleMedium,
+              ),
+            ),
           const SizedBox(height: 16),
           Expanded(
             child: ListView(
               children: [
-                if (e.tracksReps)
+                if (showNumbers && !hold && e.tracksReps)
                   _NumberRow(
                     label: e.targetRepsMax != null
                         ? 'Reps (target ${e.targetReps}–${e.targetRepsMax})'
@@ -311,7 +444,7 @@ class _StepView extends StatelessWidget {
                       onChanged();
                     },
                   ),
-                if (e.tracksDuration)
+                if (showNumbers && !hold && e.tracksDuration)
                   _NumberRow(
                     label: 'Seconds',
                     value: values.durationS?.toDouble(),
@@ -322,7 +455,7 @@ class _StepView extends StatelessWidget {
                       onChanged();
                     },
                   ),
-                if (e.tracksWeight) ...[
+                if (showNumbers && e.tracksWeight) ...[
                   _NumberRow(
                     label: 'Weight',
                     value: values.weight,
@@ -377,14 +510,14 @@ class _StepView extends StatelessWidget {
           SizedBox(
             height: 80,
             child: FilledButton(
-              onPressed: onDone,
+              onPressed: action,
               style: FilledButton.styleFrom(
                 textStyle: text.headlineSmall,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(20),
                 ),
               ),
-              child: const Text('Done'),
+              child: Text(label),
             ),
           ),
         ],
@@ -646,6 +779,76 @@ class _OverviewState extends State<_Overview> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+String _phaseLabel(PhaseKind kind) => switch (kind) {
+  PhaseKind.getReady => 'Get ready',
+  PhaseKind.hold => 'Hold',
+  PhaseKind.switchSides => 'Switch sides',
+  PhaseKind.rest => 'Rest',
+  PhaseKind.roundRest => 'Rest before the next round',
+  PhaseKind.blockRest => 'Rest before the next block',
+};
+
+String _clock(Duration d) {
+  final seconds = (d.inMilliseconds / 1000).ceil();
+  return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+}
+
+/// The running countdown: what it is, the time left, and pause.
+class _Countdown extends StatelessWidget {
+  const _Countdown({required this.timer, required this.phase});
+
+  final WorkoutTimer timer;
+  final Phase phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final left = timer.remaining;
+    final hold = phase.kind == PhaseKind.hold;
+    return Card(
+      margin: const EdgeInsets.only(top: 16),
+      color: hold ? scheme.primaryContainer : scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 8, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(_phaseLabel(phase.kind), style: text.titleLarge),
+                ),
+                IconButton(
+                  iconSize: 36,
+                  tooltip: timer.isPaused ? 'Resume' : 'Pause',
+                  onPressed: timer.isPaused ? timer.resume : timer.pause,
+                  icon: Icon(timer.isPaused ? Icons.play_arrow : Icons.pause),
+                ),
+              ],
+            ),
+            Text(
+              _clock(left),
+              style: text.displayLarge?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: LinearProgressIndicator(
+                value: phase.totalS == 0
+                    ? 0
+                    : 1 - left.inMilliseconds / (phase.totalS * 1000),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

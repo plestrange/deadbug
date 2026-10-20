@@ -22,7 +22,7 @@ void main() {
 
   /// Set up inside the test, so all the storage futures belong to the test's
   /// fake clock (a future from setUp would never complete under pump()).
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, {bool rests = false}) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     // Offline: everything stays on the phone, which is what's being tested.
@@ -51,6 +51,17 @@ void main() {
         ]),
       ],
     });
+    if (!rests) {
+      // Most tests are about logging; rests have their own test.
+      for (final b in session.blocks) {
+        b.restBetweenRoundsS = 0;
+        b.restAfterBlockS = 0;
+        for (final e in b.exercises) {
+          e.switchSidesS = 0;
+          e.restAfterExerciseS = 0;
+        }
+      }
+    }
     await repo.save(session, sync: false);
     tester.view
       ..physicalSize =
@@ -163,5 +174,24 @@ void main() {
     expect(saved.status, 'completed');
     expect(saved.blocks.first.exercises.first.status, 'skipped');
     expect((await repo.pending()).keys, [session.id]); // waiting for signal
+  });
+
+  testWidgets('Done starts the rest; Skip rest moves on', (tester) async {
+    await open(tester, rests: true);
+    await tester.tap(find.text('Done')); // Clamshell, left
+    await tester.pump();
+    expect(find.text('Switch sides'), findsOneWidget);
+    expect(find.text('Up next'), findsOneWidget);
+    expect(find.text('Right side'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pump();
+    expect(find.byTooltip('Resume'), findsOneWidget);
+
+    await tester.tap(find.text('Skip rest'));
+    await tester.pump();
+    expect(find.text('Switch sides'), findsNothing);
+    expect(find.text('Done'), findsOneWidget); // reps wait for you
+    expect(find.text('Right side'), findsOneWidget);
   });
 }

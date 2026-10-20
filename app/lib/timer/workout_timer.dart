@@ -1,0 +1,238 @@
+/// The automatic timer flow for a session.
+///
+/// A timed hold runs itself: a get-ready countdown, the hold, an automatic
+/// log, a switch-sides pause, the other side, then a rest. A rep exercise
+/// waits for Done, then the rest starts. When a pause ends, a hold starts
+/// straight away (the pause was the countdown); a rep exercise waits.
+///
+/// Time comes from [clock] and moves on when [tick] is called, so tests can
+/// run the whole flow without waiting.
+library;
+
+import 'package:flutter/foundation.dart';
+
+import '../sessions/flow.dart';
+import '../sessions/session.dart';
+
+enum PhaseKind { getReady, hold, switchSides, rest, roundRest, blockRest }
+
+/// Sounds (and optional spoken words) the timer asks for.
+enum Cue { tick, go, switchSides, rest, finished }
+
+class Phase {
+  Phase(this.kind, this.step, this.totalS, this.endsAt);
+
+  final PhaseKind kind;
+
+  /// The step being held, or the one coming up after a pause.
+  final WorkoutStep step;
+  final int totalS;
+  DateTime endsAt;
+
+  /// Set while paused: the time that was left.
+  Duration? pausedWith;
+
+  bool get isPause => kind != PhaseKind.hold && kind != PhaseKind.getReady;
+}
+
+/// A timed hold: duration only, with a target. Anything with reps waits for
+/// Done.
+bool isHold(WorkoutStep step) {
+  final e = step.exercise;
+  return e.tracksDuration && !e.tracksReps && (e.targetDurationS ?? 0) > 0;
+}
+
+/// The pause after finishing [done], before [next].
+(PhaseKind, int) pauseBetween(WorkoutStep done, WorkoutStep next) {
+  final sameExercise = next.exercise.id == done.exercise.id;
+  if (sameExercise && next.round == done.round) {
+    return (PhaseKind.switchSides, done.exercise.switchSidesS);
+  }
+  if (!identical(next.block, done.block)) {
+    return (PhaseKind.blockRest, done.block.restAfterBlockS);
+  }
+  final newRound = done.block.flow == 'circuit'
+      ? next.round != done.round
+      : sameExercise; // straight sets: rest between sets of one exercise
+  return newRound
+      ? (PhaseKind.roundRest, done.block.restBetweenRoundsS)
+      : (PhaseKind.rest, done.exercise.restAfterExerciseS);
+}
+
+class WorkoutTimer extends ChangeNotifier {
+  WorkoutTimer(
+    this.session, {
+    required this.onLogged,
+    required this.onCue,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  final Session session;
+
+  /// Called after the timer logs a hold, so the session gets saved.
+  final void Function(SetLog log) onLogged;
+  final void Function(Cue cue, String? words) onCue;
+  final DateTime Function() _clock;
+
+  Phase? _phase;
+  int? _lastTickSecond;
+
+  /// What's counting down now, if anything.
+  Phase? get phase => _phase;
+
+  bool get isPaused => _phase?.pausedWith != null;
+
+  Duration get remaining {
+    final p = _phase;
+    if (p == null) return Duration.zero;
+    if (p.pausedWith != null) return p.pausedWith!;
+    final left = p.endsAt.difference(_clock());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// Start the current step's hold, with the get-ready countdown first.
+  void startHold() {
+    final step = session.current;
+    if (step == null || !isHold(step) || _phase != null) return;
+    final leadIn = step.exercise.leadInS;
+    if (leadIn > 0) {
+      _begin(PhaseKind.getReady, step, leadIn);
+      onCue(Cue.rest, 'Get ready. ${_name(step)}');
+    } else {
+      _beginHold(step);
+    }
+  }
+
+  /// A rep exercise is done (logged by the caller); start the pause after it.
+  void stepLogged(WorkoutStep done) {
+    _phase = null;
+    _afterStep(done);
+  }
+
+  /// End the current countdown now: skip a rest, or end a hold early (it's
+  /// logged with the time actually held).
+  void finishNow() {
+    final p = _phase;
+    if (p == null) return;
+    if (p.kind == PhaseKind.hold) {
+      final held = p.totalS - remaining.inSeconds;
+      _logHold(p.step, held);
+    } else {
+      _complete(p);
+    }
+  }
+
+  void pause() {
+    final p = _phase;
+    if (p == null || p.pausedWith != null) return;
+    p.pausedWith = remaining;
+    notifyListeners();
+  }
+
+  void resume() {
+    final p = _phase;
+    if (p?.pausedWith == null) return;
+    p!.endsAt = _clock().add(p.pausedWith!);
+    p.pausedWith = null;
+    notifyListeners();
+  }
+
+  /// Stop counting, e.g. after jumping to another exercise.
+  void cancel() {
+    _phase = null;
+    notifyListeners();
+  }
+
+  /// Move time on: beeps for the last three seconds, and the next phase when
+  /// this one ends.
+  void tick() {
+    final p = _phase;
+    if (p == null || p.pausedWith != null) return;
+    final left = remaining;
+    if (left == Duration.zero) {
+      _complete(p);
+      return;
+    }
+    final second = (left.inMilliseconds / 1000).ceil();
+    if (second <= 3 && second != _lastTickSecond) {
+      _lastTickSecond = second;
+      onCue(Cue.tick, null);
+    }
+    notifyListeners();
+  }
+
+  void _begin(PhaseKind kind, WorkoutStep step, int seconds) {
+    _phase = Phase(
+      kind,
+      step,
+      seconds,
+      _clock().add(Duration(seconds: seconds)),
+    );
+    _lastTickSecond = null;
+    notifyListeners();
+  }
+
+  void _beginHold(WorkoutStep step) {
+    _begin(PhaseKind.hold, step, step.exercise.targetDurationS!);
+    onCue(Cue.go, _name(step));
+  }
+
+  void _complete(Phase p) {
+    _phase = null;
+    switch (p.kind) {
+      case PhaseKind.getReady:
+        _beginHold(p.step);
+      case PhaseKind.hold:
+        _logHold(p.step, p.totalS);
+      default:
+        // A pause is over: go straight into a hold; a rep exercise waits.
+        final next = session.current;
+        if (next != null && isHold(next)) {
+          _beginHold(next);
+        } else {
+          onCue(Cue.go, next == null ? null : _name(next));
+          notifyListeners();
+        }
+    }
+  }
+
+  void _logHold(WorkoutStep step, int seconds) {
+    final values = session.prefill(step)..durationS = seconds;
+    final log = session.log(step, values, now: _clock());
+    _phase = null;
+    onLogged(log);
+    _afterStep(step);
+  }
+
+  void _afterStep(WorkoutStep done) {
+    final next = session.current;
+    if (next == null) {
+      onCue(Cue.finished, 'Workout complete');
+      notifyListeners();
+      return;
+    }
+    final (kind, seconds) = pauseBetween(done, next);
+    if (seconds <= 0) {
+      _complete(Phase(kind, next, 0, _clock()));
+      return;
+    }
+    _begin(kind, next, seconds);
+    onCue(
+      kind == PhaseKind.switchSides ? Cue.switchSides : Cue.rest,
+      switch (kind) {
+        PhaseKind.switchSides => 'Switch sides',
+        PhaseKind.roundRest =>
+          'Rest $seconds seconds. Round ${next.round} of ${next.block.rounds} next',
+        PhaseKind.blockRest =>
+          'Rest $seconds seconds. Next, ${next.block.name}',
+        _ => 'Rest $seconds seconds. Next, ${next.exercise.exerciseName}',
+      },
+    );
+  }
+
+  static String _name(WorkoutStep step) => switch (step.side) {
+    'left' => '${step.exercise.exerciseName}, left side',
+    'right' => '${step.exercise.exerciseName}, right side',
+    _ => step.exercise.exerciseName,
+  };
+}
