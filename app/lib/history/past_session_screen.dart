@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../screens/common.dart';
 import '../sessions/flow.dart';
@@ -16,7 +17,17 @@ class PastSessionScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(pastSessionProvider(id));
     return Scaffold(
-      appBar: AppBar(title: Text(session.value?.name ?? 'Workout')),
+      appBar: AppBar(
+        title: Text(session.value?.name ?? 'Workout'),
+        actions: [
+          if (session.hasValue)
+            IconButton(
+              tooltip: 'Edit',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => context.push('/history/$id/edit'),
+            ),
+        ],
+      ),
       body: AsyncBody(
         value: session,
         onRetry: () => ref.invalidate(pastSessionProvider(id)),
@@ -53,10 +64,21 @@ class PastSessionPane extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                s.name,
-                style: Theme.of(context).textTheme.titleMedium,
+              padding: const EdgeInsets.only(left: 16, right: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.name,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Edit',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => context.push('/history/$id/edit'),
+                  ),
+                ],
               ),
             ),
             PastSessionDetails(s, showDate: false), // it's in the day heading

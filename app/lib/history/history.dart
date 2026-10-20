@@ -140,16 +140,24 @@ final historyProvider = FutureProvider<History>((ref) async {
   return history = await loadHistory(ref.watch(apiClientProvider), repo);
 });
 
-/// A past session in full: the phone's copy if it has one, else the API's.
+/// A past session in full. The server's copy, since it may have been edited
+/// on another device, unless this one has changes still to upload; this
+/// one's copy without signal.
 final pastSessionProvider = FutureProvider.family<Session, String>((
   ref,
   id,
 ) async {
-  final local = await ref.watch(sessionRepositoryProvider).session(id);
-  if (local != null) return local;
-  return Session.fromJson(
-    await ref.watch(apiClientProvider).get('/sessions/$id'),
-  );
+  final repo = ref.watch(sessionRepositoryProvider);
+  final local = await repo.session(id);
+  if (local != null && (await repo.pending()).containsKey(id)) return local;
+  try {
+    return Session.fromJson(
+      await ref.watch(apiClientProvider).get('/sessions/$id'),
+    );
+  } on ApiException catch (e) {
+    if (e.statusCode == 0 && local != null) return local;
+    rethrow;
+  }
 });
 
 // Dates
@@ -188,13 +196,15 @@ String describeSets(SessionExercise e) {
   return e.status == 'skipped' ? '$sets, then skipped' : sets;
 }
 
-/// e.g. "Left 12 reps 35 lb", "30 s"
-String describeSet(SetLog s) => [
-  ?switch (s.side) {
-    'left' => 'Left',
-    'right' => 'Right',
-    _ => null,
-  },
+/// e.g. "Left 12 reps 35 lb", "30 s"; without the side if [withSide] is
+/// false.
+String describeSet(SetLog s, {bool withSide = true}) => [
+  if (withSide)
+    ?switch (s.side) {
+      'left' => 'Left',
+      'right' => 'Right',
+      _ => null,
+    },
   if (s.reps != null) '${s.reps} reps',
   if (s.durationS != null) '${s.durationS} s',
   if (s.weight != null) formatWeight(s.weight!, s.weightUnit!),

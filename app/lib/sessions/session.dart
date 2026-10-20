@@ -62,7 +62,7 @@ class Session {
 
   /// in_progress, paused, completed or abandoned.
   String status;
-  final DateTime startedAt;
+  DateTime startedAt;
   DateTime? endedAt;
   String? resumeSessionExerciseId;
   int? resumeRound;

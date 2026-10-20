@@ -329,4 +329,113 @@ void main() {
       isTrue,
     );
   });
+
+  group('editing afterwards', () {
+    Session done() {
+      final s = session([
+        block('Mobility', 'circuit', 2, [
+          exercise('Clamshell', sides: 'each_side', targetReps: 12),
+          exercise('Bird dog', targetReps: 10),
+        ]),
+      ]);
+      s.completeAsPlanned();
+      s.endedAt = s.startedAt.add(const Duration(minutes: 30));
+      return s;
+    }
+
+    test('moving the date keeps the length and the order of sets', () {
+      final s = done();
+      final when = DateTime.utc(2026, 9, 1, 18);
+      s.moveTo(when);
+      expect(s.startedAt, when);
+      expect(s.endedAt!.difference(s.startedAt), const Duration(minutes: 30));
+      expect(
+        s.blocks.first.exercises
+            .expand((e) => e.sets)
+            .every((x) => x.completedAt == when),
+        isTrue,
+      );
+    });
+
+    test('rows: every round and side, plus extra sets', () {
+      final s = done();
+      final [clamshell, birdDog] = s.blocks.first.exercises;
+      expect(
+        [for (final r in s.rowsOf(clamshell)) (r.$1, r.$2)],
+        [(1, 'left'), (1, 'right'), (2, 'left'), (2, 'right')],
+      );
+      s.addSet(birdDog);
+      final rows = s.rowsOf(birdDog);
+      expect([for (final r in rows) r.$1], [1, 2, 3]);
+      expect(rows.last.$3!.reps, 10); // like the last one
+    });
+
+    test('changing and clearing sets keeps the status right', () {
+      final s = done();
+      final clamshell = s.blocks.first.exercises.first;
+      final rightTwo = s.rowsOf(clamshell).last.$3!;
+      s.clearLog(clamshell, rightTwo);
+      expect(clamshell.status, 'pending');
+      expect(describeRow(s.rowsOf(clamshell).last), 'r2 right: none');
+
+      s.setLog(clamshell, 2, 'right', Values(reps: 8));
+      expect(clamshell.status, 'done');
+      s.setLog(clamshell, 1, 'left', Values(reps: 9));
+      expect(clamshell.sets.where((x) => x.round == 1 && x.side == 'left'), [
+        isA<SetLog>().having((x) => x.reps, 'reps', 9),
+      ]);
+    });
+
+    test('adding and removing exercises', () {
+      final s = done();
+      final block = s.blocks.first;
+      final added = s.addExercise(
+        block,
+        exerciseId: 'id-Plank',
+        exerciseName: 'Plank',
+        tracksReps: false,
+        tracksDuration: true,
+        tracksWeight: false,
+        sides: 'both_together',
+      );
+      expect(block.exercises.last, added);
+      expect(added.status, 'pending');
+      expect(s.rowsOf(added), hasLength(2)); // a row per round, not done
+      s.remove(added);
+      expect(block.exercises, hasLength(2));
+    });
+
+    test('removing a replacement brings back the one it replaced', () {
+      final s = done();
+      final birdDog = s.blocks.first.exercises[1];
+      final deadBug = s.swap(
+        birdDog,
+        exerciseId: 'id-Dead bug',
+        exerciseName: 'Dead bug',
+        tracksReps: true,
+        tracksDuration: false,
+        tracksWeight: false,
+        sides: 'both_together',
+      );
+      expect(birdDog.status, 'swapped_out');
+      s.remove(deadBug);
+      expect(birdDog.status, 'done'); // its sets were kept
+
+      // Removing a swapped-out exercise leaves its replacement standing alone.
+      final again = s.swap(
+        birdDog,
+        exerciseId: 'id-Dead bug',
+        exerciseName: 'Dead bug',
+        tracksReps: true,
+        tracksDuration: false,
+        tracksWeight: false,
+        sides: 'both_together',
+      );
+      s.remove(birdDog);
+      expect(again.replacesSessionExerciseId, isNull);
+    });
+  });
 }
+
+String describeRow((int, String?, SetLog?) row) =>
+    'r${row.$1} ${row.$2}: ${row.$3?.reps ?? 'none'}';

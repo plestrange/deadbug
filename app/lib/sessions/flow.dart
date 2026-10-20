@@ -231,6 +231,158 @@ extension SessionFlow on Session {
     return replacement;
   }
 
+  // Editing afterwards
+
+  /// Say it happened at [when]: the end and every set move by the same
+  /// amount, so the length and the order of sets stay as they were.
+  void moveTo(DateTime when) {
+    final by = when.toUtc().difference(startedAt);
+    startedAt = startedAt.add(by);
+    endedAt = endedAt?.add(by);
+    for (final set in blocks.expand((b) => b.exercises).expand((e) => e.sets)) {
+      set.completedAt = set.completedAt.add(by);
+    }
+  }
+
+  /// What was done in each round and side of [e]: every step, plus any
+  /// extra sets, in order. The log is null where nothing was logged.
+  List<(int round, String? side, SetLog? log)> rowsOf(SessionExercise e) {
+    final block = blocks.firstWhere((b) => b.exercises.contains(e));
+    final keys = <(int, String?)>{
+      if (isActive(e))
+        for (var round = 1; round <= block.rounds; round++)
+          for (final side in _sides(e)) (round, side),
+      for (final s in e.sets) (s.round, s.side),
+    };
+    int sideOrder(String? side) => side == 'right' ? 1 : 0;
+    return [
+      for (final (round, side)
+          in keys.toList()..sort(
+            (a, b) => a.$1 != b.$1
+                ? a.$1.compareTo(b.$1)
+                : sideOrder(a.$2).compareTo(sideOrder(b.$2)),
+          ))
+        (
+          round,
+          side,
+          e.sets.where((s) => s.round == round && s.side == side).firstOrNull,
+        ),
+    ];
+  }
+
+  /// Log, or change, what was done in a round and side of [e].
+  void setLog(SessionExercise e, int round, String? side, Values values) {
+    final log = e.sets
+        .where((s) => s.round == round && s.side == side)
+        .firstOrNull;
+    if (log == null) {
+      e.sets.add(
+        SetLog(
+          id: newId(),
+          round: round,
+          side: side,
+          reps: values.reps,
+          durationS: values.durationS,
+          weight: values.weight,
+          weightUnit: values.weight == null ? null : values.weightUnit,
+          completedAt: _lastSetTime(e) ?? endedAt ?? startedAt,
+        ),
+      );
+    } else {
+      log
+        ..reps = values.reps
+        ..durationS = values.durationS
+        ..weight = values.weight
+        ..weightUnit = values.weight == null ? null : values.weightUnit;
+    }
+    _updateStatus(e);
+  }
+
+  DateTime? _lastSetTime(SessionExercise e) =>
+      (e.sets.map((s) => s.completedAt).toList()..sort()).lastOrNull;
+
+  /// Take back what was logged in a round and side.
+  void clearLog(SessionExercise e, SetLog log) {
+    e.sets.remove(log);
+    _updateStatus(e);
+  }
+
+  /// One more set than planned, like the last one: a round on each side
+  /// for each-side exercises.
+  void addSet(SessionExercise e) {
+    final rows = rowsOf(e);
+    final round = rows.isEmpty ? 1 : rows.last.$1 + 1;
+    final last =
+        (e.sets.toList()
+              ..sort((a, b) => a.completedAt.compareTo(b.completedAt)))
+            .lastOrNull;
+    for (final side in _sides(e)) {
+      setLog(
+        e,
+        round,
+        side,
+        Values(
+          reps: e.tracksReps ? last?.reps ?? e.targetReps : null,
+          durationS: e.tracksDuration
+              ? last?.durationS ?? e.targetDurationS
+              : null,
+          weight: e.tracksWeight ? last?.weight ?? e.targetWeight : null,
+          weightUnit: e.tracksWeight
+              ? last?.weightUnit ?? e.targetWeightUnit ?? defaultWeightUnit
+              : null,
+        ),
+      );
+    }
+  }
+
+  /// Add an exercise that wasn't in the plan to the end of [block], with
+  /// nothing logged yet.
+  SessionExercise addExercise(
+    SessionBlock block, {
+    required String exerciseId,
+    required String exerciseName,
+    required bool tracksReps,
+    required bool tracksDuration,
+    required bool tracksWeight,
+    required String sides,
+  }) {
+    final added = SessionExercise(
+      id: newId(),
+      exerciseId: exerciseId,
+      exerciseName: exerciseName,
+      position: block.exercises.length,
+      sides: sides,
+      tracksReps: tracksReps,
+      tracksDuration: tracksDuration,
+      tracksWeight: tracksWeight,
+      leadInS: 0,
+      switchSidesS: 0,
+      restAfterExerciseS: 0,
+    );
+    block.exercises.add(added);
+    return added;
+  }
+
+  /// Take an exercise out altogether, with what was logged for it. If it
+  /// had replaced another, that one is back.
+  void remove(SessionExercise e) {
+    final block = blocks.firstWhere((b) => b.exercises.contains(e));
+    block.exercises.remove(e);
+    final original = block.exercises
+        .where((o) => o.id == e.replacesSessionExerciseId)
+        .firstOrNull;
+    if (original != null && original.status == 'swapped_out') {
+      original.status = 'pending';
+      _updateStatus(original);
+    }
+    // A replacement for it now replaces nothing.
+    for (final other in blocks.expand((b) => b.exercises)) {
+      if (other.replacesSessionExerciseId == e.id) {
+        other.replacesSessionExerciseId = null;
+      }
+    }
+  }
+
   /// Move an exercise up (-1) or down (+1) within its block for today.
   void move(SessionExercise e, int delta) {
     final list = blocks.firstWhere((b) => b.exercises.contains(e)).exercises;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'editor/workout_editor_screen.dart';
+import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
 import 'screens/exercise_edit_screen.dart';
@@ -80,6 +81,14 @@ final router = GoRouter(
                   path: ':id',
                   builder: (context, state) =>
                       PastSessionScreen(id: state.pathParameters['id']!),
+                  routes: [
+                    GoRoute(
+                      path: 'edit',
+                      builder: (context, state) => EditPastSessionScreen(
+                        id: state.pathParameters['id']!,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
