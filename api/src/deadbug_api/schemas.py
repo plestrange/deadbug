@@ -418,3 +418,5 @@ class SessionSummary(ApiModel):
     status: SessionStatus
     started_at: datetime
     ended_at: datetime | None
+    exercise_count: int = Field(description="Not counting swapped-out exercises")
+    exercises_done: int

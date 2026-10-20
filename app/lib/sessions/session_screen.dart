@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../editor/draft.dart' show formatWeight;
 import '../editor/pickers.dart';
+import '../history/history.dart' show historyProvider;
 import '../models/exercise.dart' show sidesLabel;
 import '../timer/cue_player.dart';
 import '../timer/keep_alive.dart';
@@ -193,6 +194,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Future<void> _finish() async {
     final session = _session!;
+    // This screen is gone by the time the upload ends, so not ref.
+    final container = ProviderScope.containerOf(context, listen: false);
     if (!session.allDone) {
       final sure = await showDialog<bool>(
         context: context,
@@ -219,6 +222,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _timer?.cancel();
     unawaited(letGo()); // don't hold up leaving the screen
     await _change((s) => s.finish());
+    // Show it in History now, and again once it's uploaded.
+    container.invalidate(historyProvider);
+    unawaited(
+      _repo.sync().whenComplete(() => container.invalidate(historyProvider)),
+    );
     if (mounted) context.go('/workouts');
   }
 

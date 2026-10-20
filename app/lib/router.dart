@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'editor/workout_editor_screen.dart';
+import 'history/history_screen.dart';
+import 'history/past_session_screen.dart';
 import 'screens/exercise_edit_screen.dart';
 import 'screens/exercise_screen.dart';
 import 'sessions/session_screen.dart';
@@ -68,12 +70,27 @@ final router = GoRouter(
             ),
           ],
         ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/history',
+              builder: (context, state) => const HistoryScreen(),
+              routes: [
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) =>
+                      PastSessionScreen(id: state.pathParameters['id']!),
+                ),
+              ],
+            ),
+          ],
+        ),
       ],
     ),
   ],
 );
 
-/// Bottom tabs: Workouts and Exercises.
+/// Bottom tabs: Workouts, Exercises and History.
 class _TabsScaffold extends StatelessWidget {
   const _TabsScaffold({required this.shell});
 
@@ -97,6 +114,7 @@ class _TabsScaffold extends StatelessWidget {
           selectedIcon: Icon(Icons.fitness_center),
           label: 'Exercises',
         ),
+        NavigationDestination(icon: Icon(Icons.history), label: 'History'),
       ],
     ),
   );

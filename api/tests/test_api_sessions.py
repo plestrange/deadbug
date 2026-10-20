@@ -331,6 +331,26 @@ def test_history_newest_first_and_delete(client: TestClient, pt: dict[str, Any])
     assert [s["id"] for s in client.get("/sessions").json()] == [newer]
 
 
+def test_history_counts_and_finished_filter(client: TestClient, pt: dict[str, Any]) -> None:
+    t = template(client, pt)
+    done = start(t, "completed")
+    clamshell, squat = done["blocks"][0]["exercises"]
+    clamshell["status"] = "done"
+    squat["status"] = "swapped_out"  # not counted
+    swap = copy.deepcopy(squat) | {"id": new_id(), "status": "skipped"}
+    swap["replaces_session_exercise_id"] = squat["id"]
+    done["blocks"][0]["exercises"].append(swap)
+    finished, running = new_id(), new_id()
+    put(client, finished, done)
+    put(client, running, start(t))
+
+    by_id = {s["id"]: s for s in client.get("/sessions").json()}
+    assert (by_id[finished]["exercise_count"], by_id[finished]["exercises_done"]) == (2, 1)
+    assert (by_id[running]["exercise_count"], by_id[running]["exercises_done"]) == (2, 0)
+    assert [s["id"] for s in client.get("/sessions?finished=true").json()] == [finished]
+    assert [s["id"] for s in client.get("/sessions?finished=false").json()] == [running]
+
+
 def test_template_brings_last_time(client: TestClient, pt: dict[str, Any]) -> None:
     t = template(client, pt)
     assert t["default_weight_unit"] == "kg"

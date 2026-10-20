@@ -1,0 +1,295 @@
+import 'dart:convert';
+
+import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/history/history.dart';
+import 'package:deadbug/history/history_screen.dart';
+import 'package:deadbug/sessions/local_store.dart';
+import 'package:deadbug/sessions/session.dart';
+import 'package:deadbug/sessions/session_repository.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+SessionExercise exercise(
+  String name, {
+  String status = 'done',
+  List<SetLog>? sets,
+  String sides = 'both_together',
+}) => SessionExercise(
+  id: newId(),
+  exerciseId: 'e-$name',
+  exerciseName: name,
+  position: 0,
+  sides: sides,
+  leadInS: 0,
+  switchSidesS: 0,
+  restAfterExerciseS: 0,
+  status: status,
+  sets: sets,
+);
+
+SetLog set(int round, {String? side, int? reps, int? durationS}) => SetLog(
+  id: newId(),
+  round: round,
+  side: side,
+  reps: reps,
+  durationS: durationS,
+  completedAt: DateTime.utc(2026, 10, 19),
+);
+
+Session session(
+  String id,
+  DateTime startedAt, {
+  String status = 'completed',
+  List<SessionExercise>? exercises,
+}) => Session(
+  id: id,
+  name: 'PT routine',
+  status: status,
+  startedAt: startedAt,
+  endedAt: startedAt.add(const Duration(minutes: 32)),
+  blocks: [
+    SessionBlock(
+      id: newId(),
+      position: 0,
+      name: 'Core',
+      flow: 'circuit',
+      rounds: 3,
+      restBetweenRoundsS: 0,
+      restAfterBlockS: 0,
+      exercises: exercises ?? [exercise('Dead bug')],
+    ),
+  ],
+);
+
+Map<String, dynamic> summaryJson(String id, DateTime startedAt) => {
+  'id': id,
+  'workout_id': null,
+  'name': 'From server',
+  'status': 'completed',
+  'started_at': startedAt.toIso8601String(),
+  'ended_at': null,
+  'exercise_count': 4,
+  'exercises_done': 4,
+};
+
+SessionSummary summary(String id, DateTime startedAt, {String? name}) =>
+    SessionSummary(
+      id: id,
+      name: name ?? 'PT routine',
+      status: 'completed',
+      startedAt: startedAt,
+      endedAt: startedAt.add(const Duration(minutes: 32)),
+      exerciseCount: 9,
+      exercisesDone: 9,
+    );
+
+void main() {
+  group('dates', () {
+    test('weeks start on the locale\'s first day', () {
+      final wednesday = DateTime(2026, 10, 21, 18);
+      expect(weekOf(wednesday, 1), DateTime(2026, 10, 19)); // Monday
+      expect(weekOf(wednesday, 0), DateTime(2026, 10, 18)); // Sunday
+      final sunday = DateTime(2026, 10, 25);
+      expect(weekOf(sunday, 1), DateTime(2026, 10, 19));
+      expect(weekOf(sunday, 0), sunday);
+    });
+  });
+
+  group('describeSets', () {
+    test('repeats are counted', () {
+      expect(
+        describeSets(
+          exercise('Squat', sets: [set(1, reps: 12), set(2, reps: 12)]),
+        ),
+        '12 reps × 2',
+      );
+      expect(
+        describeSets(
+          exercise(
+            'Clamshell',
+            sides: 'each_side',
+            sets: [
+              set(1, side: 'left', durationS: 30),
+              set(1, side: 'right', durationS: 30),
+              set(2, side: 'left', durationS: 30),
+              set(2, side: 'right', durationS: 25),
+            ],
+          ),
+        ),
+        'Left 30 s × 2 · Right 30 s · Right 25 s',
+      );
+    });
+
+    test('skipped and unfinished exercises say so', () {
+      expect(describeSets(exercise('A', status: 'skipped')), 'Skipped');
+      expect(describeSets(exercise('A', status: 'pending')), 'Not done');
+      expect(describeSets(exercise('A', status: 'swapped_out')), 'Swapped out');
+      expect(
+        describeSets(exercise('A', status: 'skipped', sets: [set(1, reps: 8)])),
+        '8 reps, then skipped',
+      );
+    });
+  });
+
+  test('summary labels', () {
+    final s = SessionSummary.fromSession(
+      session(
+        's1',
+        DateTime.utc(2026, 10, 19, 7),
+        exercises: [
+          exercise('A'),
+          exercise('B', status: 'skipped'),
+          exercise('C', status: 'swapped_out'),
+          exercise('D', status: 'pending'),
+        ],
+      ),
+      pendingUpload: false,
+    );
+    expect(s.detailLabel, '32 min · 1 of 3 exercises done');
+  });
+
+  group('loadHistory', () {
+    late bool online;
+    late List<Map<String, dynamic>> fromServer;
+    late Map<String, String> query;
+
+    ApiClient api() => ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient((request) async {
+        if (!online) throw http.ClientException('no signal');
+        query = request.url.queryParameters;
+        return http.Response(jsonEncode(fromServer), 200);
+      }),
+    );
+
+    setUp(() {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      online = true;
+      fromServer = [];
+    });
+
+    test(
+      'the server\'s list, with the phone\'s copy while it uploads',
+      () async {
+        final store = LocalStore(SharedPreferencesAsync());
+        final repo = SessionRepository(api(), store);
+        final uploaded = session('up', DateTime.utc(2026, 10, 17, 7));
+        final waiting = session('wait', DateTime.utc(2026, 10, 19, 7));
+        final running = session(
+          'run',
+          DateTime.utc(2026, 10, 19, 9),
+          status: 'in_progress',
+        );
+        for (final s in [uploaded, waiting, running]) {
+          await store.saveSession(s.toJson());
+        }
+        await store.saveOutbox({'wait': OutboxEntry(revision: 1)});
+        fromServer = [
+          summaryJson('wait', DateTime.utc(2026, 10, 19, 7)), // older revision
+          summaryJson('up', DateTime.utc(2026, 10, 17, 7)),
+          summaryJson('laptop', DateTime.utc(2026, 10, 18, 7)),
+        ];
+
+        final history = await loadHistory(api(), repo);
+        expect(query, {'finished': 'true', 'limit': '500'});
+        expect(history.offline, isFalse);
+        expect(
+          [for (final s in history.sessions) s.id],
+          ['wait', 'laptop', 'up'],
+        );
+        expect(history.sessions[0].name, 'PT routine'); // the phone's copy
+        expect(history.sessions[0].pendingUpload, isTrue);
+        expect(history.sessions[2].name, 'From server');
+      },
+    );
+
+    test('without signal, the phone\'s finished sessions', () async {
+      final store = LocalStore(SharedPreferencesAsync());
+      final repo = SessionRepository(api(), store);
+      await store.saveSession(
+        session('a', DateTime.utc(2026, 10, 17, 7)).toJson(),
+      );
+      await store.saveSession(
+        session('b', DateTime.utc(2026, 10, 19, 7), status: 'paused').toJson(),
+      );
+      online = false;
+
+      final history = await loadHistory(api(), repo);
+      expect(history.offline, isTrue);
+      expect([for (final s in history.sessions) s.id], ['a']);
+    });
+  });
+
+  group('screen', () {
+    final today = DateTime(2026, 10, 21); // a Wednesday
+    final sessions = [
+      summary('s3', DateTime(2026, 10, 20, 7), name: 'Tuesday PT'),
+      summary('s2', DateTime(2026, 10, 13, 7), name: 'Last week PT'),
+      summary('s1', DateTime(2026, 9, 29, 7), name: 'September PT'),
+    ];
+
+    Future<void> pump(WidgetTester tester, Size size) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            historyProvider.overrideWith((ref) => History(sessions)),
+            pastSessionProvider.overrideWith(
+              (ref, id) => session(id, DateTime(2026, 10, 20, 7)),
+            ),
+          ],
+          child: MaterialApp(home: HistoryScreen(today: today)),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a phone shows the list by week', (tester) async {
+      await pump(tester, const Size(360, 740));
+      expect(find.text('This week · 1 workout'), findsOneWidget);
+      expect(find.text('Last week · 1 workout'), findsOneWidget);
+      expect(find.text('Week of Sep 27 · 1 workout'), findsOneWidget);
+      expect(find.text('32 min · 9 exercises'), findsNWidgets(3));
+
+      await tester.tap(find.byTooltip('Show as calendar'));
+      await tester.pumpAndSettle();
+      expect(find.text('October 2026'), findsOneWidget);
+      expect(
+        find.text('No workouts on Wednesday, October 21, 2026.'),
+        findsOne,
+      );
+      await tester.tap(find.text('20'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tuesday PT'), findsOneWidget);
+    });
+
+    testWidgets('a laptop shows the calendar with details beside it', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800));
+      expect(find.text('October 2026'), findsOneWidget);
+      await tester.tap(find.text('20'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tuesday, October 20, 2026'), findsOneWidget);
+      expect(find.text('Dead bug'), findsOneWidget); // the details, inline
+
+      await tester.tap(find.byTooltip('Previous month'));
+      await tester.pumpAndSettle();
+      expect(find.text('September 2026'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Show as list'));
+      await tester.pumpAndSettle();
+      expect(find.text('This week · 1 workout'), findsOneWidget);
+    });
+  });
+}

@@ -108,11 +108,16 @@ class SessionRepository {
   }
 
   /// Running and paused sessions, most recent first.
-  Future<List<Session>> unfinished() async {
+  Future<List<Session>> unfinished() => _sessions((s) => s.isUnfinished);
+
+  /// Finished sessions on this phone, most recent first.
+  Future<List<Session>> finished() => _sessions((s) => !s.isUnfinished);
+
+  Future<List<Session>> _sessions(bool Function(Session) test) async {
     final all = [
       for (final json in await _store.sessions()) Session.fromJson(json),
     ];
-    return all.where((s) => s.isUnfinished).toList()
+    return all.where(test).toList()
       ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
   }
 

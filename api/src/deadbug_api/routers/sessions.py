@@ -7,9 +7,12 @@ from sqlalchemy import func, select
 
 from deadbug_api import schemas, sessions
 from deadbug_api.deps import CurrentUser, Db
-from deadbug_api.models import Session
+from deadbug_api.models import Session, SessionBlock, SessionExercise
+from deadbug_api.models.enums import SessionExerciseStatus, SessionStatus
 
 router = APIRouter(tags=["sessions"])
+
+SUMMARY_FIELDS = ("id", "workout_id", "name", "status", "started_at", "ended_at")
 
 
 @router.get("/workouts/{workout_id}/session-template")
@@ -23,15 +26,53 @@ def session_template(db: Db, user: CurrentUser, workout_id: uuid.UUID) -> schema
 
 
 @router.get("/sessions")
-def list_sessions(db: Db, user: CurrentUser, limit: int = 50) -> list[schemas.SessionSummary]:
-    """Your sessions, newest first."""
+def list_sessions(
+    db: Db, user: CurrentUser, limit: int = 50, finished: bool | None = None
+) -> list[schemas.SessionSummary]:
+    """Your sessions, newest first. finished=true leaves out running and paused ones."""
+    exercises = (
+        select(
+            SessionBlock.session_id,
+            func.count().label("exercise_count"),
+            func.count()
+            .filter(SessionExercise.status == SessionExerciseStatus.done)
+            .label("exercises_done"),
+        )
+        .join(SessionExercise, SessionExercise.session_block_id == SessionBlock.id)
+        .where(
+            SessionBlock.deleted_at.is_(None),
+            SessionExercise.deleted_at.is_(None),
+            SessionExercise.status != SessionExerciseStatus.swapped_out,
+        )
+        .group_by(SessionBlock.session_id)
+        .subquery()
+    )
     query = (
-        select(Session)
+        select(
+            Session,
+            func.coalesce(exercises.c.exercise_count, 0),
+            func.coalesce(exercises.c.exercises_done, 0),
+        )
+        .outerjoin(exercises, exercises.c.session_id == Session.id)
         .where(Session.user_id == user.id, Session.deleted_at.is_(None))
         .order_by(Session.started_at.desc(), Session.id)
         .limit(min(limit, 500))
     )
-    return [schemas.SessionSummary.model_validate(s) for s in db.scalars(query)]
+    unfinished = [SessionStatus.in_progress, SessionStatus.paused]
+    if finished is True:
+        query = query.where(Session.status.not_in(unfinished))
+    elif finished is False:
+        query = query.where(Session.status.in_(unfinished))
+    return [
+        schemas.SessionSummary.model_validate(
+            {
+                **{f: getattr(s, f) for f in SUMMARY_FIELDS},
+                "exercise_count": count,
+                "exercises_done": done,
+            }
+        )
+        for s, count, done in db.execute(query)
+    ]
 
 
 @router.get("/sessions/{session_id}")
