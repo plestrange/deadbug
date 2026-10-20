@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:deadbug/api/api_client.dart';
 import 'package:deadbug/history/history.dart';
 import 'package:deadbug/history/history_screen.dart';
+import 'package:deadbug/models/workout.dart';
+import 'package:deadbug/providers.dart';
 import 'package:deadbug/sessions/local_store.dart';
 import 'package:deadbug/sessions/session.dart';
 import 'package:deadbug/sessions/session_repository.dart';
@@ -14,6 +16,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+import 'session_repository_test.dart' show FakeServer;
 
 SessionExercise exercise(
   String name, {
@@ -291,5 +295,45 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('This week · 1 workout'), findsOneWidget);
     });
+  });
+
+  testWidgets('log a past workout as planned', (tester) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final server = FakeServer();
+    final repo = SessionRepository(
+      server.api,
+      LocalStore(SharedPreferencesAsync()),
+    );
+    final today = DateTime(2026, 10, 21, 18, 30);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          historyProvider.overrideWith((ref) => History([])),
+          workoutsProvider.overrideWith(
+            (ref) => [WorkoutSummary(id: 'w1', name: 'PT routine')],
+          ),
+          sessionRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(home: HistoryScreen(today: today)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Log past workout'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tuesday, October 20, 2026'), findsOneWidget); // yesterday
+    expect(find.text('6:30 PM'), findsOneWidget);
+    await tester.tap(find.byType(DropdownMenu<WorkoutSummary>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PT routine').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Log it'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Logged PT routine on Tue, Oct 20'), findsOneWidget);
+    final [logged] = await tester.runAsync(repo.finished) ?? [];
+    expect(logged.startedAt, DateTime(2026, 10, 20, 18, 30).toUtc());
+    expect(logged.status, 'completed');
   });
 }

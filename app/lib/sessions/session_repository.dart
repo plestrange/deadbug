@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import 'flow.dart';
 import 'local_store.dart';
 import 'session.dart';
 
@@ -53,6 +54,15 @@ class SessionRepository {
       }
     }
     final session = Session.start(template, now: now);
+    await save(session);
+    return session;
+  }
+
+  /// Log the workout version [workoutId] as done as planned, started at
+  /// [startedAt]. Unlike [start], it leaves any running session alone.
+  Future<Session> logAsPlanned(String workoutId, DateTime startedAt) async {
+    final session = Session.start(await _template(workoutId), now: startedAt)
+      ..completeAsPlanned();
     await save(session);
     return session;
   }

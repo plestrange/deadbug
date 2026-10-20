@@ -4,10 +4,14 @@ import 'package:go_router/go_router.dart';
 
 import '../screens/common.dart';
 import 'history.dart';
+import 'log_past_dialog.dart';
 import 'past_session_screen.dart';
 
 /// Wide enough to show a day's workouts beside the calendar.
 const _wideWidth = 840.0;
+
+/// Room below a list so the Log past workout button doesn't cover its end.
+const _belowButton = EdgeInsets.only(bottom: 88);
 
 /// Finished workouts, as a list by week (the phone default) or a month
 /// calendar (the laptop default).
@@ -28,6 +32,28 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   late DateTime _month = DateTime(_today.year, _today.month);
   late DateTime _day = _today;
 
+  Future<void> _logPast() async {
+    final session = await logPastWorkout(context, now: widget.today);
+    if (session == null || !mounted) return;
+    final day = dayOf(session.startedAt);
+    setState(() {
+      _day = day;
+      _month = DateTime(day.year, day.month);
+    });
+    final l10n = MaterialLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Logged ${session.name} on ${l10n.formatMediumDate(day)}',
+        ),
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () => context.go('/history/${session.id}'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final history = ref.watch(historyProvider);
@@ -45,6 +71,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 onPressed: () => setState(() => _calendar = !calendar),
               ),
             ],
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: _logPast,
+            icon: const Icon(Icons.add),
+            label: const Text('Log past workout'),
           ),
           body: AsyncBody(
             value: history,
@@ -118,6 +149,7 @@ class _WeekList extends ConsumerWidget {
       onRefresh: () => _refresh(ref),
       child: sessions.isEmpty
           ? ListView(
+              padding: _belowButton,
               children: const [
                 Padding(
                   padding: EdgeInsets.all(24),
@@ -130,6 +162,7 @@ class _WeekList extends ConsumerWidget {
               ],
             )
           : ListView(
+              padding: _belowButton,
               children: [
                 for (final MapEntry(key: week, value: list)
                     in weeks.entries) ...[
@@ -225,6 +258,7 @@ class _CalendarView extends ConsumerWidget {
       return RefreshIndicator(
         onRefresh: () => _refresh(ref),
         child: ListView(
+          padding: _belowButton,
           children: [
             grid,
             const Divider(),
@@ -247,7 +281,7 @@ class _CalendarView extends ConsumerWidget {
         const VerticalDivider(width: 1),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.only(bottom: 24),
+            padding: _belowButton,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),

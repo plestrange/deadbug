@@ -331,6 +331,15 @@ def test_history_newest_first_and_delete(client: TestClient, pt: dict[str, Any])
     assert [s["id"] for s in client.get("/sessions").json()] == [newer]
 
 
+def test_logged_afterwards_as_planned_has_no_end(client: TestClient, pt: dict[str, Any]) -> None:
+    """A workout logged later as done as planned: finished, but how long it took isn't known."""
+    body = start(template(client, pt), "completed")
+    sid = new_id()
+    assert put(client, sid, body).status_code == 200
+    [summary] = client.get("/sessions?finished=true").json()
+    assert (summary["id"], summary["ended_at"]) == (sid, None)
+
+
 def test_history_counts_and_finished_filter(client: TestClient, pt: dict[str, Any]) -> None:
     t = template(client, pt)
     done = start(t, "completed")

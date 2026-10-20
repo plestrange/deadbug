@@ -177,6 +177,21 @@ void main() {
     expect(server.uploads[second.id]?['status'], 'in_progress');
   });
 
+  test(
+    'a past workout is logged as planned, leaving the running one',
+    () async {
+      final running = await repo.start('w1');
+      final startedAt = DateTime.utc(2026, 10, 18, 15);
+      final past = await repo.logAsPlanned('w1', startedAt);
+      await repo.sync();
+      expect((await repo.session(running.id))!.status, 'in_progress');
+      final uploaded = server.uploads[past.id]!;
+      expect(uploaded['status'], 'completed');
+      expect(DateTime.parse(uploaded['started_at']), startedAt);
+      expect(uploaded['blocks'][0]['exercises'][0]['sets'], hasLength(2));
+    },
+  );
+
   test('a change made during an upload is uploaded too', () async {
     final session = await repo.start('w1', now: DateTime.utc(2026));
     await repo.sync();

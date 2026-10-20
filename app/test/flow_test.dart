@@ -283,4 +283,50 @@ void main() {
     s.finish(now: DateTime.utc(2026, 10, 15, 8));
     expect([s.status, s.endedAt], ['completed', DateTime.utc(2026, 10, 15, 8)]);
   });
+
+  test('a past workout done as planned logs every target', () {
+    final s = session([
+      block('Mobility', 'circuit', 2, [
+        exercise('Clamshell', sides: 'each_side', targetReps: 12),
+        exercise('Plank', reps: false, duration: true, targetDurationS: 30),
+        exercise('Skipped one', targetReps: 5),
+      ]),
+      block('Strength', 'straight_sets', 3, [
+        exercise(
+          'Squat',
+          weight: true,
+          targetReps: 10,
+          targetWeight: 35,
+          targetWeightUnit: 'lb',
+        ),
+      ]),
+    ]);
+    s.skip(s.blocks[0].exercises[2]);
+    s.completeAsPlanned();
+
+    expect(s.status, 'completed');
+    expect(s.endedAt, isNull); // how long it took isn't known
+    expect(s.resumeSessionExerciseId, isNull);
+    final [clamshell, plank, skipped] = s.blocks[0].exercises;
+    final squat = s.blocks[1].exercises.single;
+    expect(
+      [for (final x in clamshell.sets) (x.round, x.side, x.reps)],
+      [(1, 'left', 12), (1, 'right', 12), (2, 'left', 12), (2, 'right', 12)],
+    );
+    expect([for (final x in plank.sets) x.durationS], [30, 30]);
+    expect(skipped.sets, isEmpty);
+    expect(skipped.status, 'skipped');
+    expect(
+      [for (final x in squat.sets) (x.reps, x.weight, x.weightUnit)],
+      [for (var i = 0; i < 3; i++) (10, 35.0, 'lb')],
+    );
+    expect([clamshell, plank, squat].every((e) => e.status == 'done'), isTrue);
+    expect(
+      s.blocks
+          .expand((b) => b.exercises)
+          .expand((e) => e.sets)
+          .every((x) => x.completedAt == s.startedAt),
+      isTrue,
+    );
+  });
 }

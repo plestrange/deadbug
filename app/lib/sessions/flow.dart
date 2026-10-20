@@ -142,6 +142,17 @@ extension SessionFlow on Session {
     return log;
   }
 
+  /// Log every step that's still to do at its target, and finish: a workout
+  /// done earlier as planned, logged afterwards. How long it took isn't
+  /// known, so it has no end time.
+  void completeAsPlanned() {
+    for (final step in steps.where((s) => !s.isDone)) {
+      log(step, prefill(step), now: startedAt);
+    }
+    _resumeAt(null);
+    status = 'completed';
+  }
+
   /// Take back a log, and go back to that step.
   void undo(SetLog log) {
     for (final e in blocks.expand((b) => b.exercises)) {
