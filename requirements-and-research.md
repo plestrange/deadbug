@@ -1,6 +1,6 @@
 # Workout Tracker — Requirements & Research
 
-_Last updated: 2026-10-10_
+_Last updated: 2026-10-20_
 
 ## Status
 
@@ -13,6 +13,7 @@ _Last updated: 2026-10-10_
 - **Auth (decided 2026-10-09):** Firebase Authentication with Google sign-in. FastAPI verifies the ID token with `firebase-admin`; the Firebase user ID is the `user_id` on all data. Set up in GCP with Terraform. A single shared-secret key is acceptable during early local development only.
 - **Sync (decided 2026-10-09):** v1 = offline logging only. Plans and the exercise library are cached on the phone; session logs are written to local SQLite and uploaded from an outbox when online. Editing plans requires a connection. To keep full offline-first sync possible later: device-generated UUIDs, `updated_at` on every record, soft deletes.
 - **Laptop (decided 2026-10-09):** Flutter web build in the browser, hosted on Firebase Hosting.
+- **Deploy setup (2026-10-20):** a dedicated GCP project with billing attached and a $5/month budget alert (emails at 50%, 90% and 100%; nothing is capped). Regions: Oregon for both, Cloud Run `us-west1` and Neon `aws-us-west-2`, to keep the API's database round trips short. The Neon API key lives outside the repo (`~/.config/deadbug/neon_api_key`, readable only by its owner); account and project IDs go in an untracked Terraform variables file, not in the code. Neon's API needs the organization ID on each call.
 
 ### Library defaults (confirmed 2026-10-09)
 | Area | Default |
