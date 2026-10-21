@@ -13,12 +13,17 @@ uv run uvicorn deadbug_api.main:app --reload
 
 Then open http://localhost:8000/docs for the interactive API docs.
 
-### Signing in (development only)
+### Signing in
 
-Until Firebase Auth is set up, the API has a temporary login: put a key of your choice in
-`api/.env` as `DEADBUG_DEV_API_KEY=...` and send it in an `X-API-Key` header (the docs page's
-"Authorize" button does this). Requests then act as one development user, created on the
-first request. With no key set, nobody can sign in.
+Requests carry a Firebase ID token, `Authorization: Bearer <token>`, from Google sign-in in
+the app. The API checks Google's signature, the expiry, and that the token was issued for
+`DEADBUG_FIREBASE_PROJECT_ID`; the token's user ID is the user (created on first sign-in).
+See `src/deadbug_api/auth.py`.
+
+For local development there's also a shared key: put one in `api/.env` as
+`DEADBUG_DEV_API_KEY=...` and send it in an `X-API-Key` header (the docs page's "Authorize"
+button does this). Requests then act as one development user. It's never set in production,
+so the key can't be used there.
 
 ### Endpoints
 
@@ -63,6 +68,18 @@ uv run ruff format .
 Database tests need the local Postgres running (`docker compose up -d`). They create a
 separate `deadbug_test` database, run every migration down and up again, and roll back each
 test's changes. `test_migrations.py` fails if a model changes without a matching migration.
+
+## Deploying
+
+```sh
+./deploy.sh           # build, push, migrate Neon, switch Cloud Run to the new image
+./deploy.sh --seed    # also load or refresh the built-in exercise library
+```
+
+The image is built for Cloud Run's x86-64 machines (`linux/amd64`) and tagged with the git
+commit (`-dirty` if there are uncommitted changes in `api/`). Migrations run from the Mac
+against Neon, using the connection string in Secret Manager, before the new code goes live.
+The project and registry come from Terraform's outputs (`../infra`).
 
 ## Configuration
 

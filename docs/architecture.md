@@ -4,9 +4,10 @@ How Dead Bug's pieces fit together: what runs where, how a workout gets from the
 database, how sign-in works, where secrets live, and how a change is deployed.
 
 Status as of 2026-10-20: the app still runs against the **local** API and Postgres (on the Mac,
-with the phone on home Wi-Fi). The **cloud side exists** (stage 2): Neon, Cloud Run (serving a
-placeholder until the API is deployed), Secret Manager, Artifact Registry and Firebase. Sign-in,
-the API deploy and the switch-over are the next stages; each section says what's live. The reasons behind the choices are in
+with the phone on home Wi-Fi). The **deployed API is live** on Cloud Run with Neon (tables
+migrated, exercise library loaded) and accepts only Google sign-in tokens. Next: sign-in in the
+app (stage 4), moving the data across (5), and switching over (6). Each section says what's
+live. The reasons behind the choices are in
 [requirements-and-research.md](../requirements-and-research.md); the tables are in
 [data-model.md](data-model.md).
 
@@ -100,7 +101,9 @@ sequenceDiagram
 treats every request as one development user. The key is in `api/.env` and the app's
 `dev.json`, neither committed.
 
-**Planned (stage 3–4):** Google sign-in through Firebase.
+**Live in the API, coming to the app (stage 4):** Google sign-in through Firebase. The deployed
+API accepts only this; the dev key works only where it's configured, which is never in
+production.
 
 ```mermaid
 sequenceDiagram
@@ -140,7 +143,8 @@ open-sourcing it straightforward.
 **Infrastructure** (stage 2): `terraform plan -out=change.tfplan`, review, then
 `terraform apply change.tfplan`. See [infra/README.md](../infra/README.md).
 
-**Planned (stage 3 onwards):**
+**API:** `api/deploy.sh` does the first two rows below (see [api/README.md](../api/README.md)).
+The rest are planned:
 
 | What changed | How it goes out |
 |---|---|

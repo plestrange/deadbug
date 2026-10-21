@@ -8,8 +8,12 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://deadbug:deadbug@localhost:5432/deadbug"
 
-    # Temporary development login until Firebase Auth is set up: requests that send this
-    # key in the X-API-Key header act as dev_user_id. Unset means nobody can sign in.
+    # Firebase project whose ID tokens are accepted (Authorization: Bearer <token>).
+    # Unset turns Firebase sign-in off, e.g. for local development with the dev key.
+    firebase_project_id: str | None = None
+
+    # Development login: requests that send this key in the X-API-Key header act as
+    # dev_user_id. Unset (as in production) means the key can't be used.
     dev_api_key: str | None = None
     dev_user_id: str = "dev-user"
 

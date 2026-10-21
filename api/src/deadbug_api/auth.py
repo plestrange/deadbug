@@ -1,0 +1,75 @@
+"""Checking Firebase sign-in: the ID token the app sends with each request.
+
+A Firebase ID token is a JWT signed by Google. It's valid when the signature checks out
+against Google's current public keys, it hasn't expired, and it was issued by and for our
+Firebase project. Its subject is the Firebase user ID, which is our users.id.
+"""
+
+import json
+import re
+import threading
+import time
+import urllib.request
+from collections.abc import Callable
+from typing import Any
+
+from google.auth import jwt
+
+# Google's public keys for Firebase ID tokens, by key ID. They rotate every few hours; the
+# response says how long to keep them.
+CERTS_URL = (
+    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+)
+
+
+class InvalidToken(Exception):
+    """The token isn't a valid sign-in for this project."""
+
+
+def fetch_certs() -> tuple[dict[str, str], float]:
+    """Google's current keys, and how many seconds they may be kept."""
+    with urllib.request.urlopen(CERTS_URL, timeout=10) as response:
+        certs = json.load(response)
+        match = re.search(r"max-age=(\d+)", response.headers.get("Cache-Control", ""))
+    return certs, float(match.group(1)) if match else 3600.0
+
+
+class FirebaseTokens:
+    """Verifies ID tokens for one Firebase project, keeping Google's keys until they expire."""
+
+    def __init__(
+        self,
+        project_id: str,
+        fetch: Callable[[], tuple[dict[str, str], float]] = fetch_certs,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.project_id = project_id
+        self._fetch = fetch
+        self._clock = clock
+        self._certs: dict[str, str] = {}
+        self._expires = 0.0
+        self._lock = threading.Lock()
+
+    def _current_certs(self) -> dict[str, str]:
+        with self._lock:
+            if self._clock() >= self._expires:
+                self._certs, max_age = self._fetch()
+                self._expires = self._clock() + max_age
+            return self._certs
+
+    def verify(self, token: str) -> dict[str, Any]:
+        """The token's claims, if it's a valid sign-in for this project."""
+        try:
+            claims = jwt.decode(
+                token,
+                certs=self._current_certs(),
+                audience=self.project_id,
+                clock_skew_in_seconds=10,
+            )
+        except (ValueError, KeyError) as exc:  # bad signature, expired, wrong audience…
+            raise InvalidToken(str(exc)) from exc
+        if claims.get("iss") != f"https://securetoken.google.com/{self.project_id}":
+            raise InvalidToken("Issued for another project")
+        if not claims.get("sub"):
+            raise InvalidToken("No user ID")
+        return claims
