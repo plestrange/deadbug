@@ -24,14 +24,10 @@ WEIGHT_UNIT = postgresql.ENUM("kg", "lb", name="weight_unit", create_type=False)
 
 
 def upgrade() -> None:
-    op.alter_column(
-        "users", "default_weight_unit", existing_type=WEIGHT_UNIT, server_default="lb"
-    )
+    op.alter_column("users", "default_weight_unit", existing_type=WEIGHT_UNIT, server_default="lb")
     op.execute("UPDATE users SET default_weight_unit = 'lb' WHERE default_weight_unit = 'kg'")
 
 
 def downgrade() -> None:
     # Only the default goes back; accounts keep the unit they have.
-    op.alter_column(
-        "users", "default_weight_unit", existing_type=WEIGHT_UNIT, server_default="kg"
-    )
+    op.alter_column("users", "default_weight_unit", existing_type=WEIGHT_UNIT, server_default="kg")
