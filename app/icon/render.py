@@ -1,17 +1,16 @@
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["playwright>=1.40"]
-# ///
 """Render the app icon's PNGs from the SVGs beside this script.
 
 Edit dead_bug_icon.svg, dead_bug_icon_foreground.svg or
-dead_bug_icon_monochrome.svg, then from the repo root:
+dead_bug_icon_monochrome.svg, then from the api folder, whose pyproject.toml
+lists Playwright in its "icon" dependency group:
 
-    uv run app/icon/render.py
+    uv run --group icon ../app/icon/render.py
 
 The first time, also install the browser it draws with:
 
-    uv run --with playwright playwright install chromium
+    uv run --group icon playwright install chromium
+
+See README.md beside this script for the whole workflow.
 
 It draws each SVG in headless Chromium (so clip paths and masks look exactly as
 they do in a browser) and writes:
@@ -80,10 +79,7 @@ def sized(svg: str, size: int) -> str:
 
 
 async def main() -> None:
-    sources = {
-        name: (HERE / name).read_text()
-        for name in {svg for svg, *_ in jobs()}
-    }
+    sources = {name: (HERE / name).read_text() for name in {svg for svg, *_ in jobs()}}
     async with async_playwright() as p:
         browser = await p.chromium.launch()
         page = await browser.new_page()
