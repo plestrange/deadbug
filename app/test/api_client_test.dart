@@ -74,4 +74,35 @@ void main() {
       ),
     );
   });
+
+  group('signed in', () {
+    late http.BaseRequest sent;
+    ApiClient signedIn(Future<String?> Function() idToken) => ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      idToken: idToken,
+      httpClient: MockClient((request) async {
+        sent = request;
+        return http.Response('{}', 200);
+      }),
+    );
+
+    test('sends the ID token instead of the dev key', () async {
+      await signedIn(() async => 'token-1').get('/me');
+      expect(sent.headers['Authorization'], 'Bearer token-1');
+      expect(sent.headers.containsKey('X-API-Key'), isFalse);
+    });
+
+    test('no token yet: nothing is sent but the dev key', () async {
+      await signedIn(() async => null).get('/me');
+      expect(sent.headers.containsKey('Authorization'), isFalse);
+    });
+
+    test('a token that can\'t be renewed counts as no signal', () {
+      expect(
+        signedIn(() async => throw Exception('network')).get('/me'),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 0)),
+      );
+    });
+  });
 }

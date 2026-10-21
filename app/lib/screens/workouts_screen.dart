@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../auth/auth.dart';
 import '../providers.dart';
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
@@ -14,8 +15,12 @@ class WorkoutsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final workouts = ref.watch(workoutsProvider);
     final unfinished = ref.watch(unfinishedSessionsProvider).value ?? [];
+    final email = ref.watch(signedInEmailProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Workouts')),
+      appBar: AppBar(
+        title: const Text('Workouts'),
+        actions: [if (email != null) _AccountMenu(email)],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.go('/workouts/new'),
         icon: const Icon(Icons.add),
@@ -70,5 +75,23 @@ class _ResumeCard extends StatelessWidget {
       subtitle: Text(session.isRunning ? 'In progress' : 'Paused'),
       onTap: () => context.go('/session/${session.id}'),
     ),
+  );
+}
+
+/// Who's signed in, and signing out.
+class _AccountMenu extends StatelessWidget {
+  const _AccountMenu(this.email);
+
+  final String email;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<String>(
+    tooltip: 'Account',
+    icon: const Icon(Icons.account_circle_outlined),
+    onSelected: (_) => signOut(),
+    itemBuilder: (context) => [
+      PopupMenuItem(enabled: false, child: Text('Signed in as $email')),
+      const PopupMenuItem(value: 'sign-out', child: Text('Sign out')),
+    ],
   );
 }

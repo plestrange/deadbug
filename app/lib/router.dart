@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'auth/auth.dart';
+import 'auth/sign_in_screen.dart';
 import 'editor/workout_editor_screen.dart';
 import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
@@ -14,7 +16,17 @@ import 'screens/workouts_screen.dart';
 
 final router = GoRouter(
   initialLocation: '/workouts',
+  refreshListenable: authChanges,
+  redirect: (context, state) {
+    final atSignIn = state.matchedLocation == '/sign-in';
+    if (!signedIn) return atSignIn ? null : '/sign-in';
+    return atSignIn ? '/workouts' : null;
+  },
   routes: [
+    GoRoute(
+      path: '/sign-in',
+      builder: (context, state) => const SignInScreen(),
+    ),
     GoRoute(
       path: '/session/:id',
       builder: (context, state) =>

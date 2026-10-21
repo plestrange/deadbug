@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'auth/auth.dart';
 import 'router.dart';
 import 'timer/keep_alive.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   initKeepAlive();
+  await initAuth();
   runApp(const ProviderScope(child: DeadBugApp()));
 }
 

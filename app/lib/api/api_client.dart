@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../auth/auth.dart' as auth;
 import '../config.dart';
 
 /// An error response from the API, with the message to show the user.
@@ -23,6 +24,7 @@ class ApiClient {
     http.Client? httpClient,
     String? baseUrl,
     String? apiKey,
+    this.idToken,
     this.timeout = const Duration(seconds: 15),
   }) : _http = httpClient ?? http.Client(),
        _baseUrl = baseUrl ?? Config.apiBaseUrl,
@@ -31,6 +33,9 @@ class ApiClient {
   final http.Client _http;
   final String _baseUrl;
   final String _apiKey;
+
+  /// The signed-in user's ID token, sent instead of the dev key when given.
+  final Future<String?> Function()? idToken;
 
   /// A weak signal shouldn't leave a request hanging.
   final Duration timeout;
@@ -58,7 +63,20 @@ class ApiClient {
     final request = http.Request(
       method,
       Uri.parse('$_baseUrl$path').replace(queryParameters: query),
-    )..headers['X-API-Key'] = _apiKey;
+    );
+    final String? token;
+    try {
+      token = await idToken?.call();
+    } on Exception {
+      // Renewing an expired token needs signal too: treat it like any other failure to
+      // reach the server, so uploads wait and retry.
+      throw ApiException(0, "Can't reach the server to check your sign-in.");
+    }
+    if (token != null) {
+      request.headers['Authorization'] = 'Bearer $token';
+    } else if (_apiKey.isNotEmpty) {
+      request.headers['X-API-Key'] = _apiKey;
+    }
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
@@ -96,4 +114,6 @@ class ApiClient {
   }
 }
 
-final apiClientProvider = Provider<ApiClient>((ref) => ApiClient());
+final apiClientProvider = Provider<ApiClient>(
+  (ref) => ApiClient(idToken: Config.usesFirebase ? auth.idToken : null),
+);
