@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
 
@@ -420,3 +420,32 @@ class SessionSummary(ApiModel):
     ended_at: datetime | None
     exercise_count: int = Field(description="Not counting swapped-out exercises")
     exercises_done: int
+
+
+# Progress
+
+
+class ProgressPoint(ApiModel):
+    """One workout's best set of an exercise."""
+
+    session_id: uuid.UUID
+    started_at: datetime
+    value: float = Field(
+        description="By the exercise's measure: weight (in weight_unit), seconds, or reps"
+    )
+
+
+class ProgressPointDetail(ProgressPoint):
+    sets: list[SetLogOut]
+
+
+class ExerciseProgress(ApiModel):
+    exercise_id: uuid.UUID
+    name: str
+    measure: Literal["weight", "duration", "reps"]
+    weight_unit: WeightUnit | None
+    points: list[ProgressPoint] = Field(description="Oldest first")
+
+
+class ExerciseProgressDetail(ExerciseProgress):
+    points: list[ProgressPointDetail]

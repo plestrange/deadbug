@@ -67,6 +67,15 @@ class ExerciseScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             _NoteCard(exercise: ex),
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.show_chart),
+                title: const Text('My progress'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.go('/exercises/${ex.id}/progress'),
+              ),
+            ),
             const SizedBox(height: 16),
             Text('How to', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),

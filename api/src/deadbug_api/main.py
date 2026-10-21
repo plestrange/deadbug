@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from deadbug_api.config import settings
-from deadbug_api.routers import exercises, me, sessions, workouts
+from deadbug_api.routers import exercises, me, progress, sessions, workouts
 
 app = FastAPI(title="Dead Bug API")
 app.add_middleware(
@@ -16,6 +16,7 @@ app.include_router(exercises.router)
 app.include_router(workouts.workouts)
 app.include_router(workouts.blocks)
 app.include_router(sessions.router)
+app.include_router(progress.router)
 
 
 @app.get("/health")

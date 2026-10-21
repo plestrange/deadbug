@@ -7,6 +7,8 @@ import 'editor/workout_editor_screen.dart';
 import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
+import 'progress/exercise_progress_screen.dart';
+import 'progress/progress_screen.dart';
 import 'screens/exercise_edit_screen.dart';
 import 'screens/exercise_screen.dart';
 import 'sessions/session_screen.dart';
@@ -77,6 +79,12 @@ final router = GoRouter(
                       builder: (context, state) =>
                           ExerciseEditScreen(id: state.pathParameters['id']!),
                     ),
+                    GoRoute(
+                      path: 'progress',
+                      builder: (context, state) => ExerciseProgressScreen(
+                        exerciseId: state.pathParameters['id']!,
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -106,12 +114,28 @@ final router = GoRouter(
             ),
           ],
         ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/progress',
+              builder: (context, state) => const ProgressScreen(),
+              routes: [
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) => ExerciseProgressScreen(
+                    exerciseId: state.pathParameters['id']!,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ],
     ),
   ],
 );
 
-/// Bottom tabs: Workouts, Exercises and History.
+/// Bottom tabs: Workouts, Exercises, History and Progress.
 class _TabsScaffold extends StatelessWidget {
   const _TabsScaffold({required this.shell});
 
@@ -136,6 +160,7 @@ class _TabsScaffold extends StatelessWidget {
           label: 'Exercises',
         ),
         NavigationDestination(icon: Icon(Icons.history), label: 'History'),
+        NavigationDestination(icon: Icon(Icons.show_chart), label: 'Progress'),
       ],
     ),
   );

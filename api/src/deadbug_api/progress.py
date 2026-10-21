@@ -1,0 +1,129 @@
+"""Progress per exercise, calculated from the logged sets of finished workouts.
+
+Each workout an exercise was done in is one point: its best set, by the exercise's measure.
+The measure is the heaviest weight if any set had one, else the longest hold if any set was
+timed, else the most reps. Nothing derived is stored.
+"""
+
+import uuid
+from collections import defaultdict
+from decimal import Decimal
+from typing import Any, Literal
+
+from sqlalchemy import select
+
+from deadbug_api import schemas
+from deadbug_api.models import Exercise, Session, SessionBlock, SessionExercise, SetLog, User
+from deadbug_api.models.enums import SessionStatus
+from deadbug_api.sessions import SET_FIELDS
+from deadbug_api.units import from_kg
+
+Measure = Literal["weight", "duration", "reps"]
+
+UNFINISHED = (SessionStatus.in_progress, SessionStatus.paused)
+
+
+def _logged(user: User, exercise_id: uuid.UUID | None = None):
+    """Live sets from your finished, live workouts, with their exercise and workout."""
+    query = (
+        select(SetLog, SessionExercise.exercise_id, Session.id, Session.started_at)
+        .join(SessionExercise, SessionExercise.id == SetLog.session_exercise_id)
+        .join(SessionBlock, SessionBlock.id == SessionExercise.session_block_id)
+        .join(Session, Session.id == SessionBlock.session_id)
+        .where(
+            Session.user_id == user.id,
+            Session.status.not_in(UNFINISHED),
+            Session.deleted_at.is_(None),
+            SessionBlock.deleted_at.is_(None),
+            SessionExercise.deleted_at.is_(None),
+            SetLog.deleted_at.is_(None),
+        )
+        .order_by(Session.started_at, Session.id, SetLog.completed_at, SetLog.round)
+    )
+    if exercise_id is not None:
+        query = query.where(SessionExercise.exercise_id == exercise_id)
+    return query
+
+
+def measure_of(sets: list[SetLog], exercise: Exercise) -> Measure:
+    """What a set is judged by: from what was logged, or the exercise's defaults if nothing was."""
+    if any(s.weight_kg is not None for s in sets):
+        return "weight"
+    if any(s.duration_s is not None for s in sets):
+        return "duration"
+    if sets:
+        return "reps"
+    if exercise.tracks_weight:
+        return "weight"
+    return "duration" if exercise.tracks_duration and not exercise.tracks_reps else "reps"
+
+
+def _progress(
+    exercise: Exercise, by_session: dict[uuid.UUID, tuple[Any, list[SetLog]]], with_sets: bool
+) -> dict[str, Any]:
+    all_sets = [s for _, sets in by_session.values() for s in sets]
+    measure = measure_of(all_sets, exercise)
+    # Weights are shown in the unit of the latest weighted set.
+    unit = next((s.weight_unit for s in reversed(all_sets) if s.weight_unit), None)
+
+    def best(sets: list[SetLog]) -> Decimal | int | None:
+        if measure == "weight":
+            kg = max((s.weight_kg for s in sets if s.weight_kg is not None), default=None)
+            return None if kg is None else from_kg(kg, unit)
+        values = [s.duration_s if measure == "duration" else s.reps for s in sets]
+        return max((v for v in values if v is not None), default=None)
+
+    points = []
+    for session_id, (started_at, sets) in by_session.items():
+        value = best(sets)
+        if value is None:
+            continue  # e.g. reps logged once for an exercise now judged by weight
+        point: dict[str, Any] = {
+            "session_id": session_id,
+            "started_at": started_at,
+            "value": value,
+        }
+        if with_sets:
+            point["sets"] = [
+                {
+                    "id": s.id,
+                    **{f: getattr(s, f) for f in SET_FIELDS},
+                    "weight": None if s.weight_kg is None else from_kg(s.weight_kg, s.weight_unit),
+                    "weight_kg": s.weight_kg,
+                }
+                for s in sets
+            ]
+        points.append(point)
+    return {
+        "exercise_id": exercise.id,
+        "name": exercise.name,
+        "measure": measure,
+        "weight_unit": unit if measure == "weight" else None,
+        "points": points,
+    }
+
+
+def _by_exercise(db, query) -> dict[uuid.UUID, dict[uuid.UUID, tuple[Any, list[SetLog]]]]:
+    """exercise ID -> workout ID -> (when it started, its sets of that exercise), in order."""
+    grouped: dict[uuid.UUID, dict[uuid.UUID, tuple[Any, list[SetLog]]]] = defaultdict(dict)
+    for log, exercise_id, session_id, started_at in db.execute(query):
+        grouped[exercise_id].setdefault(session_id, (started_at, []))[1].append(log)
+    return grouped
+
+
+def all_progress(db, user: User) -> list[schemas.ExerciseProgress]:
+    """Every exercise you've logged, most recently done first."""
+    grouped = _by_exercise(db, _logged(user))
+    exercises = db.scalars(select(Exercise).where(Exercise.id.in_(list(grouped))))
+    exercises = {e.id: e for e in exercises}
+    progress = [
+        schemas.ExerciseProgress.model_validate(_progress(exercises[ex_id], sessions, False))
+        for ex_id, sessions in grouped.items()
+    ]
+    progress = [p for p in progress if p.points]
+    return sorted(progress, key=lambda p: (-p.points[-1].started_at.timestamp(), p.name))
+
+
+def exercise_progress(db, user: User, exercise: Exercise) -> schemas.ExerciseProgressDetail:
+    sessions = _by_exercise(db, _logged(user, exercise.id)).get(exercise.id, {})
+    return schemas.ExerciseProgressDetail.model_validate(_progress(exercise, sessions, True))

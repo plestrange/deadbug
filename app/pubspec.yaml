@@ -10,6 +10,7 @@ dependencies:
   audio_session: ^0.2.4
   firebase_auth: ^6.7.0
   firebase_core: ^4.15.0
+  fl_chart: ^1.2.0
   flutter:
     sdk: flutter
   flutter_foreground_task: ^11.0.3

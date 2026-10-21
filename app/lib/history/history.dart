@@ -185,15 +185,20 @@ DateTime weekOf(DateTime day, int firstDayOfWeek) {
 String describeSets(SessionExercise e) {
   if (e.status == 'swapped_out') return 'Swapped out';
   if (e.sets.isEmpty) return e.status == 'skipped' ? 'Skipped' : 'Not done';
+  final sets = describeSetList(e.sets);
+  return e.status == 'skipped' ? '$sets, then skipped' : sets;
+}
+
+/// e.g. "12 reps × 3", "Left 30 s × 2 · Right 30 s × 2"
+String describeSetList(List<SetLog> sets) {
   final counts = <String, int>{};
-  for (final s in e.sets) {
+  for (final s in sets) {
     counts.update(describeSet(s), (n) => n + 1, ifAbsent: () => 1);
   }
-  final sets = [
+  return [
     for (final MapEntry(key: set, value: n) in counts.entries)
       n > 1 ? '$set × $n' : set,
   ].join(' · ');
-  return e.status == 'skipped' ? '$sets, then skipped' : sets;
 }
 
 /// e.g. "Left 12 reps 35 lb", "30 s"; without the side if [withSide] is
