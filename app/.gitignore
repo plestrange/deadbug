@@ -51,3 +51,6 @@ app.*.map.json
 /dev.json
 /dev-*.json
 /prod.json
+
+# Firebase CLI deploy cache
+/.firebase/
