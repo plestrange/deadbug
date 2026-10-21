@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../api/api_client.dart';
+import '../progress/progress.dart';
 import '../providers.dart';
 import '../screens/common.dart';
 import '../sessions/flow.dart';
 import '../sessions/session.dart';
+import '../sessions/session_repository.dart';
 import 'history.dart';
 
 /// A finished workout: what was done, exercise by exercise. Read-only.
@@ -27,6 +30,8 @@ class PastSessionScreen extends ConsumerWidget {
               icon: const Icon(Icons.edit_outlined),
               onPressed: () => context.push('/history/$id/edit'),
             ),
+          if (session.value case final s?)
+            _SessionMenu(s, onDeleted: () => context.go('/history')),
         ],
       ),
       body: AsyncBody(
@@ -79,6 +84,8 @@ class PastSessionPane extends ConsumerWidget {
                     icon: const Icon(Icons.edit_outlined),
                     onPressed: () => context.push('/history/$id/edit'),
                   ),
+                  // Once it's deleted, History drops this card.
+                  _SessionMenu(s),
                 ],
               ),
             ),
@@ -89,6 +96,71 @@ class PastSessionPane extends ConsumerWidget {
         ),
       ),
     ),
+  );
+}
+
+/// More for a past session: for now, Delete.
+class _SessionMenu extends ConsumerWidget {
+  const _SessionMenu(this.session, {this.onDeleted});
+
+  final Session session;
+  final VoidCallback? onDeleted;
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${session.name}?'),
+        content: const Text(
+          'Its sets come out of your history and progress. This can\'t be '
+          'undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    // Kept, since the screen may be gone by the time the request finishes.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(sessionRepositoryProvider).delete(session.id);
+    } on ApiException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e.statusCode == 0
+                ? 'No signal: delete it once you\'re online.'
+                : e.message,
+          ),
+        ),
+      );
+      return;
+    }
+    // Leave first: reloading the deleted session would only show an error.
+    onDeleted?.call();
+    container
+      ..invalidate(historyProvider)
+      ..invalidate(progressProvider)
+      ..invalidate(exerciseProgressProvider);
+    messenger.showSnackBar(SnackBar(content: Text('Deleted ${session.name}')));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => PopupMenuButton<String>(
+    tooltip: 'More',
+    onSelected: (_) => _delete(context, ref),
+    itemBuilder: (context) => const [
+      PopupMenuItem(value: 'delete', child: Text('Delete')),
+    ],
   );
 }
 

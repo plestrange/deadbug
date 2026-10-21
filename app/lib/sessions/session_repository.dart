@@ -156,6 +156,21 @@ class SessionRepository {
     if (sync) unawaited(this.sync());
   }
 
+  /// Delete a session from the server and this phone. Needs signal, so it
+  /// can't come back from another device's copy; throws [ApiException]
+  /// without it. A session the server never got is just removed here.
+  Future<void> delete(String id) async {
+    try {
+      await _api.delete('/sessions/$id');
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow;
+    }
+    // After the server, so a failed delete leaves everything as it was. An
+    // upload still in flight is refused now, and its outbox entry is gone.
+    await _changeOutbox((outbox) => outbox.remove(id));
+    await _store.deleteSession(id);
+  }
+
   // Uploading
 
   /// Upload everything waiting in the outbox. Safe to call any time. If an
