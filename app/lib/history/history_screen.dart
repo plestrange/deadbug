@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../screens/common.dart';
+import '../theme.dart';
 import 'history.dart';
 import 'log_past_dialog.dart';
 import 'past_session_screen.dart';
@@ -164,14 +165,17 @@ class _WeekList extends ConsumerWidget {
           : ListView(
               padding: _belowButton,
               children: [
+                _WeekSummary(weeks[thisWeek] ?? const []),
                 for (final MapEntry(key: week, value: list)
                     in weeks.entries) ...[
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 16, 8),
                     child: Text(
                       '${heading(week)} · ${list.length} '
                       '${list.length == 1 ? 'workout' : 'workouts'}',
-                      style: Theme.of(context).textTheme.titleSmall,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                   for (final s in list) _SessionTile(s),
@@ -182,32 +186,143 @@ class _WeekList extends ConsumerWidget {
   }
 }
 
+/// This week's workouts and time: no streaks, just what you did.
+class _WeekSummary extends StatelessWidget {
+  const _WeekSummary(this.sessions);
+
+  final List<SessionSummary> sessions;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final minutes = sessions.fold<int>(
+      0,
+      (n, s) => n + (s.duration?.inMinutes ?? 0),
+    );
+    final time = minutes < 60
+        ? '$minutes min'
+        : '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m';
+    Widget stat(String value, String label, {Color? color}) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value, style: text.headlineSmall?.copyWith(color: color)),
+          Text(
+            label,
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+          child: Row(
+            children: [
+              stat(
+                '${sessions.length}',
+                'Workouts this week',
+                color: scheme.brightness == Brightness.light
+                    ? DeadBugColors.accentText
+                    : scheme.primary,
+              ),
+              stat(time, 'Time this week'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SessionTile extends StatelessWidget {
   const _SessionTile(this.session);
 
   final SessionSummary session;
 
+  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
   @override
   Widget build(BuildContext context) {
-    final l10n = MaterialLocalizations.of(context);
-    return ListTile(
-      title: Text(session.name),
-      subtitle: Text(session.detailLabel),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (session.pendingUpload)
-            const Padding(
-              padding: EdgeInsets.only(right: 8),
-              child: Tooltip(
-                message: 'Not uploaded yet',
-                child: Icon(Icons.cloud_upload_outlined, size: 20),
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final pending =
+        Theme.of(context).extension<PhaseColors>()?.pendingUpload ??
+        DeadBugColors.pendingUpload;
+    final local = session.startedAt.toLocal();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.go('/history/${session.id}'),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 48,
+                    child: Column(
+                      children: [
+                        Text(
+                          _weekdays[local.weekday - 1].toUpperCase(),
+                          style: text.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text('${local.day}', style: text.titleLarge),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(session.name, style: text.titleMedium),
+                        Text(
+                          session.detailLabel,
+                          style: text.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (session.pendingUpload)
+                    Tooltip(
+                      message: 'Not uploaded yet',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.cloud_upload_outlined,
+                            size: 18,
+                            color: pending,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Not uploaded',
+                            style: text.labelMedium?.copyWith(color: pending),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                ],
               ),
             ),
-          Text(l10n.formatMediumDate(session.startedAt.toLocal())),
-        ],
+          ),
+        ),
       ),
-      onTap: () => context.go('/history/${session.id}'),
     );
   }
 }
@@ -240,13 +355,19 @@ class _CalendarView extends ConsumerWidget {
       byDay.putIfAbsent(dayOf(s.startedAt), () => []).add(s);
     }
     final onThisDay = (byDay[day] ?? []).reversed.toList(); // earliest first
-    final grid = _MonthGrid(
-      month: month,
-      today: today,
-      selected: day,
-      counts: byDay.map((d, list) => MapEntry(d, list.length)),
-      onMonth: onMonth,
-      onDay: onDay,
+    final grid = Card(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: _MonthGrid(
+          month: month,
+          today: today,
+          selected: day,
+          counts: byDay.map((d, list) => MapEntry(d, list.length)),
+          onMonth: onMonth,
+          onDay: onDay,
+        ),
+      ),
     );
     final dayLabel = MaterialLocalizations.of(context).formatFullDate(day);
     final none = Padding(
@@ -261,7 +382,6 @@ class _CalendarView extends ConsumerWidget {
           padding: _belowButton,
           children: [
             grid,
-            const Divider(),
             if (onThisDay.isEmpty) none,
             for (final s in onThisDay) _SessionTile(s),
           ],
