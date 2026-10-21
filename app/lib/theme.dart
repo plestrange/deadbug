@@ -26,6 +26,9 @@ abstract final class DeadBugColors {
   static const line = Color(0xFFE3E1DA);
   static const softAccent = Color(0xFFE1EFEB);
 
+  /// The accent for small text on [ground]: [seed] is just under 4.5:1 there.
+  static const accentText = Color(0xFF24685A);
+
   /// The countdown panel on a light (pause) screen.
   static const restPanel = Color(0xFFDCEBE6);
   static const getReady = Color(0xFFA15C17);
@@ -136,16 +139,17 @@ ThemeData buildLightTheme() {
 }
 
 ThemeData buildDarkTheme() {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: DeadBugColors.seed,
-    brightness: Brightness.dark,
-  ).copyWith(
-    surface: const Color(0xFF131514),
-    surfaceContainerLowest: const Color(0xFF1B1E1C),
-    surfaceContainerLow: const Color(0xFF1B1E1C),
-    surfaceContainer: const Color(0xFF1F2220),
-    outlineVariant: const Color(0xFF353A37),
-  );
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: DeadBugColors.seed,
+        brightness: Brightness.dark,
+      ).copyWith(
+        surface: const Color(0xFF131514),
+        surfaceContainerLowest: const Color(0xFF1B1E1C),
+        surfaceContainerLow: const Color(0xFF1B1E1C),
+        surfaceContainer: const Color(0xFF1F2220),
+        outlineVariant: const Color(0xFF353A37),
+      );
   return _build(scheme, PhaseColors.dark);
 }
 
