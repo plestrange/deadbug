@@ -24,7 +24,7 @@ class User(Timestamps, Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)  # Firebase user ID
     email: Mapped[str | None] = mapped_column(Text)
     display_name: Mapped[str | None] = mapped_column(Text)
-    default_weight_unit: Mapped[WeightUnit] = mapped_column(weight_unit, server_default="kg")
+    default_weight_unit: Mapped[WeightUnit] = mapped_column(weight_unit, server_default="lb")
     default_distance_unit: Mapped[DistanceUnit] = mapped_column(distance_unit, server_default="km")
     default_lead_in_s: Mapped[int] = mapped_column(server_default="5")
     default_switch_sides_s: Mapped[int] = mapped_column(server_default="5")

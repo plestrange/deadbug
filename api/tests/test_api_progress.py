@@ -114,11 +114,20 @@ def test_each_workouts_best_set_by_measure(client: TestClient, ex: dict[str, Exe
     assert list(progress) == ["Clamshell", "Goblet squat", "Side plank"]
 
 
-def test_weights_show_in_the_latest_unit(client: TestClient, ex: dict[str, Exercise]) -> None:
+def test_weights_show_in_your_unit(client: TestClient, ex: dict[str, Exercise]) -> None:
     workout(client, 0, (ex["squat"], [{"reps": 10, "weight": 20, "weight_unit": "kg"}]))
     workout(client, 1, (ex["squat"], [{"reps": 10, "weight": 50, "weight_unit": "lb"}]))
     [squat] = client.get("/progress").json()
-    assert (squat["weight_unit"], values(squat)) == ("lb", [44.09, 50])
+    assert (squat["weight_unit"], values(squat)) == ("lb", [44.09, 50])  # the default
+
+    client.patch("/me", json={"default_weight_unit": "kg"})
+    [squat] = client.get("/progress").json()
+    assert (squat["weight_unit"], values(squat)) == ("kg", [20, 22.68])
+    detail = client.get(f"/progress/{ex['squat'].id}").json()
+    assert [(s["weight"], s["weight_unit"]) for p in detail["points"] for s in p["sets"]] == [
+        (20, "kg"),
+        (22.68, "kg"),
+    ]
 
 
 def test_only_finished_live_workouts_count(client: TestClient, ex: dict[str, Exercise]) -> None:

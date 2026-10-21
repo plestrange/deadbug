@@ -222,4 +222,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(await SharedPreferencesAsync().getBool('cues_muted'), isFalse);
   });
+
+  testWidgets('Swap opens a sheet that says it\'s for today only', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.text('Swap'));
+    await tester.pumpAndSettle();
+    expect(find.text('Swap Clamshell for…'), findsOneWidget);
+    expect(find.text('Today only. PT routine stays the same.'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget); // a phone: from below
+
+    await tester.tap(find.byTooltip('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Swap Clamshell for…'), findsNothing);
+    expect(find.text('Clamshell'), findsOneWidget); // nothing changed
+    expect((await stored()).blocks.first.exercises.first.status, 'pending');
+  });
 }

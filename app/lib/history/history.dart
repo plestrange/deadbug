@@ -182,18 +182,20 @@ DateTime weekOf(DateTime day, int firstDayOfWeek) {
 // Logged sets
 
 /// e.g. "12 reps × 3", "Left 30 s × 2 · Right 30 s × 2", "Skipped"
-String describeSets(SessionExercise e) {
+///
+/// Weights show in [unit] when given, else as entered.
+String describeSets(SessionExercise e, {String? unit}) {
   if (e.status == 'swapped_out') return 'Swapped out';
   if (e.sets.isEmpty) return e.status == 'skipped' ? 'Skipped' : 'Not done';
-  final sets = describeSetList(e.sets);
+  final sets = describeSetList(e.sets, unit: unit);
   return e.status == 'skipped' ? '$sets, then skipped' : sets;
 }
 
 /// e.g. "12 reps × 3", "Left 30 s × 2 · Right 30 s × 2"
-String describeSetList(List<SetLog> sets) {
+String describeSetList(List<SetLog> sets, {String? unit}) {
   final counts = <String, int>{};
   for (final s in sets) {
-    counts.update(describeSet(s), (n) => n + 1, ifAbsent: () => 1);
+    counts.update(describeSet(s, unit: unit), (n) => n + 1, ifAbsent: () => 1);
   }
   return [
     for (final MapEntry(key: set, value: n) in counts.entries)
@@ -203,7 +205,7 @@ String describeSetList(List<SetLog> sets) {
 
 /// e.g. "Left 12 reps 35 lb", "30 s"; without the side if [withSide] is
 /// false.
-String describeSet(SetLog s, {bool withSide = true}) => [
+String describeSet(SetLog s, {bool withSide = true, String? unit}) => [
   if (withSide)
     ?switch (s.side) {
       'left' => 'Left',
@@ -212,5 +214,5 @@ String describeSet(SetLog s, {bool withSide = true}) => [
     },
   if (s.reps != null) '${s.reps} reps',
   if (s.durationS != null) '${s.durationS} s',
-  if (s.weight != null) formatWeight(s.weight!, s.weightUnit!),
+  if (s.weight != null) showWeight(s.weight!, s.weightUnit!, unit),
 ].join(' ');

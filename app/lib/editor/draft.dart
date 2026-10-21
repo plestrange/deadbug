@@ -219,3 +219,20 @@ String formatWeight(double weight, String unit) {
       : weight.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
   return '$text $unit';
 }
+
+/// Kilograms in a pound: exact, by definition (as in the API's units.py).
+const kgPerLb = 0.45359237;
+
+/// [weight] in [from], converted to [to], to 2 decimals like the API.
+double convertWeight(double weight, String from, String to) {
+  if (from == to) return weight;
+  final converted = from == 'lb' ? weight * kgPerLb : weight / kgPerLb;
+  return (converted * 100).round() / 100;
+}
+
+/// [weight] entered in [unit], shown in [shownIn] when given: 16 kg is
+/// "35.27 lb" for someone who uses pounds.
+String showWeight(double weight, String unit, [String? shownIn]) =>
+    shownIn == null || shownIn == unit
+    ? formatWeight(weight, unit)
+    : formatWeight(convertWeight(weight, unit, shownIn), shownIn);

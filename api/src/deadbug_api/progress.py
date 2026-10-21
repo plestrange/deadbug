@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from deadbug_api import schemas
 from deadbug_api.models import Exercise, Session, SessionBlock, SessionExercise, SetLog, User
-from deadbug_api.models.enums import SessionStatus
+from deadbug_api.models.enums import SessionStatus, WeightUnit
 from deadbug_api.sessions import SET_FIELDS
 from deadbug_api.units import from_kg
 
@@ -59,12 +59,14 @@ def measure_of(sets: list[SetLog], exercise: Exercise) -> Measure:
 
 
 def _progress(
-    exercise: Exercise, by_session: dict[uuid.UUID, tuple[Any, list[SetLog]]], with_sets: bool
+    exercise: Exercise,
+    by_session: dict[uuid.UUID, tuple[Any, list[SetLog]]],
+    with_sets: bool,
+    unit: WeightUnit,
 ) -> dict[str, Any]:
+    """Weights are in [unit], the user's chosen unit, whatever they were entered in."""
     all_sets = [s for _, sets in by_session.values() for s in sets]
     measure = measure_of(all_sets, exercise)
-    # Weights are shown in the unit of the latest weighted set.
-    unit = next((s.weight_unit for s in reversed(all_sets) if s.weight_unit), None)
 
     def best(sets: list[SetLog]) -> Decimal | int | None:
         if measure == "weight":
@@ -88,7 +90,8 @@ def _progress(
                 {
                     "id": s.id,
                     **{f: getattr(s, f) for f in SET_FIELDS},
-                    "weight": None if s.weight_kg is None else from_kg(s.weight_kg, s.weight_unit),
+                    "weight": None if s.weight_kg is None else from_kg(s.weight_kg, unit),
+                    "weight_unit": None if s.weight_kg is None else unit,
                     "weight_kg": s.weight_kg,
                 }
                 for s in sets
@@ -117,7 +120,9 @@ def all_progress(db, user: User) -> list[schemas.ExerciseProgress]:
     exercises = db.scalars(select(Exercise).where(Exercise.id.in_(list(grouped))))
     exercises = {e.id: e for e in exercises}
     progress = [
-        schemas.ExerciseProgress.model_validate(_progress(exercises[ex_id], sessions, False))
+        schemas.ExerciseProgress.model_validate(
+            _progress(exercises[ex_id], sessions, False, user.default_weight_unit)
+        )
         for ex_id, sessions in grouped.items()
     ]
     progress = [p for p in progress if p.points]
@@ -126,4 +131,6 @@ def all_progress(db, user: User) -> list[schemas.ExerciseProgress]:
 
 def exercise_progress(db, user: User, exercise: Exercise) -> schemas.ExerciseProgressDetail:
     sessions = _by_exercise(db, _logged(user, exercise.id)).get(exercise.id, {})
-    return schemas.ExerciseProgressDetail.model_validate(_progress(exercise, sessions, True))
+    return schemas.ExerciseProgressDetail.model_validate(
+        _progress(exercise, sessions, True, user.default_weight_unit)
+    )

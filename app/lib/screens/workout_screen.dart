@@ -6,6 +6,7 @@ import '../models/exercise.dart';
 import '../models/workout.dart';
 import '../providers.dart';
 import '../sessions/session_repository.dart';
+import '../theme.dart';
 import 'common.dart';
 
 class WorkoutScreen extends ConsumerWidget {
@@ -19,6 +20,9 @@ class WorkoutScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final workout = ref.watch(workoutProvider(id));
+    final unit = ref.watch(weightUnitProvider).value;
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       floatingActionButton: (workout.value?.isCurrent ?? false)
           ? FloatingActionButton.extended(
@@ -41,24 +45,54 @@ class WorkoutScreen extends ConsumerWidget {
       body: AsyncBody(
         value: workout,
         onRetry: () => ref.invalidate(workoutProvider(id)),
-        builder: (w) => ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (!w.isCurrent)
-              const Card(
-                child: ListTile(
-                  leading: Icon(Icons.history),
-                  title: Text('An older version of this workout'),
-                ),
+        builder: (w) {
+          final exercises = w.placements.fold<int>(
+            0,
+            (n, p) => n + p.block.exercises.length,
+          );
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 800),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                children: [
+                  if (!w.isCurrent)
+                    const Card(
+                      margin: EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: Icon(Icons.history),
+                        title: Text('An older version of this workout'),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${w.placements.length} '
+                          '${w.placements.length == 1 ? 'block' : 'blocks'}'
+                          ' · $exercises '
+                          '${exercises == 1 ? 'exercise' : 'exercises'}',
+                          style: text.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (w.notes != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(w.notes!, style: text.bodyLarge),
+                          ),
+                      ],
+                    ),
+                  ),
+                  for (final p in w.placements)
+                    _BlockCard(placement: p, workoutName: w.name, unit: unit),
+                ],
               ),
-            if (w.notes != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(w.notes!),
-              ),
-            for (final p in w.placements) _BlockCard(placement: p),
-          ],
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -75,50 +109,133 @@ Future<void> _startWorkout(
     if (context.mounted) context.go('/session/${session.id}');
   } on CantStart catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 }
 
+/// A block: its flow and rounds, where else it's used, and its exercises
+/// with their targets.
 class _BlockCard extends StatelessWidget {
-  const _BlockCard({required this.placement});
+  const _BlockCard({
+    required this.placement,
+    required this.workoutName,
+    this.unit,
+  });
 
   final Placement placement;
+  final String workoutName;
+
+  /// Your weight unit, for targets.
+  final String? unit;
 
   @override
   Widget build(BuildContext context) {
     final block = placement.block;
     final text = Theme.of(context).textTheme;
-    final others = block.usedIn.length - 1;
+    final scheme = Theme.of(context).colorScheme;
+    final accent = scheme.brightness == Brightness.light
+        ? DeadBugColors.accentText
+        : scheme.primary;
+    final others = [
+      for (final name in block.usedIn)
+        if (name != workoutName) name,
+    ];
+    final rounds = placement.rounds;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.only(top: 14, bottom: 6),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ListTile(
-              title: Text(block.name, style: text.titleMedium),
-              subtitle: Text(
-                '${block.flowLabel} · ${placement.rounds} '
-                '${placement.rounds == 1 ? 'round' : 'rounds'}'
-                '${others > 0 ? ' · also in $others other workout${others == 1 ? '' : 's'}' : ''}',
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(child: Text(block.name, style: text.titleMedium)),
+                  if (others.isNotEmpty)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.link, size: 16, color: accent),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Shared',
+                          style: text.labelMedium?.copyWith(color: accent),
+                        ),
+                      ],
+                    ),
+                ],
               ),
             ),
-            for (final e in block.exercises)
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.fitness_center, size: 20),
-                title: Text(e.exerciseName),
-                subtitle: Text(
-                  [
-                    e.targetLabel,
-                    if (e.sides != 'both_together') sidesLabel(e.sides),
-                    if (e.notes != null) e.notes!,
-                  ].join(' · '),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+              child: Text(
+                [
+                  block.flowLabel,
+                  '$rounds ${block.flow == 'circuit' ? (rounds == 1 ? 'round' : 'rounds') : (rounds == 1 ? 'set each' : 'sets each')}',
+                  if (others.isNotEmpty) 'also in ${others.join(', ')}',
+                ].join(' · '),
+                style: text.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
                 ),
+              ),
+            ),
+            for (final (i, e) in block.exercises.indexed)
+              InkWell(
                 onTap: () => context.go('/exercises/${e.exerciseId}'),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 52),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: scheme.outlineVariant),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 13,
+                        backgroundColor: scheme.secondaryContainer,
+                        child: Text(
+                          '${i + 1}',
+                          style: text.labelMedium?.copyWith(
+                            color: scheme.onSecondaryContainer,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(e.exerciseName, style: text.titleSmall),
+                            Text(
+                              [
+                                e.targetLabelIn(unit),
+                                if (e.sides != 'both_together')
+                                  sidesLabel(e.sides),
+                                if (e.notes != null) e.notes!,
+                              ].join(' · '),
+                              style: text.bodyMedium?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
               ),
           ],
         ),

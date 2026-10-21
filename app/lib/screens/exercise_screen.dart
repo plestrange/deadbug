@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
 import '../models/exercise.dart';
+import '../progress/progress.dart';
+import '../progress/progress_screen.dart' show Sparkline;
 import '../providers.dart';
 import 'common.dart';
 
@@ -68,25 +70,27 @@ class ExerciseScreen extends ConsumerWidget {
             const SizedBox(height: 16),
             _NoteCard(exercise: ex),
             const SizedBox(height: 8),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.show_chart),
-                title: const Text('My progress'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.go('/exercises/${ex.id}/progress'),
-              ),
-            ),
-            const SizedBox(height: 16),
+            _ProgressCard(exercise: ex),
+            const SizedBox(height: 20),
             Text('How to', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             if (ex.instructions == null)
               const Text('No instructions yet.')
             else
-              for (final (i, step) in ex.instructions!.split('\n').indexed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text('${i + 1}. $step'),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, step)
+                          in ex.instructions!.split('\n').indexed)
+                        _Step(number: i + 1, text: step),
+                    ],
+                  ),
                 ),
+              ),
           ],
         ),
       ),
@@ -156,4 +160,80 @@ class _NoteCard extends ConsumerWidget {
       onTap: () => _edit(context, ref),
     ),
   );
+}
+
+/// Your best and trend for this exercise, opening its progress page.
+class _ProgressCard extends ConsumerWidget {
+  const _ProgressCard({required this.exercise});
+
+  final Exercise exercise;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final progress = ref
+        .watch(progressProvider)
+        .value
+        ?.where((p) => p.exerciseId == exercise.id)
+        .firstOrNull;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        leading: const Icon(Icons.show_chart),
+        title: const Text('My progress'),
+        subtitle: progress == null
+            ? null
+            : Text('Best ${progress.format(progress.best)}'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (progress != null)
+              SizedBox(width: 72, height: 24, child: Sparkline(progress)),
+            const SizedBox(width: 8),
+            Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+          ],
+        ),
+        titleTextStyle: text.titleMedium,
+        onTap: () => context.go('/exercises/${exercise.id}/progress'),
+      ),
+    );
+  }
+}
+
+/// One numbered step of the instructions.
+class _Step extends StatelessWidget {
+  const _Step({required this.number, required this.text});
+
+  final int number;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final styles = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 12,
+            backgroundColor: scheme.secondaryContainer,
+            child: Text(
+              '$number',
+              style: styles.labelMedium?.copyWith(
+                color: scheme.onSecondaryContainer,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, style: styles.bodyLarge)),
+        ],
+      ),
+    );
+  }
 }

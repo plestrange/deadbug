@@ -1,4 +1,4 @@
-import '../editor/draft.dart' show formatWeight;
+import '../editor/draft.dart' show showWeight;
 
 /// A workout plan version, with its blocks and exercises.
 class WorkoutSummary {
@@ -118,14 +118,18 @@ class BlockExercise {
   final String? notes;
 
   /// e.g. "10–15 reps", "30 s", "8 reps · 20 s"
-  String get targetLabel {
+  String get targetLabel => targetLabelIn(null);
+
+  /// The target with its weight shown in [unit], when given.
+  String targetLabelIn(String? unit) {
     final parts = [
       if (targetReps != null)
         targetRepsMax != null
             ? '$targetReps–$targetRepsMax reps'
             : '$targetReps reps',
       if (targetDurationS != null) '$targetDurationS s',
-      if (targetWeight != null) formatWeight(targetWeight!, targetWeightUnit!),
+      if (targetWeight != null)
+        showWeight(targetWeight!, targetWeightUnit!, unit),
     ];
     return parts.isEmpty ? 'No target' : parts.join(' · ');
   }

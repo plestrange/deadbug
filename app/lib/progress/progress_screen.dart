@@ -33,9 +33,9 @@ class ProgressScreen extends ConsumerWidget {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 800),
-                    child: ListView.separated(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       itemCount: exercises.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (context, i) => _ExerciseRow(exercises[i]),
                     ),
                   ),
@@ -54,27 +54,62 @@ class _ExerciseRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = MaterialLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
     final last = progress.points.last;
-    return ListTile(
-      title: Text(progress.name),
-      subtitle: Text(
-        'Best ${progress.format(progress.best)} · '
-        'last ${l10n.formatShortMonthDay(last.startedAt.toLocal())}',
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            progress.format(last.value),
-            style: Theme.of(context).textTheme.titleMedium,
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.go('/progress/${progress.exerciseId}'),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 68),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(progress.name, style: text.titleMedium),
+                      Text(
+                        'Best ${progress.format(progress.best)} · '
+                        'last ${l10n.formatShortMonthDay(last.startedAt.toLocal())}',
+                        style: text.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          progress.format(last.value),
+                          style: text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        TrendIcon(progress.trend),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    SizedBox(width: 72, height: 22, child: Sparkline(progress)),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 4),
-          TrendIcon(progress.trend),
-          const SizedBox(width: 12),
-          SizedBox(width: 64, height: 28, child: Sparkline(progress)),
-        ],
+        ),
       ),
-      onTap: () => context.go('/progress/${progress.exerciseId}'),
     );
   }
 }
