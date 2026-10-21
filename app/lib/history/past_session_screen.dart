@@ -31,9 +31,14 @@ class PastSessionScreen extends ConsumerWidget {
       body: AsyncBody(
         value: session,
         onRetry: () => ref.invalidate(pastSessionProvider(id)),
-        builder: (s) => ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [PastSessionDetails(s)],
+        builder: (s) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              children: [PastSessionDetails(s)],
+            ),
+          ),
         ),
       ),
     );
@@ -48,15 +53,10 @@ class PastSessionPane extends ConsumerWidget {
   final String id;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Card.outlined(
+  Widget build(BuildContext context, WidgetRef ref) => Card(
     margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-    // Brighter than the default outlineVariant, which is faint in dark mode.
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(color: Theme.of(context).colorScheme.outline),
-    ),
     child: Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      padding: const EdgeInsets.only(top: 8, bottom: 8),
       child: AsyncBody(
         value: ref.watch(pastSessionProvider(id)),
         onRetry: () => ref.invalidate(pastSessionProvider(id)),
@@ -70,7 +70,7 @@ class PastSessionPane extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       s.name,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
                   IconButton(
@@ -81,7 +81,9 @@ class PastSessionPane extends ConsumerWidget {
                 ],
               ),
             ),
-            PastSessionDetails(s, showDate: false), // it's in the day heading
+            // The date is in the day heading; inside a card, blocks are
+            // sections rather than cards of their own.
+            PastSessionDetails(s, showDate: false, inCard: true),
           ],
         ),
       ),
@@ -90,72 +92,185 @@ class PastSessionPane extends ConsumerWidget {
 }
 
 class PastSessionDetails extends StatelessWidget {
-  const PastSessionDetails(this.session, {super.key, this.showDate = true});
+  const PastSessionDetails(
+    this.session, {
+    super.key,
+    this.showDate = true,
+    this.inCard = false,
+  });
 
   final Session session;
   final bool showDate;
+
+  /// Already inside a card: no summary card, and blocks as plain sections.
+  final bool inCard;
 
   @override
   Widget build(BuildContext context) {
     final l10n = MaterialLocalizations.of(context);
     final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final muted = text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
     final started = session.startedAt.toLocal();
     final minutes = session.endedAt?.difference(session.startedAt).inMinutes;
     final names = {
       for (final b in session.blocks)
         for (final e in b.exercises) e.id: e.exerciseName,
     };
-    return Column(
+    final exercises = [
+      for (final b in session.blocks)
+        for (final e in b.exercises)
+          if (e.status != 'swapped_out') e,
+    ];
+    final exercisesDone = exercises.where((e) => e.status == 'done').length;
+    final when = [
+      if (showDate) l10n.formatFullDate(started),
+      l10n.formatTimeOfDay(TimeOfDay.fromDateTime(started)),
+    ].join(' · ');
+
+    Widget stat(String value, String label) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value, style: text.headlineSmall),
+          Text(
+            label,
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+
+    final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Text(
-            [
-              if (showDate) l10n.formatFullDate(started),
-              l10n.formatTimeOfDay(TimeOfDay.fromDateTime(started)),
-              if (minutes != null && minutes > 0) '$minutes min',
-            ].join(' · '),
-            style: text.bodyMedium,
+        Text(when, style: inCard ? muted : text.titleSmall),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            stat(
+              minutes != null && minutes > 0 ? '$minutes min' : '–',
+              'Time',
+            ),
+            stat('$exercisesDone of ${exercises.length}', 'Exercises'),
+            stat('${session.setsLogged}', 'Sets'),
+          ],
+        ),
+      ],
+    );
+
+    Widget block(SessionBlock block) {
+      final rows = [
+        for (final e in block.exercises)
+          Container(
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: scheme.outlineVariant)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  switch (e.status) {
+                    'done' => Icons.check_circle,
+                    'skipped' || 'swapped_out' => Icons.remove_circle_outline,
+                    _ => Icons.radio_button_unchecked,
+                  },
+                  size: 22,
+                  color: e.status == 'done'
+                      ? scheme.primary
+                      : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        e.exerciseName,
+                        style: text.titleSmall?.copyWith(
+                          decoration: isActive(e)
+                              ? null
+                              : TextDecoration.lineThrough,
+                        ),
+                      ),
+                      Text(
+                        [
+                          if (names[e.replacesSessionExerciseId]
+                              case final name?)
+                            'In place of $name',
+                          describeSets(e),
+                        ].join(' · '),
+                        style: muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ];
+      final header = Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Text(
+          '${block.name} · ${block.rounds} '
+          '${block.flow == 'circuit' ? 'rounds' : 'sets each'}',
+          style: text.titleSmall?.copyWith(
+            color: inCard ? scheme.onSurfaceVariant : null,
           ),
         ),
+      );
+      final content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [header, ...rows],
+      );
+      return inCard
+          ? content
+          : Card(
+              margin: const EdgeInsets.only(top: 12),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: content,
+              ),
+            );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (inCard)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: summary,
+          )
+        else
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: summary,
+            ),
+          ),
         if (session.notes case final notes?)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Text(notes),
-          ),
-        for (final block in session.blocks) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-            child: Text(
-              '${block.name} · ${block.rounds} '
-              '${block.flow == 'circuit' ? 'rounds' : 'sets each'}',
-              style: text.titleSmall,
+            padding: inCard
+                ? const EdgeInsets.fromLTRB(16, 8, 16, 0)
+                : const EdgeInsets.only(top: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.sticky_note_2_outlined,
+                  size: 20,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(notes, style: text.bodyLarge)),
+              ],
             ),
           ),
-          for (final e in block.exercises)
-            ListTile(
-              dense: true,
-              leading: Icon(switch (e.status) {
-                'done' => Icons.check_circle,
-                'skipped' || 'swapped_out' => Icons.remove_circle_outline,
-                _ => Icons.radio_button_unchecked,
-              }),
-              title: Text(
-                e.exerciseName,
-                style: isActive(e)
-                    ? null
-                    : const TextStyle(decoration: TextDecoration.lineThrough),
-              ),
-              subtitle: Text(
-                [
-                  if (names[e.replacesSessionExerciseId] case final name?)
-                    'In place of $name',
-                  describeSets(e),
-                ].join(' · '),
-              ),
-            ),
-        ],
+        for (final b in session.blocks) block(b),
       ],
     );
   }
