@@ -179,7 +179,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   ].join(' · ');
 
   Future<void> _swap(SessionExercise original) async {
-    final picked = await pickExercise(context);
+    final picked = await pickExercise(
+      context,
+      title: 'Swap ${original.exerciseName} for…',
+      note: 'Today only. ${_session!.name} stays the same.',
+    );
     if (picked == null) return;
     _timer?.cancel();
     await _change(
