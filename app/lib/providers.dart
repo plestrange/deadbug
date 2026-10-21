@@ -50,6 +50,19 @@ final workoutsProvider = FutureProvider<List<WorkoutSummary>>((ref) async {
   return [for (final w in json) WorkoutSummary.fromJson(w)];
 });
 
+/// Your archived workouts, for bringing one back. Needs signal.
+final archivedWorkoutsProvider = FutureProvider<List<WorkoutSummary>>((
+  ref,
+) async {
+  final json = await ref
+      .watch(apiClientProvider)
+      .get('/workouts', query: {'include_archived': 'true'});
+  return [
+    for (final w in json as List)
+      if (w['archived_at'] != null) WorkoutSummary.fromJson(w),
+  ];
+});
+
 /// A workout version's blocks, rounds and exercises (its session template),
 /// from the phone when it's there, so the Workouts list fills in offline.
 final workoutTemplateProvider =

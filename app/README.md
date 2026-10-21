@@ -6,14 +6,15 @@ building plans). App ID `com.plestrange.deadbug`.
 So far:
 - **Workouts:** your plans, and the workout builder (new, edit). Everything on the editor
   screen saves together as a new version; editing a shared block updates the other
-  workouts using it, unless you make a separate copy.
+  workouts using it, unless you make a separate copy. Archive a workout to hide it from the
+  list (it's kept, under Archived), or delete it; history keeps the sessions that used it.
 - **Exercises:** search the library, view instructions, add your own note. New custom
   exercises can be created from the builder's exercise picker.
 
 - **Running a workout:** a guided screen, one step at a time, with automatic timers and
   sound cues that keep going with the screen locked; skip, swap and reorder on the fly.
 - **History:** finished workouts by week, or on a month calendar on wide screens. Log a past
-  workout as planned, or edit one afterwards.
+  workout as planned, edit one afterwards, or delete one (with signal).
 
 Sessions are saved on the phone first (as JSON documents via shared_preferences) and uploaded
 from an outbox when there's signal, so a workout survives losing signal or the app being

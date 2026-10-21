@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../api/api_client.dart';
 import '../models/exercise.dart';
 import '../models/workout.dart';
 import '../providers.dart';
@@ -16,6 +17,78 @@ class WorkoutScreen extends ConsumerWidget {
 
   Future<void> _start(BuildContext context, WidgetRef ref) =>
       _startWorkout(context, ref, id);
+
+  /// Archive, unarchive or delete; [action] is the API's path after the id
+  /// ('archive', 'unarchive') or 'delete'.
+  Future<void> _change(
+    BuildContext context,
+    WidgetRef ref,
+    Workout workout,
+    String action,
+  ) async {
+    if (action == 'delete' && !await _confirmDelete(context, workout)) return;
+    if (!context.mounted) return;
+    final api = ref.read(apiClientProvider);
+    // Kept, since the screen may be gone by the time the request finishes.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (action == 'delete') {
+        await api.delete('/workouts/$id');
+      } else {
+        await api.post('/workouts/$id/$action');
+      }
+    } on ApiException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e.statusCode == 0
+                ? 'No signal: try again once you\'re online.'
+                : e.message,
+          ),
+        ),
+      );
+      return;
+    }
+    container
+      ..invalidate(workoutsProvider)
+      ..invalidate(archivedWorkoutsProvider)
+      ..invalidate(workoutProvider(id));
+    if (action == 'unarchive') return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          action == 'delete'
+              ? 'Deleted ${workout.name}'
+              : 'Archived ${workout.name}',
+        ),
+      ),
+    );
+    if (context.mounted) context.go('/workouts');
+  }
+
+  Future<bool> _confirmDelete(BuildContext context, Workout workout) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Delete ${workout.name}?'),
+          content: const Text(
+            'Your history keeps the times you did it. To hide it but keep '
+            'it, archive it instead.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,6 +113,21 @@ class WorkoutScreen extends ConsumerWidget {
               icon: const Icon(Icons.edit_outlined),
               onPressed: () => context.go('/workouts/$id/edit'),
             ),
+          if (workout.value case final w? when w.isCurrent)
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (action) => _change(context, ref, w, action),
+              itemBuilder: (context) => [
+                if (w.archivedAt == null)
+                  const PopupMenuItem(value: 'archive', child: Text('Archive'))
+                else
+                  const PopupMenuItem(
+                    value: 'unarchive',
+                    child: Text('Unarchive'),
+                  ),
+                const PopupMenuItem(value: 'delete', child: Text('Delete')),
+              ],
+            ),
         ],
       ),
       body: AsyncBody(
@@ -56,6 +144,18 @@ class WorkoutScreen extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
                 children: [
+                  if (w.isCurrent && w.archivedAt != null)
+                    const Card(
+                      margin: EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: Icon(Icons.archive_outlined),
+                        title: Text('Archived'),
+                        subtitle: Text(
+                          'Not in your Workouts list. Unarchive it from the '
+                          'menu to bring it back.',
+                        ),
+                      ),
+                    ),
                   if (!w.isCurrent)
                     const Card(
                       margin: EdgeInsets.only(bottom: 12),

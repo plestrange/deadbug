@@ -40,6 +40,12 @@ class FakeServer {
         uploads[path.split('/').last] = jsonDecode(request.body);
         return http.Response(request.body, 200);
       }
+      if (request.method == 'DELETE' && path.startsWith('/sessions/')) {
+        final removed = uploads.remove(path.split('/').last);
+        return removed == null
+            ? http.Response('{"detail": "Session not found"}', 404)
+            : http.Response('', 204);
+      }
       return http.Response('{"detail": "unexpected"}', 500);
     }),
   );
@@ -241,6 +247,41 @@ void main() {
     await repo.sync();
     expect(server.uploads.keys, [session.id]);
     expect(await repo.pending(), isEmpty);
+  });
+
+  test('deleting a session removes it from the server and the phone', () async {
+    final session = await repo.start('w1');
+    await repo.sync();
+    expect(server.uploads.keys, [session.id]);
+
+    await repo.delete(session.id);
+    expect(server.uploads, isEmpty);
+    expect(await repo.session(session.id), isNull);
+    expect(await repo.pending(), isEmpty);
+  });
+
+  test('a session the server never got can be deleted', () async {
+    server.refuseWith = 409;
+    final session = await repo.start('w1');
+    await repo.sync();
+    expect((await repo.pending()).keys, [session.id]);
+
+    await repo.delete(session.id); // the server says 404
+    expect(await repo.session(session.id), isNull);
+    expect(await repo.pending(), isEmpty);
+  });
+
+  test('deleting without signal keeps the session', () async {
+    final session = await repo.start('w1');
+    await repo.sync();
+    server.online = false;
+
+    await expectLater(
+      repo.delete(session.id),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 0)),
+    );
+    expect(await repo.session(session.id), isNotNull);
+    expect(server.uploads.keys, [session.id]);
   });
 
   test('stored sessions keep their ids', () async {
