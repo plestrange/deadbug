@@ -5,8 +5,8 @@ database, how sign-in works, where secrets live, and how a change is deployed.
 
 Status as of 2026-10-20: **switched over.** The phone and the laptop (Firebase Hosting) sign in
 with Google and use the deployed API on Cloud Run with Neon; the data from the local database
-was copied across. The local setup remains for development. Still to come: automatic deploys
-(GitHub Actions). The reasons behind the choices are in
+was copied across. GitHub Actions tests every push and deploys the API and the laptop app from
+`main`. The local setup remains for development. The reasons behind the choices are in
 [requirements-and-research.md](../requirements-and-research.md); the tables are in
 [data-model.md](data-model.md).
 
@@ -53,6 +53,7 @@ flowchart LR
 | Firebase Authentication | Google sign-in; issues the ID tokens the API checks | Firebase, same GCP project |
 | Secret Manager | The database connection string, with its password | `database-url` |
 | Artifact Registry | API container images (the last 5 are kept) | repository `deadbug` |
+| GitHub Actions | Tests every push; deploys the API and the laptop app from `main` | `.github/workflows` |
 | Terraform | Creates and changes all of the above except the API image | `infra/`, state in a private bucket |
 
 ## Saving a workout
@@ -130,6 +131,7 @@ Terraform).
 | Neon API key (for Terraform) | `~/.config/deadbug/neon_api_key`, readable only by its owner | No |
 | GCP project, Neon organization, Android fingerprints | `infra/terraform.tfvars` | No (`terraform.tfvars.example` is) |
 | Terraform state bucket name | `infra/backend.hcl` | No (`backend.hcl.example` is) |
+| Deploy settings for GitHub Actions (project, registry, deployer, `prod.json`) | GitHub repository variables | No. None is a credential; deploys sign in through Workload Identity Federation |
 | Local dev key and database URL | `api/.env`, `app/dev.json`, `app/dev-phone.json` | No (`dev.example.json` is) |
 | API settings (all `DEADBUG_*`) | Environment variables; defaults in `api/src/deadbug_api/config.py` | Defaults only |
 | App settings (`API_BASE_URL`, …) | Compiled in at build time with `--dart-define-from-file` | Example only |
@@ -139,20 +141,36 @@ open-sourcing it straightforward.
 
 ## Deploying a change
 
-**Infrastructure** (stage 2): `terraform plan -out=change.tfplan`, review, then
-`terraform apply change.tfplan`. See [infra/README.md](../infra/README.md).
+Pushing to `main` is the usual way. GitHub Actions runs a workflow for each part that changed:
 
-Each is one command (see [api/README.md](../api/README.md) and [app/README.md](../app/README.md)):
+```mermaid
+flowchart LR
+    push["push to main"] --> api{"api/ changed?"} & app{"app/ changed?"}
+    api -- yes --> at["ruff + pytest<br/>(with Postgres)"] --> ad["api/deploy.sh"]
+    app -- yes --> pt["flutter analyze<br/>+ flutter test"] --> pd["app/tool/deploy_web.sh"]
+```
+
+Pull requests get the tests only. A deploy signs in to Google Cloud as the `deadbug-deployer`
+service account through Workload Identity Federation: GitHub's short-lived token for the run is
+exchanged for a Google one, so no key is stored, and only this repository's `main` branch is
+accepted. The deployer can push images, read `database-url` (for migrations), deploy the
+Cloud Run service and publish to Hosting, and nothing else (`infra/ci.tf`). The workflows get
+the project, registry, API address and `prod.json` from repository variables, which
+`infra/set_github_variables.sh` sets from Terraform's outputs.
+
+**Infrastructure** is never changed by a workflow: `terraform plan -out=change.tfplan`, review,
+then `terraform apply change.tfplan`, from the Mac. See [infra/README.md](../infra/README.md).
+
+What each deploy does (the scripts also run from the Mac; see [api/README.md](../api/README.md)
+and [app/README.md](../app/README.md)):
 
 | What changed | How it goes out |
 |---|---|
 | API code | Build the image from `api/Dockerfile`, push it to Artifact Registry, run the database migrations (Alembic), then point Cloud Run at the new image. Cloud Run switches over with no downtime |
 | Database tables | An Alembic migration in `api/migrations`, run as part of the API deploy |
 | Laptop app | `app/tool/deploy_web.sh`: builds with `prod.json` and publishes to Firebase Hosting |
-| Phone app | Build the APK with `prod.json` and install it over the old one (`adb install -r`), which keeps the phone's data, including anything still waiting to upload |
+| Phone app | By hand: build the APK with `prod.json` and install it over the old one (`adb install -r`), which keeps the phone's data, including anything still waiting to upload |
 
-Later (stage 7, optional), GitHub Actions does the API and web deploys on each push to `main`,
-signing in to Google Cloud with Workload Identity Federation instead of a stored key.
 
 ## Local and deployed, side by side
 

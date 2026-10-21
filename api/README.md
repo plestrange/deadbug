@@ -71,15 +71,19 @@ test's changes. `test_migrations.py` fails if a model changes without a matching
 
 ## Deploying
 
+A push to `main` that changes `api/` is tested and then deployed by GitHub Actions
+(`.github/workflows/api.yml`), which runs `deploy.sh`. To deploy from the Mac instead:
+
 ```sh
 ./deploy.sh           # build, push, migrate Neon, switch Cloud Run to the new image
 ./deploy.sh --seed    # also load or refresh the built-in exercise library
 ```
 
 The image is built for Cloud Run's x86-64 machines (`linux/amd64`) and tagged with the git
-commit (`-dirty` if there are uncommitted changes in `api/`). Migrations run from the Mac
-against Neon, using the connection string in Secret Manager, before the new code goes live.
-The project and registry come from Terraform's outputs (`../infra`).
+commit (`-dirty` if there are uncommitted changes in `api/`). Migrations run from wherever
+`deploy.sh` runs, against Neon, using the connection string in Secret Manager, before the new code goes live.
+The registry and API address come from Terraform's outputs (`../infra`), or from
+`IMAGE_REPOSITORY` and `API_URL` in GitHub Actions. Seeding is only ever done by hand.
 
 ## Configuration
 

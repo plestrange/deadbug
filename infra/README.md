@@ -8,6 +8,8 @@ Terraform for everything the deployed app runs on:
 - **Secret Manager** secret `database-url`, read by the API at startup.
 - **Firebase**: the project, Authentication (Identity Platform), and the web and Android
   apps. Hosting serves the laptop's web build from the default site.
+- **Deploys from GitHub Actions**: the `deadbug-deployer` service account, which this
+  repository's `main` branch signs in as through Workload Identity Federation (`ci.tf`).
 
 Expected cost is about $0/month at one person's use; the project has a $5/month budget alert.
 
@@ -23,6 +25,8 @@ Expected cost is about $0/month at one person's use; the project has a $5/month 
 5. Copy `terraform.tfvars.example` to `terraform.tfvars` and `backend.hcl.example` to
    `backend.hcl`, and fill them in. Neither is committed.
 6. `terraform init -backend-config=backend.hcl`
+7. After the first apply: `./set_github_variables.sh`, which gives the GitHub Actions
+   deploys their settings (rerun it when an output or `app/prod.json` changes).
 
 ## Changing it
 

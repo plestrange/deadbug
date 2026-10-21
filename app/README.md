@@ -49,6 +49,9 @@ flutter build apk --debug --dart-define-from-file=prod.json
 adb install -r build/app/outputs/flutter-apk/app-debug.apk   # -r keeps the phone's data
 ```
 
+A push to `main` that changes `app/` is tested and the laptop app published by GitHub Actions
+(`.github/workflows/app.yml`). The phone app is always installed by hand.
+
 Never use `flutter install` to update the phone: it uninstalls first, deleting anything not
 yet uploaded.
 

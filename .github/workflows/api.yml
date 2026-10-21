@@ -1,0 +1,67 @@
+# Tests the API on every push and pull request that touches it; on main, then deploys it
+# (api/deploy.sh: build and push the image, migrate Neon, switch Cloud Run over).
+name: API
+
+on:
+  push:
+    branches: [main]
+    paths: [api/**, .github/workflows/api.yml]
+  pull_request:
+    paths: [api/**, .github/workflows/api.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: api
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres: # as in docker-compose.yml, which the tests' default settings expect
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: deadbug
+          POSTGRES_PASSWORD: deadbug
+          POSTGRES_DB: deadbug
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U deadbug -d deadbug"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: 0.12.13
+          cache-dependency-glob: api/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    concurrency: deploy-api # one at a time, in order
+    permissions:
+      contents: read
+      id-token: write # to sign in to Google Cloud (Workload Identity Federation)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: 0.12.13
+          cache-dependency-glob: api/uv.lock
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - run: ./deploy.sh
+        env:
+          IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
+          API_URL: ${{ vars.API_URL }}

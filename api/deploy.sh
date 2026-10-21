@@ -5,8 +5,8 @@
 #   ./deploy.sh --seed    # also load or refresh the built-in exercise library
 #
 # Needs: docker, gcloud (signed in), terraform (initialised in ../infra), uv.
-# The project, region and registry come from Terraform's outputs, so nothing here names
-# an account.
+# The registry and API address come from Terraform's outputs, so nothing here names an
+# account. GitHub Actions, which has no Terraform state, sets IMAGE_REPOSITORY and API_URL.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -14,7 +14,7 @@ seed=false
 [[ "${1:-}" == "--seed" ]] && seed=true
 
 infra=../infra
-repository=$(terraform -chdir="$infra" output -raw image_repository)
+repository=${IMAGE_REPOSITORY:-$(terraform -chdir="$infra" output -raw image_repository)}
 region=$(cut -d- -f1-2 <<<"$repository")              # us-west1-docker… → us-west1
 project=$(cut -d/ -f2 <<<"$repository")
 tag=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . || echo "-dirty")
@@ -38,5 +38,5 @@ echo "==> Deploying to Cloud Run"
 gcloud run deploy deadbug-api --image="$image" --region="$region" --project="$project" --quiet
 
 echo "==> Checking it"
-url=$(terraform -chdir="$infra" output -raw api_url)
+url=${API_URL:-$(terraform -chdir="$infra" output -raw api_url)}
 curl -fsS "$url/health" && echo

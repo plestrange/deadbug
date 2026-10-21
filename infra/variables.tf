@@ -31,3 +31,8 @@ variable "android_sha1_hashes" {
   type        = list(string)
   default     = []
 }
+
+variable "github_repository" {
+  description = "The GitHub repository (owner/name) whose main branch may deploy."
+  type        = string
+}
