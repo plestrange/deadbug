@@ -10,9 +10,15 @@ So far:
 - **Exercises:** search the library, view instructions, add your own note. New custom
   exercises can be created from the builder's exercise picker.
 
-Workout logging is in progress. Sessions are saved on the phone first (as JSON documents via
-shared_preferences) and uploaded from an outbox when there's signal, so a workout survives
-losing signal or the app being killed. Workouts seen once with signal can start offline.
+- **Running a workout:** a guided screen, one step at a time, with automatic timers and
+  sound cues that keep going with the screen locked; skip, swap and reorder on the fly.
+- **History:** finished workouts by week, or on a month calendar on wide screens. Log a past
+  workout as planned, or edit one afterwards.
+
+Sessions are saved on the phone first (as JSON documents via shared_preferences) and uploaded
+from an outbox when there's signal, so a workout survives losing signal or the app being
+killed. Workouts seen once with signal can start offline. See
+[../docs/architecture.md](../docs/architecture.md) for how this fits with the API.
 
 ## Run it
 
@@ -51,6 +57,8 @@ dart format lib test
 | `lib/providers.dart` | Riverpod providers that load data |
 | `lib/screens/` | One file per screen |
 | `lib/editor/` | The workout builder: editable drafts, pickers, the editor screen |
-| `lib/sessions/` | Workouts as performed: the session model, local storage and the upload outbox |
+| `lib/sessions/` | Workouts as performed: the session model, the step-by-step flow, local storage, the upload outbox, and the workout screen |
+| `lib/timer/` | The automatic timer, sound cues, and keeping it running with the screen locked |
+| `lib/history/` | History (week list and calendar), logging and editing past workouts |
 | `lib/router.dart` | Routes and the bottom tabs (go_router) |
 | `lib/names.dart` | Exercise name matching, the Dart twin of the API's |

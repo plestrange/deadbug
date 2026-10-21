@@ -22,3 +22,6 @@ __pycache__/
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+backend.hcl
+!backend.hcl.example
+*.tfplan

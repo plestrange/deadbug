@@ -1,0 +1,2 @@
+# Copy to backend.hcl (not committed): the bucket holding Terraform's state.
+bucket = "your-gcp-project-id-tfstate"
