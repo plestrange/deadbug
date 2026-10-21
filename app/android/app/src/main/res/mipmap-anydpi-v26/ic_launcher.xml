@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8+: the launcher crops the beetle (foreground) on its dark ground
+     (background) to its own shape. Older Android uses mipmap-*/ic_launcher.png.
+     Source: app/icon/dead_bug_icon_foreground.svg -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>
