@@ -159,14 +159,16 @@ class NumberCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     hint ?? '',
-                    textAlign: trailing == null ? TextAlign.end : TextAlign.start,
+                    textAlign: trailing == null
+                        ? TextAlign.end
+                        : TextAlign.start,
                     overflow: TextOverflow.ellipsis,
                     style: text.bodyMedium?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ),
-                if (trailing != null) trailing!,
+                ?trailing,
               ],
             ),
             const SizedBox(height: 10),
