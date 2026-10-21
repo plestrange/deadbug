@@ -6,6 +6,7 @@ import '../auth/auth.dart';
 import '../providers.dart';
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
+import '../theme_mode.dart';
 import 'common.dart';
 
 class WorkoutsScreen extends ConsumerWidget {
@@ -19,7 +20,7 @@ class WorkoutsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Workouts'),
-        actions: [if (email != null) _AccountMenu(email)],
+        actions: [_AccountMenu(email)],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.go('/workouts/new'),
@@ -78,20 +79,48 @@ class _ResumeCard extends StatelessWidget {
   );
 }
 
-/// Who's signed in, and signing out.
-class _AccountMenu extends StatelessWidget {
+/// Who's signed in, the theme, and signing out. Dev builds have no sign-in.
+class _AccountMenu extends ConsumerWidget {
   const _AccountMenu(this.email);
 
-  final String email;
+  final String? email;
+
+  static const _signOut = 'sign-out';
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<String>(
-    tooltip: 'Account',
-    icon: const Icon(Icons.account_circle_outlined),
-    onSelected: (_) => signOut(),
-    itemBuilder: (context) => [
-      PopupMenuItem(enabled: false, child: Text('Signed in as $email')),
-      const PopupMenuItem(value: 'sign-out', child: Text('Sign out')),
-    ],
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    return PopupMenuButton<String>(
+      tooltip: email == null ? 'Settings' : 'Account',
+      icon: Icon(
+        email == null ? Icons.settings_outlined : Icons.account_circle_outlined,
+      ),
+      onSelected: (value) => value == _signOut
+          ? signOut()
+          : ref
+                .read(themeModeProvider.notifier)
+                .set(ThemeMode.values.byName(value)),
+      itemBuilder: (context) => [
+        if (email != null) ...[
+          PopupMenuItem(enabled: false, child: Text('Signed in as $email')),
+          const PopupMenuDivider(),
+        ],
+        const PopupMenuItem(enabled: false, child: Text('Theme')),
+        for (final (option, label) in [
+          (ThemeMode.system, 'System'),
+          (ThemeMode.light, 'Light'),
+          (ThemeMode.dark, 'Dark'),
+        ])
+          CheckedPopupMenuItem(
+            value: option.name,
+            checked: mode == option,
+            child: Text(label),
+          ),
+        if (email != null) ...[
+          const PopupMenuDivider(),
+          const PopupMenuItem(value: _signOut, child: Text('Sign out')),
+        ],
+      ],
+    );
+  }
 }
