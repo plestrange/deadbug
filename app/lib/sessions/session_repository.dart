@@ -85,6 +85,19 @@ class SessionRepository {
     }
   }
 
+  /// A workout version's template, for showing what's in it: the phone's
+  /// copy if it has one (a version never changes), else fetched and kept.
+  /// Null when it's neither on the phone nor reachable.
+  Future<Map<String, dynamic>?> templateFor(String workoutId) async {
+    final cached = await _store.template(workoutId);
+    if (cached != null) return cached;
+    try {
+      return await _template(workoutId);
+    } on CantStart {
+      return null;
+    }
+  }
+
   /// Cache templates for these workout versions, so they can start offline.
   /// Best effort: stops quietly at the first failure.
   Future<void> cacheTemplates(Iterable<String> workoutIds) async {

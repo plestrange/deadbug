@@ -49,6 +49,13 @@ final workoutsProvider = FutureProvider<List<WorkoutSummary>>((ref) async {
   return [for (final w in json) WorkoutSummary.fromJson(w)];
 });
 
+/// A workout version's blocks, rounds and exercises (its session template),
+/// from the phone when it's there, so the Workouts list fills in offline.
+final workoutTemplateProvider =
+    FutureProvider.family<Map<String, dynamic>?, String>(
+      (ref, id) => ref.watch(sessionRepositoryProvider).templateFor(id),
+    );
+
 final workoutProvider = FutureProvider.family<Workout, String>((ref, id) async {
   final json = await ref.watch(apiClientProvider).get('/workouts/$id');
   return Workout.fromJson(json);
