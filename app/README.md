@@ -37,6 +37,11 @@ flutter run -d web-server --web-port 5050 --dart-define-from-file=dev.json
 
 Avoid port 5000 on a Mac (AirPlay uses it).
 
+## App icon
+
+The icon's SVG sources and the script that renders its Android and web PNGs are in
+[icon/](icon/README.md).
+
 ## Production
 
 Production builds sign in with Google and use the deployed API. Their settings are in
