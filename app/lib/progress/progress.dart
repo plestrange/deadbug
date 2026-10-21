@@ -81,14 +81,14 @@ class ExerciseProgress {
 
   /// e.g. "15 reps", "45 s", "35 lb"
   String format(double value) => switch (measure) {
-    'weight' => formatWeight(value, weightUnit ?? 'kg'),
+    'weight' => formatWeight(value, weightUnit ?? 'lb'),
     'duration' => '${value.round()} s',
     _ => '${value.round()} reps',
   };
 
   /// What the chart's numbers are in.
   String get unitLabel => switch (measure) {
-    'weight' => weightUnit ?? 'kg',
+    'weight' => weightUnit ?? 'lb',
     'duration' => 'seconds',
     _ => 'reps',
   };

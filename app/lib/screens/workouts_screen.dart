@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../api/api_client.dart';
 import '../auth/auth.dart';
 import '../history/history.dart' show historyProvider;
 import '../models/workout.dart';
@@ -316,7 +317,8 @@ class _ResumeCard extends StatelessWidget {
   }
 }
 
-/// Who's signed in, the theme, and signing out. Dev builds have no sign-in.
+/// Who's signed in, the theme, weight units, and signing out. Dev builds have
+/// no sign-in.
 class _AccountMenu extends ConsumerWidget {
   const _AccountMenu(this.email);
 
@@ -324,19 +326,48 @@ class _AccountMenu extends ConsumerWidget {
 
   static const _signOut = 'sign-out';
 
+  /// Save the account's weight unit: what new weights start in, on every
+  /// device. Weights already logged keep the unit they were entered in.
+  Future<void> _setUnit(
+    BuildContext context,
+    WidgetRef ref,
+    String unit,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(apiClientProvider).patch('/me', {
+        'default_weight_unit': unit,
+      });
+      ref.invalidate(meProvider);
+    } on ApiException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e.statusCode == 0
+                ? 'No signal: change units once you\'re online.'
+                : e.message,
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(themeModeProvider);
+    final unit = ref.watch(meProvider).value?['default_weight_unit'] as String?;
     return PopupMenuButton<String>(
       tooltip: email == null ? 'Settings' : 'Account',
       icon: Icon(
         email == null ? Icons.settings_outlined : Icons.account_circle_outlined,
       ),
-      onSelected: (value) => value == _signOut
-          ? signOut()
-          : ref
-                .read(themeModeProvider.notifier)
-                .set(ThemeMode.values.byName(value)),
+      onSelected: (value) => switch (value) {
+        _signOut => signOut(),
+        'lb' || 'kg' => _setUnit(context, ref, value),
+        _ => ref
+            .read(themeModeProvider.notifier)
+            .set(ThemeMode.values.byName(value)),
+      },
       itemBuilder: (context) => [
         if (email != null) ...[
           PopupMenuItem(enabled: false, child: Text('Signed in as $email')),
@@ -351,6 +382,17 @@ class _AccountMenu extends ConsumerWidget {
           CheckedPopupMenuItem(
             value: option.name,
             checked: mode == option,
+            child: Text(label),
+          ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(enabled: false, child: Text('Weight units')),
+        for (final (option, label) in [
+          ('lb', 'Pounds (lb)'),
+          ('kg', 'Kilograms (kg)'),
+        ])
+          CheckedPopupMenuItem(
+            value: option,
+            checked: unit == option,
             child: Text(label),
           ),
         if (email != null) ...[

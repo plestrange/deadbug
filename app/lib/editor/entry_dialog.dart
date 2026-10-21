@@ -70,7 +70,7 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
   String get _unit =>
       _weightUnit ??
       (ref.read(meProvider).value?['default_weight_unit'] as String?) ??
-      'kg';
+      'lb';
 
   Widget _number(
     TextEditingController controller,

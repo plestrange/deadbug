@@ -23,7 +23,7 @@ class Session {
     this.resumeRound,
     this.resumeSide,
     this.notes,
-    this.defaultWeightUnit = 'kg',
+    this.defaultWeightUnit = 'lb',
   });
 
   /// Copy a template into a new, running session.
@@ -34,7 +34,7 @@ class Session {
         name: template['name'],
         status: 'in_progress',
         startedAt: (now ?? DateTime.now()).toUtc(),
-        defaultWeightUnit: template['default_weight_unit'] ?? 'kg',
+        defaultWeightUnit: template['default_weight_unit'] ?? 'lb',
         blocks: [
           for (final b in template['blocks'] as List)
             SessionBlock.fromJson({...b, 'id': newId()}),
@@ -52,7 +52,7 @@ class Session {
     resumeRound: json['resume_round'],
     resumeSide: json['resume_side'],
     notes: json['notes'],
-    defaultWeightUnit: json['default_weight_unit'] ?? 'kg',
+    defaultWeightUnit: json['default_weight_unit'] ?? 'lb',
     blocks: [for (final b in json['blocks'] as List) SessionBlock.fromJson(b)],
   );
 

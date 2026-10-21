@@ -362,7 +362,7 @@ def test_history_counts_and_finished_filter(client: TestClient, pt: dict[str, An
 
 def test_template_brings_last_time(client: TestClient, pt: dict[str, Any]) -> None:
     t = template(client, pt)
-    assert t["default_weight_unit"] == "kg"
+    assert t["default_weight_unit"] == "lb"
     assert [e["last"] for e in t["blocks"][0]["exercises"]] == [None, None]
 
     body = start(t)
