@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../editor/draft.dart' show formatWeight;
+import '../editor/draft.dart' show convertWeight, formatWeight, showWeight;
 import '../editor/pickers.dart';
 import '../history/history.dart' show historyProvider;
 import '../models/exercise.dart' show sidesLabel;
@@ -145,7 +145,20 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Values _currentValues(WorkoutStep step) {
     if (_valuesFor == null || !_valuesFor!.sameAs(step)) {
-      _values = _session!.prefill(step);
+      final values = _session!.prefill(step);
+      // A target or last time in the other unit starts in yours, to the
+      // nearest half: 16 kg is 35.5 lb.
+      final unit = _session!.defaultWeightUnit;
+      if (values.weight != null &&
+          values.weightUnit != null &&
+          values.weightUnit != unit) {
+        values.weight =
+            (convertWeight(values.weight!, values.weightUnit!, unit) * 2)
+                .round() /
+            2;
+        values.weightUnit = unit;
+      }
+      _values = values;
       _valuesFor = step;
     }
     return _values!;
@@ -688,7 +701,7 @@ class _StepView extends StatelessWidget {
                     label: 'Weight',
                     hint: e.last?.weight == null
                         ? null
-                        : 'Last ${formatWeight(e.last!.weight!, e.last!.weightUnit ?? '')}'
+                        : 'Last ${showWeight(e.last!.weight!, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}'
                               .trim(),
                     unit: values.weightUnit,
                     value: values.weight,
@@ -1026,8 +1039,9 @@ class _RingPainter extends CustomPainter {
       old.fraction != fraction || old.color != color;
 }
 
-/// What one exercise came to today, e.g. "L 12 · R 12" or "35 lb × 10".
-String _recap(SessionExercise e) {
+/// What one exercise came to today, e.g. "L 12 · R 12" or "35 lb × 10",
+/// with weights in [unit].
+String _recap(SessionExercise e, String unit) {
   if (e.status == 'skipped') return 'Skipped';
   if (e.sets.isEmpty) return 'Not done';
   final sets = [...e.sets]
@@ -1039,7 +1053,7 @@ String _recap(SessionExercise e) {
         'right' => 'R ',
         _ => '',
       }}${[
-        if (s.weight != null) formatWeight(s.weight!, s.weightUnit!),
+        if (s.weight != null) showWeight(s.weight!, s.weightUnit!, unit),
         if (s.reps != null) '${s.reps}',
         if (s.durationS != null) '${s.durationS} s',
       ].join(' × ')}',
@@ -1136,7 +1150,7 @@ class _AllDone extends StatelessWidget {
                               : null,
                         ),
                       ),
-                      subtitle: Text(_recap(e)),
+                      subtitle: Text(_recap(e, session.defaultWeightUnit)),
                     ),
                 ],
               ),

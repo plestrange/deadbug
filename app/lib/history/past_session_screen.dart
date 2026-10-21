@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../providers.dart';
 import '../screens/common.dart';
 import '../sessions/flow.dart';
 import '../sessions/session.dart';
@@ -91,7 +92,7 @@ class PastSessionPane extends ConsumerWidget {
   );
 }
 
-class PastSessionDetails extends StatelessWidget {
+class PastSessionDetails extends ConsumerWidget {
   const PastSessionDetails(
     this.session, {
     super.key,
@@ -106,7 +107,8 @@ class PastSessionDetails extends StatelessWidget {
   final bool inCard;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unit = ref.watch(weightUnitProvider).value;
     final l10n = MaterialLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
@@ -199,7 +201,7 @@ class PastSessionDetails extends StatelessWidget {
                           if (names[e.replacesSessionExerciseId]
                               case final name?)
                             'In place of $name',
-                          describeSets(e),
+                          describeSets(e, unit: unit),
                         ].join(' · '),
                         style: muted,
                       ),

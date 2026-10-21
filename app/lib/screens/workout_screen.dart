@@ -20,6 +20,7 @@ class WorkoutScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final workout = ref.watch(workoutProvider(id));
+    final unit = ref.watch(weightUnitProvider).value;
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
@@ -86,7 +87,7 @@ class WorkoutScreen extends ConsumerWidget {
                     ),
                   ),
                   for (final p in w.placements)
-                    _BlockCard(placement: p, workoutName: w.name),
+                    _BlockCard(placement: p, workoutName: w.name, unit: unit),
                 ],
               ),
             ),
@@ -118,10 +119,17 @@ Future<void> _startWorkout(
 /// A block: its flow and rounds, where else it's used, and its exercises
 /// with their targets.
 class _BlockCard extends StatelessWidget {
-  const _BlockCard({required this.placement, required this.workoutName});
+  const _BlockCard({
+    required this.placement,
+    required this.workoutName,
+    this.unit,
+  });
 
   final Placement placement;
   final String workoutName;
+
+  /// Your weight unit, for targets.
+  final String? unit;
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +217,7 @@ class _BlockCard extends StatelessWidget {
                             Text(e.exerciseName, style: text.titleSmall),
                             Text(
                               [
-                                e.targetLabel,
+                                e.targetLabelIn(unit),
                                 if (e.sides != 'both_together')
                                   sidesLabel(e.sides),
                                 if (e.notes != null) e.notes!,

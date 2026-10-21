@@ -6,6 +6,7 @@ import '../api/api_client.dart';
 import '../auth/auth.dart';
 import '../history/history.dart' show historyProvider;
 import '../models/workout.dart';
+import '../progress/progress.dart';
 import '../providers.dart';
 import '../sessions/flow.dart';
 import '../sessions/session.dart';
@@ -326,8 +327,9 @@ class _AccountMenu extends ConsumerWidget {
 
   static const _signOut = 'sign-out';
 
-  /// Save the account's weight unit: what new weights start in, on every
-  /// device. Weights already logged keep the unit they were entered in.
+  /// Save the account's weight unit, on every device: weights are shown in
+  /// it, and new ones start in it. Each weight keeps the unit it was
+  /// entered in underneath.
   Future<void> _setUnit(
     BuildContext context,
     WidgetRef ref,
@@ -338,7 +340,10 @@ class _AccountMenu extends ConsumerWidget {
       await ref.read(apiClientProvider).patch('/me', {
         'default_weight_unit': unit,
       });
-      ref.invalidate(meProvider);
+      ref
+        ..invalidate(meProvider)
+        ..invalidate(progressProvider)
+        ..invalidate(exerciseProgressProvider);
     } on ApiException catch (e) {
       messenger.showSnackBar(
         SnackBar(

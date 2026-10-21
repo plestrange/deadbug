@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api/api_client.dart';
 import 'models/exercise.dart';
@@ -70,4 +71,28 @@ final blocksProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
 /// Your account, including the default weight unit.
 final meProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   return await ref.watch(apiClientProvider).get('/me') as Map<String, dynamic>;
+});
+
+const _weightUnitKey = 'weight_unit';
+
+/// The unit you see weights in: your account's choice, remembered on this
+/// device so it holds without signal. Pounds until it's known.
+final weightUnitProvider = FutureProvider<String>((ref) async {
+  final prefs = SharedPreferencesAsync();
+  try {
+    final me = await ref.watch(meProvider.future);
+    final unit = me['default_weight_unit'] as String? ?? 'lb';
+    try {
+      await prefs.setString(_weightUnitKey, unit);
+    } catch (_) {
+      // Not remembered; still right while the app is open.
+    }
+    return unit;
+  } catch (_) {
+    try {
+      return await prefs.getString(_weightUnitKey) ?? 'lb';
+    } catch (_) {
+      return 'lb';
+    }
+  }
 });
