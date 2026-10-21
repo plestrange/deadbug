@@ -6,7 +6,8 @@ building plans). App ID `com.plestrange.deadbug`.
 So far:
 - **Workouts:** your plans, and the workout builder (new, edit). Everything on the editor
   screen saves together as a new version; editing a shared block updates the other
-  workouts using it, unless you make a separate copy.
+  workouts using it, unless you make a separate copy. Archive a workout to hide it from the
+  list (it's kept, under Archived), or delete it; history keeps the sessions that used it.
 - **Exercises:** search the library, view instructions, add your own note. New custom
   exercises can be created from the builder's exercise picker.
 

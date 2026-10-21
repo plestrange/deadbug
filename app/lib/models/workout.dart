@@ -19,6 +19,7 @@ class Workout {
     required this.isCurrent,
     required this.placements,
     this.notes,
+    this.archivedAt,
   });
 
   factory Workout.fromJson(Map<String, dynamic> json) => Workout(
@@ -26,6 +27,9 @@ class Workout {
     name: json['name'],
     notes: json['notes'],
     isCurrent: json['is_current'],
+    archivedAt: json['archived_at'] == null
+        ? null
+        : DateTime.parse(json['archived_at']),
     placements: [for (final p in json['blocks'] as List) Placement.fromJson(p)],
   );
 
@@ -34,6 +38,9 @@ class Workout {
   final String? notes;
   final bool isCurrent;
   final List<Placement> placements;
+
+  /// Set when it's archived: kept, but out of the Workouts list.
+  final DateTime? archivedAt;
 }
 
 /// A block's place in a workout, with the settings that belong to this workout.

@@ -38,14 +38,18 @@ class WorkoutsScreen extends ConsumerWidget {
         onRetry: () => ref.invalidate(workoutsProvider),
         builder: (list) {
           if (list.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'No workouts yet. Tap New workout to build one.',
-                  textAlign: TextAlign.center,
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+              children: const [
+                Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'No workouts yet. Tap New workout to build one.',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-              ),
+                _ArchivedSection(),
+              ],
             );
           }
           // Each workout's blocks come from its cached session template, so
@@ -75,7 +79,10 @@ class WorkoutsScreen extends ConsumerWidget {
           }
 
           return RefreshIndicator(
-            onRefresh: () => ref.refresh(workoutsProvider.future),
+            onRefresh: () {
+              ref.invalidate(archivedWorkoutsProvider);
+              return ref.refresh(workoutsProvider.future);
+            },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
               children: [
@@ -94,6 +101,7 @@ class WorkoutsScreen extends ConsumerWidget {
                       lastDone: lastDone(w),
                     ),
                   ),
+                const _ArchivedSection(),
               ],
             ),
           );
@@ -252,6 +260,36 @@ class _WorkoutCard extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Archived workouts, folded away at the end of the list. Nothing shows
+/// until they've loaded, or if there are none or there's no signal.
+class _ArchivedSection extends ConsumerWidget {
+  const _ArchivedSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final archived = ref.watch(archivedWorkoutsProvider).value ?? [];
+    if (archived.isEmpty) return const SizedBox.shrink();
+    return Theme(
+      // No divider lines above and below when it's open.
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+        leading: const Icon(Icons.archive_outlined),
+        title: Text('Archived (${archived.length})'),
+        children: [
+          for (final w in archived)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              title: Text(w.name),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.go('/workouts/${w.id}'),
+            ),
+        ],
       ),
     );
   }
