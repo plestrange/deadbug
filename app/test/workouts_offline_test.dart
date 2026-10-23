@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:deadbug/api/api_client.dart';
@@ -46,6 +47,8 @@ void main() {
     );
 
     final first = container();
+    // Riverpod pauses a stream provider nobody listens to.
+    first.listen(workoutsProvider, (_, _) {});
     expect(
       (await first.read(workoutsProvider.future)).single.name,
       'PT routine',
@@ -59,12 +62,69 @@ void main() {
 
     online = false;
     final offline = container();
+    offline.listen(workoutsProvider, (_, _) {});
     expect(
       (await offline.read(workoutsProvider.future)).single.name,
       'PT routine',
     );
     final started = await offline.read(sessionRepositoryProvider).start('w1');
     expect(started.name, 'PT routine');
+    // The saved list stays; the fetch behind it fails for want of signal.
+    await expectLater(
+      offline.read(fetchedWorkoutsProvider.future),
+      throwsA(isA<ApiException>()),
+    );
+    expect(offline.read(workoutsProvider).value?.single.name, 'PT routine');
     offline.dispose();
+  });
+
+  test('the saved list shows before a slow API answers', () async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final store = LocalStore(SharedPreferencesAsync());
+    await store.saveWorkouts([
+      {'id': 'w1', 'name': 'Saved PT', 'notes': null},
+    ]);
+    final answer = Completer<http.Response>();
+    final api = ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/workouts') return answer.future;
+        return http.Response('{"detail": "not found"}', 404);
+      }),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        localStoreProvider.overrideWithValue(store),
+      ],
+    );
+    addTearDown(container.dispose);
+    final names = <List<String>>[];
+    container.listen(workoutsProvider, (_, next) {
+      if (next case AsyncData(:final value)) {
+        names.add([for (final w in value) w.name]);
+      }
+    });
+
+    await container.read(workoutsProvider.future);
+    expect(names, [
+      ['Saved PT'],
+    ]);
+
+    answer.complete(
+      http.Response(
+        jsonEncode([
+          {'id': 'w2', 'name': 'Fresh PT', 'notes': null},
+        ]),
+        200,
+      ),
+    );
+    for (var i = 0; i < 100 && names.length < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(names.last, ['Fresh PT']);
+    expect((await store.workouts())!.single['name'], 'Fresh PT');
   });
 }

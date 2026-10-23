@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 /// A fake API: answers the exercise search and records the saved workout.
 class FakeApi {
@@ -52,21 +54,26 @@ class FakeApi {
   };
 }
 
-Widget app(FakeApi api) => ProviderScope(
-  overrides: [apiClientProvider.overrideWithValue(api.client)],
-  child: MaterialApp.router(
-    routerConfig: GoRouter(
-      initialLocation: '/new',
-      routes: [
-        GoRoute(path: '/new', builder: (_, _) => const WorkoutEditorScreen()),
-        GoRoute(
-          path: '/workouts/:id',
-          builder: (_, state) => Text('Saved ${state.pathParameters['id']}'),
-        ),
-      ],
+Widget app(FakeApi api) {
+  // The exercise picker shows the copy saved on the phone first.
+  SharedPreferencesAsyncPlatform.instance =
+      InMemorySharedPreferencesAsync.empty();
+  return ProviderScope(
+    overrides: [apiClientProvider.overrideWithValue(api.client)],
+    child: MaterialApp.router(
+      routerConfig: GoRouter(
+        initialLocation: '/new',
+        routes: [
+          GoRoute(path: '/new', builder: (_, _) => const WorkoutEditorScreen()),
+          GoRoute(
+            path: '/workouts/:id',
+            builder: (_, state) => Text('Saved ${state.pathParameters['id']}'),
+          ),
+        ],
+      ),
     ),
-  ),
-);
+  );
+}
 
 void main() {
   // Built mostly on the laptop, but it must work on the phone too.

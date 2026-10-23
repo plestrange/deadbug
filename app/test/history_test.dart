@@ -360,7 +360,8 @@ void main() {
         overrides: [
           historyProvider.overrideWith((ref) => History([])),
           workoutsProvider.overrideWith(
-            (ref) => [WorkoutSummary(id: 'w1', name: 'PT routine')],
+            (ref) =>
+                Stream.value([WorkoutSummary(id: 'w1', name: 'PT routine')]),
           ),
           sessionRepositoryProvider.overrideWithValue(repo),
         ],

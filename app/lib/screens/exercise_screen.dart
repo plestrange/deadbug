@@ -15,6 +15,7 @@ Future<void> _copy(BuildContext context, WidgetRef ref, Exercise ex) async {
     final copy = await ref
         .read(apiClientProvider)
         .post('/exercises/${ex.id}/duplicate', {});
+    ref.invalidate(fetchedExercisesProvider);
     ref.invalidate(exercisesProvider);
     if (context.mounted) context.go('/exercises/${copy['id']}/edit');
   } on ApiException catch (e) {

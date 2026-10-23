@@ -92,7 +92,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
       final json = draft.id == null
           ? await api.post('/workouts', draft.toJson())
           : await api.put('/workouts/${draft.id}', draft.toJson());
-      ref.invalidate(workoutsProvider);
+      ref.invalidate(fetchedWorkoutsProvider);
       ref.invalidate(workoutProvider);
       ref.invalidate(blocksProvider);
       _saved = jsonEncode(draft.toJson());
@@ -129,7 +129,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
     if (latest == staleId) {
       await _load(staleId);
     } else {
-      ref.invalidate(workoutsProvider);
+      ref.invalidate(fetchedWorkoutsProvider);
       context.go('/workouts/$latest/edit');
     }
   }

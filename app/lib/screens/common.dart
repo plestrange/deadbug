@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Shows a loading spinner, an error with a retry button, or the data.
+/// Shows a loading spinner, an error with a retry button, or the data. Data
+/// stays on screen while it reloads.
 class AsyncBody<T> extends StatelessWidget {
   const AsyncBody({
     super.key,
@@ -16,7 +17,6 @@ class AsyncBody<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (value) {
-    AsyncData(:final value) => builder(value),
     AsyncError(:final error) => Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -30,6 +30,7 @@ class AsyncBody<T> extends StatelessWidget {
         ),
       ),
     ),
+    _ when value.hasValue => builder(value.requireValue),
     _ => const Center(child: CircularProgressIndicator()),
   };
 }

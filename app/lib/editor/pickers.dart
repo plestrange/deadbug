@@ -53,6 +53,7 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
     final api = ref.read(apiClientProvider);
     try {
       final json = await api.post('/exercises', {'name': _search});
+      ref.invalidate(fetchedExercisesProvider);
       ref.invalidate(exercisesProvider);
       if (mounted) Navigator.pop(context, Exercise.fromJson(json));
     } on ApiException catch (e) {
@@ -91,7 +92,9 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
 
     final list = AsyncBody(
       value: results,
-      onRetry: () => ref.invalidate(exercisesProvider(_search)),
+      onRetry: () => ref
+        ..invalidate(fetchedExercisesProvider)
+        ..invalidate(exercisesProvider(_search)),
       builder: (list) {
         // Offer to create it unless the search already matches by name.
         final key = exerciseNameKey(_search);

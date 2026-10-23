@@ -65,10 +65,10 @@ void main() {
           apiClientProvider.overrideWithValue(api),
           sessionRepositoryProvider.overrideWithValue(repo),
           workoutsProvider.overrideWith(
-            (ref) => [
+            (ref) => Stream.value([
               WorkoutSummary(id: 'w1', name: 'Morning PT'),
               WorkoutSummary(id: 'w2', name: 'Lower back PT'),
-            ],
+            ]),
           ),
           unfinishedSessionsProvider.overrideWith((ref) => [paused]),
         ],
