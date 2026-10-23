@@ -77,6 +77,7 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         'instructions': _blankToNull(_instructions.text),
       });
       ref.invalidate(exerciseProvider(id));
+      ref.invalidate(fetchedExercisesProvider);
       ref.invalidate(exercisesProvider);
       if (mounted) context.pop();
     } on ApiException catch (e) {

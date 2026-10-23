@@ -8,17 +8,56 @@ import 'models/exercise.dart';
 import 'models/workout.dart';
 import 'sessions/session_repository.dart';
 
-/// Exercises matching a search ('' = all).
-final exercisesProvider = FutureProvider.family<List<Exercise>, String>((
+/// The copy saved on the phone straight away, if there is one, then [fetch]'s
+/// once the API answers. Without signal the saved copy stays.
+Stream<T> savedThenFetched<T>(
+  Future<T?> saved,
+  Future<T> Function() fetch,
+) async* {
+  final copy = await saved;
+  if (copy != null) yield copy;
+  try {
+    yield await fetch();
+  } on ApiException catch (e) {
+    if (copy == null || e.statusCode != 0) rethrow;
+  }
+}
+
+/// The fetches behind [savedThenFetched] fail straight away instead of
+/// retrying, so the saved copy just stays without signal.
+Duration? _noRetry(int retryCount, Object error) => null;
+
+/// All your exercises from the API, saved on the phone for next time.
+final fetchedExercisesProvider = FutureProvider<List<dynamic>>((ref) async {
+  final json = await ref.watch(apiClientProvider).get('/exercises') as List;
+  await ref.watch(localStoreProvider).saveExercises(json);
+  return json;
+}, retry: _noRetry);
+
+/// Exercises matching a search ('' = all). The whole list shows the saved
+/// copy first, since the API can take a few seconds to wake up.
+final exercisesProvider = StreamProvider.family<List<Exercise>, String>((
   ref,
   search,
-) async {
-  final api = ref.watch(apiClientProvider);
-  final json = await api.get(
-    '/exercises',
-    query: search.isEmpty ? null : {'search': search},
+) {
+  List<Exercise> parse(List<dynamic> json) => [
+    for (final e in json) Exercise.fromJson(e),
+  ];
+  if (search.isEmpty) {
+    return savedThenFetched(
+      ref
+          .watch(localStoreProvider)
+          .exercises()
+          .then((j) => j == null ? null : parse(j)),
+      () async => parse(await ref.watch(fetchedExercisesProvider.future)),
+    );
+  }
+  return Stream.fromFuture(
+    ref
+        .watch(apiClientProvider)
+        .get('/exercises', query: {'search': search})
+        .then((json) => parse(json as List)),
   );
-  return [for (final e in json as List) Exercise.fromJson(e)];
 });
 
 final exerciseProvider = FutureProvider.family<Exercise, String>((
@@ -29,25 +68,32 @@ final exerciseProvider = FutureProvider.family<Exercise, String>((
   return Exercise.fromJson(json);
 });
 
-/// Your workouts. With signal, also caches the list and each workout's
+/// Your workouts from the API. Also saves the list and each workout's
 /// session template, so they can be shown and started offline later.
-final workoutsProvider = FutureProvider<List<WorkoutSummary>>((ref) async {
-  final store = ref.watch(localStoreProvider);
-  List<dynamic> json;
-  try {
-    json = await ref.watch(apiClientProvider).get('/workouts') as List;
-    await store.saveWorkouts(json);
-    unawaited(
-      ref.read(sessionRepositoryProvider).cacheTemplates([
-        for (final w in json) w['id'] as String,
-      ]),
-    );
-  } on ApiException catch (e) {
-    final cached = e.statusCode == 0 ? await store.workouts() : null;
-    if (cached == null) rethrow;
-    json = cached;
-  }
-  return [for (final w in json) WorkoutSummary.fromJson(w)];
+final fetchedWorkoutsProvider = FutureProvider<List<dynamic>>((ref) async {
+  final json = await ref.watch(apiClientProvider).get('/workouts') as List;
+  await ref.watch(localStoreProvider).saveWorkouts(json);
+  unawaited(
+    ref.read(sessionRepositoryProvider).cacheTemplates([
+      for (final w in json) w['id'] as String,
+    ]),
+  );
+  return json;
+}, retry: _noRetry);
+
+/// Your workouts: the copy saved on the phone first, since the API can take
+/// a few seconds to wake up, then the API's.
+final workoutsProvider = StreamProvider<List<WorkoutSummary>>((ref) {
+  List<WorkoutSummary> parse(List<dynamic> json) => [
+    for (final w in json) WorkoutSummary.fromJson(w),
+  ];
+  return savedThenFetched(
+    ref
+        .watch(localStoreProvider)
+        .workouts()
+        .then((j) => j == null ? null : parse(j)),
+    () async => parse(await ref.watch(fetchedWorkoutsProvider.future)),
+  );
 });
 
 /// Your archived workouts, for bringing one back. Needs signal.

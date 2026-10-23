@@ -91,7 +91,7 @@ class _LogPastDialogState extends ConsumerState<_LogPastDialog> {
           children: [
             AsyncBody(
               value: workouts,
-              onRetry: () => ref.invalidate(workoutsProvider),
+              onRetry: () => ref.invalidate(fetchedWorkoutsProvider),
               builder: (list) => DropdownMenu<WorkoutSummary>(
                 expandedInsets: EdgeInsets.zero,
                 label: const Text('Workout'),

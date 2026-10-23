@@ -17,6 +17,7 @@ class LocalStore {
   static const _templatePrefix = 'template:';
   static const _outboxKey = 'outbox';
   static const _workoutsKey = 'workouts';
+  static const _exercisesKey = 'exercises';
 
   Future<Map<String, dynamic>?> _read(String key) async {
     final text = await _prefs.getString(key);
@@ -61,6 +62,16 @@ class LocalStore {
 
   Future<void> saveWorkouts(List<dynamic> workouts) =>
       _write(_workoutsKey, workouts);
+
+  // The exercise list, for showing it before the API answers
+
+  Future<List<dynamic>?> exercises() async {
+    final text = await _prefs.getString(_exercisesKey);
+    return text == null ? null : jsonDecode(text) as List<dynamic>;
+  }
+
+  Future<void> saveExercises(List<dynamic> exercises) =>
+      _write(_exercisesKey, exercises);
 
   // Outbox: session id -> the revision waiting to upload, and any error
 

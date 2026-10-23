@@ -35,7 +35,7 @@ class WorkoutsScreen extends ConsumerWidget {
       ),
       body: AsyncBody(
         value: workouts,
-        onRetry: () => ref.invalidate(workoutsProvider),
+        onRetry: () => ref.invalidate(fetchedWorkoutsProvider),
         builder: (list) {
           if (list.isEmpty) {
             return ListView(
@@ -81,7 +81,10 @@ class WorkoutsScreen extends ConsumerWidget {
           return RefreshIndicator(
             onRefresh: () {
               ref.invalidate(archivedWorkoutsProvider);
-              return ref.refresh(workoutsProvider.future);
+              // Without signal the saved list just stays.
+              return ref
+                  .refresh(fetchedWorkoutsProvider.future)
+                  .then((_) {}, onError: (_) {});
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),

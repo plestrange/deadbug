@@ -51,7 +51,7 @@ class WorkoutScreen extends ConsumerWidget {
       return;
     }
     container
-      ..invalidate(workoutsProvider)
+      ..invalidate(fetchedWorkoutsProvider)
       ..invalidate(archivedWorkoutsProvider)
       ..invalidate(workoutProvider(id));
     if (action == 'unarchive') return;

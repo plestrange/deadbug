@@ -83,7 +83,9 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
           Expanded(
             child: AsyncBody(
               value: exercises,
-              onRetry: () => ref.invalidate(exercisesProvider(_search)),
+              onRetry: () => ref
+                ..invalidate(fetchedExercisesProvider)
+                ..invalidate(exercisesProvider(_search)),
               builder: (list) {
                 final filters = <(_Filter, String)>[
                   (const _All(), 'All'),

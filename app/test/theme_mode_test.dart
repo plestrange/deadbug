@@ -28,7 +28,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          workoutsProvider.overrideWith((ref) => []),
+          workoutsProvider.overrideWith((ref) => Stream.value([])),
           unfinishedSessionsProvider.overrideWith((ref) => []),
         ],
         child: Consumer(
