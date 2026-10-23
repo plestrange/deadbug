@@ -18,7 +18,14 @@ class FakeApi {
     apiKey: 'key',
     httpClient: MockClient((request) async {
       if (request.method == 'GET' && request.url.path == '/me') {
-        return http.Response(jsonEncode({'default_weight_unit': 'lb'}), 200);
+        return http.Response(
+          jsonEncode({
+            'default_weight_unit': 'lb',
+            'default_rest_after_exercise_s': 30,
+            'default_rest_between_rounds_s': 60,
+          }),
+          200,
+        );
       }
       if (request.method == 'GET' && request.url.path == '/exercises') {
         return http.Response(jsonEncode([_deadBug]), 200);
@@ -127,6 +134,44 @@ void main() {
       );
     });
   }
+
+  testWidgets('a block can have its own rests', (tester) async {
+    final api = FakeApi();
+    await tester.pumpWidget(app(api));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Workout name'),
+      'PT routine',
+    );
+    await tester.tap(find.text('New block'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Block name'),
+      'Core',
+    );
+
+    // Your account default until you choose.
+    await tester.tap(find.text('Default (30 s)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('None').last);
+    await tester.pumpAndSettle();
+    expect(find.text('None'), findsOneWidget);
+
+    // A rest between rounds only once there's more than one.
+    expect(find.text('Rest between rounds'), findsNothing);
+    await tester.tap(find.byIcon(Icons.add_circle_outline)); // 2 rounds
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Default (60 s)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('90 s').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final block = api.saved.single['blocks'].single['block'];
+    expect(block['rest_after_exercise_s_override'], 0);
+    expect(block['rest_between_rounds_s_override'], 90);
+  });
 
   testWidgets('a nameless workout is not sent', (tester) async {
     final api = FakeApi();
