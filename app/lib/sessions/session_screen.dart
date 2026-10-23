@@ -506,10 +506,9 @@ class _StepView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LinearProgressIndicator(
-            value: all.isEmpty ? 0 : done / all.length,
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(3),
+          _BlockProgress(
+            steps: all,
+            current: step.block,
             color: dark ? phases.onPhase : scheme.primary,
             backgroundColor: dark
                 ? phases.onPhase.withValues(alpha: 0.25)
@@ -830,6 +829,56 @@ class _StepView extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The workout's progress, one segment per block, each as wide as its share
+/// of the steps. The current block is full strength, the others muted.
+class _BlockProgress extends StatelessWidget {
+  const _BlockProgress({
+    required this.steps,
+    required this.current,
+    required this.color,
+    required this.backgroundColor,
+  });
+
+  final List<WorkoutStep> steps;
+  final SessionBlock current;
+  final Color color;
+  final Color backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    // Steps run block by block, so consecutive runs are the blocks.
+    final segments = <List<WorkoutStep>>[];
+    for (final step in steps) {
+      if (segments.isEmpty || segments.last.first.block != step.block) {
+        segments.add([]);
+      }
+      segments.last.add(step);
+    }
+    if (segments.isEmpty) segments.add([]);
+    return Row(
+      children: [
+        for (final (i, segment) in segments.indexed) ...[
+          if (i > 0) const SizedBox(width: 4),
+          Expanded(
+            flex: segment.isEmpty ? 1 : segment.length,
+            child: LinearProgressIndicator(
+              value: segment.isEmpty
+                  ? 0
+                  : segment.where((s) => s.isDone).length / segment.length,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(3),
+              color: segment.isNotEmpty && segment.first.block == current
+                  ? color
+                  : color.withValues(alpha: 0.45),
+              backgroundColor: backgroundColor,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
