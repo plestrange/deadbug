@@ -119,8 +119,22 @@ class BlockDraft {
   final List<String> otherWorkouts;
   final List<EntryDraft> entries;
 
-  /// Kept as loaded; the editor doesn't show these yet.
+  /// Kept as loaded; the editor shows only the rests.
   final Map<String, int?> timerOverrides;
+
+  /// Rest after each exercise, before the next one in the round; null uses
+  /// your account default.
+  int? get restAfterExerciseS =>
+      timerOverrides['rest_after_exercise_s_override'];
+  set restAfterExerciseS(int? s) =>
+      timerOverrides['rest_after_exercise_s_override'] = s;
+
+  /// Rest between rounds (circuit) or sets (straight sets); null uses your
+  /// account default.
+  int? get restBetweenRoundsS =>
+      timerOverrides['rest_between_rounds_s_override'];
+  set restBetweenRoundsS(int? s) =>
+      timerOverrides['rest_between_rounds_s_override'] = s;
 
   bool get isShared => id != null && !fork && otherWorkouts.isNotEmpty;
 

@@ -186,6 +186,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final draft = _draft;
+    final me = ref.watch(meProvider).value;
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
@@ -236,6 +237,10 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
                         _BlockEditor(
                           key: ValueKey(p.key),
                           placement: p,
+                          defaultRestAfterExercise:
+                              me?['default_rest_after_exercise_s'] as int?,
+                          defaultRestBetweenRounds:
+                              me?['default_rest_between_rounds_s'] as int?,
                           onChanged: () => setState(() {}),
                           onMoveUp: i == 0 ? null : () => _move(i, i - 1),
                           onMoveDown: i == draft.placements.length - 1
@@ -268,11 +273,13 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
   }
 }
 
-/// One block: its name, flow, rounds and exercises.
+/// One block: its name, flow, rounds, rest and exercises.
 class _BlockEditor extends StatefulWidget {
   const _BlockEditor({
     super.key,
     required this.placement,
+    required this.defaultRestAfterExercise,
+    required this.defaultRestBetweenRounds,
     required this.onChanged,
     required this.onRemove,
     this.onMoveUp,
@@ -280,6 +287,10 @@ class _BlockEditor extends StatefulWidget {
   });
 
   final PlacementDraft placement;
+
+  /// Your account's rests, once they're loaded.
+  final int? defaultRestAfterExercise;
+  final int? defaultRestBetweenRounds;
   final VoidCallback onChanged;
   final VoidCallback onRemove;
   final VoidCallback? onMoveUp;
@@ -421,6 +432,22 @@ class _BlockEditorState extends State<_BlockEditor> {
                   ),
                 ],
               ),
+            _restPicker(
+              'Rest between exercises',
+              block.restAfterExerciseS,
+              widget.defaultRestAfterExercise,
+              (s) => block.restAfterExerciseS = s,
+            ),
+            // Only rests if the block repeats.
+            if (block.rounds > 1 || (override ?? 0) > 1)
+              _restPicker(
+                block.flow == 'circuit'
+                    ? 'Rest between rounds'
+                    : 'Rest between sets',
+                block.restBetweenRoundsS,
+                widget.defaultRestBetweenRounds,
+                (s) => block.restBetweenRoundsS = s,
+              ),
             ReorderableListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -459,6 +486,39 @@ class _BlockEditorState extends State<_BlockEditor> {
           ],
         ),
       ),
+    );
+  }
+
+  static const _restChoices = [0, 10, 15, 20, 30, 45, 60, 90, 120];
+
+  /// A rest in seconds; null uses [defaultRest].
+  Widget _restPicker(
+    String title,
+    int? rest,
+    int? defaultRest,
+    void Function(int?) onChanged,
+  ) {
+    String label(int s) => s == 0 ? 'None' : '$s s';
+    return Row(
+      children: [
+        Expanded(child: Text(title)),
+        DropdownButton<int?>(
+          value: rest,
+          onChanged: (s) => _changed(() => onChanged(s)),
+          items: [
+            DropdownMenuItem(
+              value: null,
+              child: Text(
+                defaultRest == null
+                    ? 'Default'
+                    : 'Default (${label(defaultRest)})',
+              ),
+            ),
+            for (final s in {..._restChoices, ?rest}.toList()..sort())
+              DropdownMenuItem(value: s, child: Text(label(s))),
+          ],
+        ),
+      ],
     );
   }
 
