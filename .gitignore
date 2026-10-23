@@ -25,3 +25,6 @@ __pycache__/
 backend.hcl
 !backend.hcl.example
 *.tfplan
+
+# Scratch files, e.g. screen renders
+/tmp/
