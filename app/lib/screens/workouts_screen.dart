@@ -14,6 +14,7 @@ import '../sessions/session_repository.dart';
 import '../theme.dart';
 import '../theme_mode.dart';
 import 'common.dart';
+import 'workout_screen.dart' show changeWorkout;
 
 class WorkoutsScreen extends ConsumerWidget {
   const WorkoutsScreen({super.key});
@@ -176,6 +177,7 @@ class _WorkoutCard extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => context.go('/workouts/${workout.id}'),
+        onLongPress: () => _showActions(context, ref, workout),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 14, 10),
           child: Column(
@@ -268,6 +270,52 @@ class _WorkoutCard extends ConsumerWidget {
   }
 }
 
+/// What a long press offers: archive (or unarchive) and delete.
+Future<void> _showActions(
+  BuildContext context,
+  WidgetRef ref,
+  WorkoutSummary workout, {
+  bool archived = false,
+}) async {
+  final action = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) {
+      final error = Theme.of(context).colorScheme.error;
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                workout.name,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            ListTile(
+              leading: Icon(
+                archived ? Icons.unarchive_outlined : Icons.archive_outlined,
+              ),
+              title: Text(archived ? 'Unarchive' : 'Archive'),
+              onTap: () =>
+                  Navigator.pop(context, archived ? 'unarchive' : 'archive'),
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: error),
+              title: Text('Delete', style: TextStyle(color: error)),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+  if (action == null || !context.mounted) return;
+  await changeWorkout(context, ref, workout.id, workout.name, action);
+}
+
 /// Archived workouts, folded away at the end of the list. Nothing shows
 /// until they've loaded, or if there are none or there's no signal.
 class _ArchivedSection extends ConsumerWidget {
@@ -291,6 +339,8 @@ class _ArchivedSection extends ConsumerWidget {
               title: Text(w.name),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.go('/workouts/${w.id}'),
+              onLongPress: () =>
+                  _showActions(context, ref, w, archived: true),
             ),
         ],
       ),
