@@ -18,77 +18,18 @@ class WorkoutScreen extends ConsumerWidget {
   Future<void> _start(BuildContext context, WidgetRef ref) =>
       _startWorkout(context, ref, id);
 
-  /// Archive, unarchive or delete; [action] is the API's path after the id
-  /// ('archive', 'unarchive') or 'delete'.
+  /// Archive or delete, then back to the list; or unarchive.
   Future<void> _change(
     BuildContext context,
     WidgetRef ref,
     Workout workout,
     String action,
   ) async {
-    if (action == 'delete' && !await _confirmDelete(context, workout)) return;
-    if (!context.mounted) return;
-    final api = ref.read(apiClientProvider);
-    // Kept, since the screen may be gone by the time the request finishes.
-    final container = ProviderScope.containerOf(context, listen: false);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      if (action == 'delete') {
-        await api.delete('/workouts/$id');
-      } else {
-        await api.post('/workouts/$id/$action');
-      }
-    } on ApiException catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            e.statusCode == 0
-                ? 'No signal: try again once you\'re online.'
-                : e.message,
-          ),
-        ),
-      );
-      return;
+    final done = await changeWorkout(context, ref, id, workout.name, action);
+    if (done && action != 'unarchive' && context.mounted) {
+      context.go('/workouts');
     }
-    container
-      ..invalidate(fetchedWorkoutsProvider)
-      ..invalidate(archivedWorkoutsProvider)
-      ..invalidate(workoutProvider(id));
-    if (action == 'unarchive') return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          action == 'delete'
-              ? 'Deleted ${workout.name}'
-              : 'Archived ${workout.name}',
-        ),
-      ),
-    );
-    if (context.mounted) context.go('/workouts');
   }
-
-  Future<bool> _confirmDelete(BuildContext context, Workout workout) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Delete ${workout.name}?'),
-          content: const Text(
-            'Your history keeps the times you did it. To hide it but keep '
-            'it, archive it instead.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Delete'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -197,6 +138,78 @@ class WorkoutScreen extends ConsumerWidget {
     );
   }
 }
+
+/// Archive, unarchive or delete a workout, asking first before deleting;
+/// [action] is the API's path after the id ('archive', 'unarchive') or
+/// 'delete'. True once it's done.
+Future<bool> changeWorkout(
+  BuildContext context,
+  WidgetRef ref,
+  String id,
+  String name,
+  String action,
+) async {
+  if (action == 'delete' && !await _confirmDelete(context, name)) {
+    return false;
+  }
+  if (!context.mounted) return false;
+  final api = ref.read(apiClientProvider);
+  // Kept, since the screen may be gone by the time the request finishes.
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    if (action == 'delete') {
+      await api.delete('/workouts/$id');
+    } else {
+      await api.post('/workouts/$id/$action');
+    }
+  } on ApiException catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          e.statusCode == 0
+              ? 'No signal: try again once you\'re online.'
+              : e.message,
+        ),
+      ),
+    );
+    return false;
+  }
+  container
+    ..invalidate(fetchedWorkoutsProvider)
+    ..invalidate(archivedWorkoutsProvider)
+    ..invalidate(workoutProvider(id));
+  if (action == 'unarchive') return true;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(action == 'delete' ? 'Deleted $name' : 'Archived $name'),
+    ),
+  );
+  return true;
+}
+
+Future<bool> _confirmDelete(BuildContext context, String name) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete $name?'),
+        content: const Text(
+          'Your history keeps the times you did it. To hide it but keep '
+          'it, archive it instead.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
 
 Future<void> _startWorkout(
   BuildContext context,

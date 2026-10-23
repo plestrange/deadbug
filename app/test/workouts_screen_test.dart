@@ -92,4 +92,59 @@ void main() {
     expect(find.text('Straight sets × 3'), findsOneWidget);
     expect(find.text('Start'), findsNWidgets(2));
   });
+
+  testWidgets('long press a card to archive or delete it', (tester) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final calls = <String>[];
+    final api = ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient((request) async {
+        if (request.method != 'GET' &&
+            request.url.path.startsWith('/workouts/w1')) {
+          calls.add('${request.method} ${request.url.path}');
+          return http.Response('', 204);
+        }
+        throw http.ClientException('offline');
+      }),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(api),
+          sessionRepositoryProvider.overrideWithValue(
+            SessionRepository(api, LocalStore(SharedPreferencesAsync())),
+          ),
+          workoutsProvider.overrideWith(
+            (ref) =>
+                Stream.value([WorkoutSummary(id: 'w1', name: 'Morning PT')]),
+          ),
+          unfinishedSessionsProvider.overrideWith((ref) => []),
+        ],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const WorkoutsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('Morning PT'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(calls, ['POST /workouts/w1/archive']);
+    expect(find.text('Archived Morning PT'), findsOneWidget);
+
+    // Deleting asks first.
+    await tester.longPress(find.text('Morning PT'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Morning PT?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'DELETE /workouts/w1');
+  });
 }
