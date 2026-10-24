@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from deadbug_api.models import Exercise
 from deadbug_api.models.enums import ExerciseSource, Sides
+from deadbug_api.names import tidy_exercise_name
 
 DATA_FILE = Path(__file__).parent / "data" / "free-exercise-db.json"
 
@@ -54,7 +55,7 @@ def to_fields(raw: dict[str, Any]) -> dict[str, Any]:
         default_sides = Sides.both_together
     muscles = list(dict.fromkeys(raw["primaryMuscles"] + raw["secondaryMuscles"]))
     return {
-        "name": raw["name"],
+        "name": tidy_exercise_name(raw["name"]),
         "description": None,
         "instructions": "\n".join(raw["instructions"]) or None,
         "tracks_reps": not timed,

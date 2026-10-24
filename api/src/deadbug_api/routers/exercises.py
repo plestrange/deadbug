@@ -9,7 +9,7 @@ from deadbug_api import schemas
 from deadbug_api.deps import CurrentUser, Db
 from deadbug_api.models import Exercise, ExerciseNote, User
 from deadbug_api.models.enums import ExerciseSource
-from deadbug_api.names import exercise_name_key
+from deadbug_api.names import exercise_name_key, tidy_exercise_name
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
@@ -40,8 +40,9 @@ def _get_own(db: Db, user: User, exercise_id: uuid.UUID) -> Exercise:
 
 
 def _check_name_free(db: Db, user: User, name: str, ignore_id: uuid.UUID | None = None) -> None:
-    """Custom names are unique per user, ignoring case, punctuation and plurals."""
-    key = exercise_name_key(name)
+    """Custom names are unique per user, ignoring case, punctuation and plurals. The
+    name is checked as it will be saved, tidied."""
+    key = exercise_name_key(tidy_exercise_name(name))
     if not key:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The name needs at least one letter or digit"

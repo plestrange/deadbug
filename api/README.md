@@ -54,6 +54,16 @@ safe to rerun: it only changes what differs.
 uv run python -m deadbug_api.seed.free_exercise_db            # add --dry-run to preview
 ```
 
+Exercise names are tidied into one style as they're saved: sentence case, the movement in
+the singular, standard hyphens, variants in parentheses (see `deadbug_api/names.py`). To
+tidy names saved before a rule changed, run the script below; it's safe to rerun. For
+production, prefix it with `DEADBUG_DATABASE_URL=$(gcloud secrets versions access latest
+--secret=database-url --project=<project>)`, as `deploy.sh` does.
+
+```sh
+uv run python -m deadbug_api.tidy_names                       # add --dry-run to preview
+```
+
 Autogenerate gets most things right but needs a read-through, e.g. it doesn't drop enum
 types on downgrade.
 

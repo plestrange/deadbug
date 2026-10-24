@@ -35,6 +35,15 @@ def test_create_uses_the_device_id(client: TestClient) -> None:
     assert created.json()["id"] == device_id
 
 
+def test_names_are_tidied(client: TestClient) -> None:
+    created = client.post("/exercises", json={"name": "dumbbell flyes"}).json()
+    assert created["name"] == "Dumbbell fly"
+    renamed = client.patch(f"/exercises/{created['id']}", json={"name": "SINGLE ARM ROWS"})
+    assert renamed.json()["name"] == "Single-arm row"
+    # Checked as it'll be saved: "Single-arm row" is taken.
+    assert client.post("/exercises", json={"name": "single arm rows"}).status_code == 409
+
+
 def test_duplicate_name_is_rejected_with_the_existing_exercise(client: TestClient) -> None:
     first = client.post("/exercises", json={"name": "Bird dog"}).json()
     clash = client.post("/exercises", json={"name": "bird-dogs"})

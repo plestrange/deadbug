@@ -12,7 +12,7 @@ from deadbug_api.models.enums import (
     media_kind,
     sides,
 )
-from deadbug_api.names import exercise_name_key
+from deadbug_api.names import exercise_name_key, tidy_exercise_name
 
 
 class Exercise(UUIDPk, Timestamps, Base):
@@ -61,6 +61,8 @@ class Exercise(UUIDPk, Timestamps, Base):
 
     @validates("name")
     def _set_name_key(self, _key: str, name: str) -> str:
+        """Names are tidied into one style; see deadbug_api.names."""
+        name = tidy_exercise_name(name)
         self.name_key = exercise_name_key(name)
         return name
 
