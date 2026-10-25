@@ -50,6 +50,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   @override
   void initState() {
     super.initState();
+    // Upright for the whole workout, however the phone is put down.
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _initCues();
     _load();
   }
@@ -77,6 +79,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _timer?.dispose();
     _cues.dispose();
     letGo();
+    SystemChrome.setPreferredOrientations([]); // the rest of the app rotates
     super.dispose();
   }
 
@@ -226,7 +229,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       final sure = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Finish now?'),
+          title: const Text('End the workout now?'),
           content: const Text(
             'Anything not done yet is left as not done. You can\'t add '
             'to this workout afterwards.',
@@ -238,7 +241,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Finish'),
+              child: const Text('End workout'),
             ),
           ],
         ),
@@ -308,6 +311,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         titleTextStyle: theme.textTheme.titleLarge?.copyWith(color: fg),
         title: Text(session.name),
         actions: [
+          // Ending early; once everything's done, Finish workout takes over.
+          if (step != null)
+            TextButton(
+              onPressed: _finish,
+              style: TextButton.styleFrom(foregroundColor: fg),
+              child: const Text('End'),
+            ),
           IconButton(
             tooltip: _cues.muted ? 'Turn sounds on' : 'Mute sounds',
             icon: Icon(_cues.muted ? Icons.volume_off : Icons.volume_up),
@@ -322,8 +332,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             onSelected: (choice) => switch (choice) {
               'spoken' => _changeCues(() => _cues.setSpoken(!_cues.spoken)),
               'test' => _cues.play(Cue.go, 'Sound check', evenIfMuted: true),
-              'pause' => _pause(),
-              _ => _finish(),
+              _ => _pause(),
             },
             itemBuilder: (context) => [
               CheckedPopupMenuItem(
@@ -335,10 +344,6 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               const PopupMenuItem(
                 value: 'pause',
                 child: Text('Pause for later'),
-              ),
-              const PopupMenuItem(
-                value: 'finish',
-                child: Text('Finish workout'),
               ),
             ],
           ),
@@ -909,18 +914,19 @@ class _Pill extends StatelessWidget {
         scheme.outlineVariant,
       ),
     };
+    // A strong pill (which side to work) is big enough to read at a glance.
     return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      height: strong ? 52 : 36,
+      padding: EdgeInsets.symmetric(horizontal: strong ? 20 : 14),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(strong ? 26 : 18),
         border: border == null ? null : Border.all(color: border, width: 1.5),
       ),
       child: Text(
         label,
-        style: text.titleSmall?.copyWith(
+        style: (strong ? text.headlineSmall : text.titleSmall)?.copyWith(
           color: fg,
           fontWeight: FontWeight.w800,
         ),

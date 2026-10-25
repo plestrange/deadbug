@@ -19,6 +19,8 @@ they do in a browser) and writes:
   ic_launcher_monochrome.png (108 dp square, transparent)
 - Android legacy icons for Android 7 and older: ic_launcher.png (48 dp, a
   rounded square)
+- Android notification icon, per density: drawable-*/ic_notification.png
+  (24 dp, the monochrome beetle cropped close, so it fills the status bar slot)
 - Web: favicon.png, icons/Icon-192.png and Icon-512.png (rounded squares),
   and icons/Icon-maskable-192.png and -512.png (full bleed)
 
@@ -40,41 +42,58 @@ DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 # Corner radius for icons shown as they are (not cropped by a launcher).
 ROUNDED = "22%"
 
+# The status bar draws a notification icon in a fixed 24 dp square, so the beetle is
+# cropped close (it spans about x 19-85, y 38-75 of the 108 grid) instead of sitting
+# in the launcher's safe zone.
+NOTIFICATION_VIEWBOX = "17 21 70 70"
 
-def jobs() -> list[tuple[str, Path, int, str]]:
-    """(svg name, output path, size in px, corner radius)."""
+
+def jobs() -> list[tuple[str, Path, int, str, str | None]]:
+    """(svg name, output path, size in px, corner radius, viewBox to crop to)."""
     out = []
     for name, scale in DENSITIES.items():
         mipmap = RES / f"mipmap-{name}"
         out += [
-            ("dead_bug_icon.svg", mipmap / "ic_launcher.png", round(48 * scale), ROUNDED),
+            ("dead_bug_icon.svg", mipmap / "ic_launcher.png", round(48 * scale), ROUNDED, None),
             (
                 "dead_bug_icon_foreground.svg",
                 mipmap / "ic_launcher_foreground.png",
                 round(108 * scale),
                 "0",
+                None,
             ),
             (
                 "dead_bug_icon_monochrome.svg",
                 mipmap / "ic_launcher_monochrome.png",
                 round(108 * scale),
                 "0",
+                None,
+            ),
+            (
+                "dead_bug_icon_monochrome.svg",
+                RES / f"drawable-{name}" / "ic_notification.png",
+                round(24 * scale),
+                "0",
+                NOTIFICATION_VIEWBOX,
             ),
         ]
     web = APP / "web"
     out += [
-        ("dead_bug_icon.svg", web / "favicon.png", 32, ROUNDED),
-        ("dead_bug_icon.svg", web / "icons/Icon-192.png", 192, ROUNDED),
-        ("dead_bug_icon.svg", web / "icons/Icon-512.png", 512, ROUNDED),
-        ("dead_bug_icon.svg", web / "icons/Icon-maskable-192.png", 192, "0"),
-        ("dead_bug_icon.svg", web / "icons/Icon-maskable-512.png", 512, "0"),
+        ("dead_bug_icon.svg", web / "favicon.png", 32, ROUNDED, None),
+        ("dead_bug_icon.svg", web / "icons/Icon-192.png", 192, ROUNDED, None),
+        ("dead_bug_icon.svg", web / "icons/Icon-512.png", 512, ROUNDED, None),
+        ("dead_bug_icon.svg", web / "icons/Icon-maskable-192.png", 192, "0", None),
+        ("dead_bug_icon.svg", web / "icons/Icon-maskable-512.png", 512, "0", None),
     ]
     return out
 
 
-def sized(svg: str, size: int) -> str:
-    """The SVG element alone (no leading comment), drawn at size x size px."""
+def sized(svg: str, size: int, viewbox: str | None = None) -> str:
+    """The SVG element alone (no leading comment), drawn at size x size px, optionally
+    cropped to viewbox."""
     svg = svg[svg.index("<svg") :]
+    if viewbox:
+        svg = svg.replace('viewBox="0 0 108 108"', f'viewBox="{viewbox}"', 1)
     return svg.replace('width="108" height="108"', f'width="{size}" height="{size}"', 1)
 
 
@@ -83,13 +102,13 @@ async def main() -> None:
     async with async_playwright() as p:
         browser = await p.chromium.launch()
         page = await browser.new_page()
-        for svg, path, size, radius in jobs():
+        for svg, path, size, radius, viewbox in jobs():
             await page.set_viewport_size({"width": size, "height": size})
             await page.set_content(
                 '<html><body style="margin:0;background:transparent">'
                 f'<div style="width:{size}px;height:{size}px;'
                 f'border-radius:{radius};overflow:hidden">'
-                f"{sized(sources[svg], size)}</div></body></html>"
+                f"{sized(sources[svg], size, viewbox)}</div></body></html>"
             )
             path.parent.mkdir(parents=True, exist_ok=True)
             await page.screenshot(

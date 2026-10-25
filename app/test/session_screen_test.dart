@@ -176,6 +176,27 @@ void main() {
     expect((await repo.pending()).keys, [session.id]); // waiting for signal
   });
 
+  testWidgets('End finishes early, after asking', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Done')); // Clamshell, left
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('End'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep going'));
+    await tester.pumpAndSettle();
+    expect(find.text('Right side'), findsOneWidget);
+
+    await tester.tap(find.text('End'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('End workout'));
+    await tester.pumpAndSettle();
+    expect(find.text('Workouts'), findsOneWidget);
+    final saved = await stored();
+    expect(saved.status, 'completed');
+    expect(saved.blocks.first.exercises.first.sets, hasLength(1));
+  });
+
   testWidgets('Done starts the rest; Skip rest moves on', (tester) async {
     await open(tester, rests: true);
     await tester.tap(find.text('Done')); // Clamshell, left

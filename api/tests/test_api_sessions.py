@@ -360,6 +360,19 @@ def test_history_counts_and_finished_filter(client: TestClient, pt: dict[str, An
     assert [s["id"] for s in client.get("/sessions?finished=false").json()] == [running]
 
 
+def test_history_marks_cardio(client: TestClient, pt: dict[str, Any]) -> None:
+    """A session with an exercise that tracks distance is cardio: its time matters."""
+    t = template(client, pt)
+    run = start(t, "completed")
+    run["blocks"][0]["exercises"][0]["tracks_distance"] = True
+    cardio, strength = new_id(), new_id()
+    put(client, cardio, run)
+    put(client, strength, start(t, "completed"))
+
+    by_id = {s["id"]: s for s in client.get("/sessions").json()}
+    assert (by_id[cardio]["cardio"], by_id[strength]["cardio"]) == (True, False)
+
+
 def test_template_brings_last_time(client: TestClient, pt: dict[str, Any]) -> None:
     t = template(client, pt)
     assert t["default_weight_unit"] == "lb"

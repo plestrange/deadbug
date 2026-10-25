@@ -38,6 +38,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- The workout timer notification's status bar icon: the beetle cropped to fill
+             the slot (rendered by app/icon/render.py). keep_alive.dart names this. -->
+        <meta-data
+            android:name="com.plestrange.deadbug.NOTIFICATION_ICON"
+            android:resource="@drawable/ic_notification" />
         <!-- Do not rename: flutter_foreground_task looks for this service. -->
         <service
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"

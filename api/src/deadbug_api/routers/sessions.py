@@ -37,6 +37,7 @@ def list_sessions(
             func.count()
             .filter(SessionExercise.status == SessionExerciseStatus.done)
             .label("exercises_done"),
+            func.bool_or(SessionExercise.tracks_distance).label("cardio"),
         )
         .join(SessionExercise, SessionExercise.session_block_id == SessionBlock.id)
         .where(
@@ -52,6 +53,7 @@ def list_sessions(
             Session,
             func.coalesce(exercises.c.exercise_count, 0),
             func.coalesce(exercises.c.exercises_done, 0),
+            func.coalesce(exercises.c.cardio, False),
         )
         .outerjoin(exercises, exercises.c.session_id == Session.id)
         .where(Session.user_id == user.id, Session.deleted_at.is_(None))
@@ -69,9 +71,10 @@ def list_sessions(
                 **{f: getattr(s, f) for f in SUMMARY_FIELDS},
                 "exercise_count": count,
                 "exercises_done": done,
+                "cardio": cardio,
             }
         )
-        for s, count, done in db.execute(query)
+        for s, count, done, cardio in db.execute(query)
     ]
 
 

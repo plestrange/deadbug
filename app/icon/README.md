@@ -30,11 +30,14 @@ uv run --group icon ../app/icon/render.py
 ```
 
 It draws each SVG in headless Chromium, so clip paths and masks come out exactly as in
-a browser, and writes 20 PNGs:
+a browser, and writes 25 PNGs:
 
 - `../android/app/src/main/res/mipmap-*/` (five densities): `ic_launcher_foreground.png`
   and `ic_launcher_monochrome.png` (the adaptive icon's layers, 108 dp), and
   `ic_launcher.png` (a rounded square for Android 7 and older, 48 dp)
+- `../android/app/src/main/res/drawable-*/ic_notification.png` (five densities): the
+  workout timer notification's status bar icon, 24 dp, the monochrome beetle cropped
+  close so it fills the slot
 - `../web/favicon.png`, `../web/icons/Icon-192.png` and `Icon-512.png` (rounded
   squares), and `Icon-maskable-192.png` and `-512.png` (full bleed, for installed web
   apps that crop to a shape)

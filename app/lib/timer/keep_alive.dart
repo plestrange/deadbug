@@ -59,6 +59,10 @@ Future<void> _keepAlive(String title, String text) async {
     serviceTypes: [ForegroundServiceTypes.specialUse],
     notificationTitle: title,
     notificationText: text,
+    // The beetle cropped to fill the status bar slot; the app icon looks tiny there.
+    notificationIcon: const NotificationIcon(
+      metaDataName: 'com.plestrange.deadbug.NOTIFICATION_ICON',
+    ),
     callback: _startHandler,
   );
 }
