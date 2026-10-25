@@ -186,7 +186,7 @@ class _WeekList extends ConsumerWidget {
   }
 }
 
-/// This week's workouts and time: no streaks, just what you did.
+/// This week's workouts and cardio time: no streaks, just what you did.
 class _WeekSummary extends StatelessWidget {
   const _WeekSummary(this.sessions);
 
@@ -198,9 +198,11 @@ class _WeekSummary extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final minutes = sessions.fold<int>(
       0,
-      (n, s) => n + (s.duration?.inMinutes ?? 0),
+      (n, s) => n + (s.cardio ? s.duration?.inMinutes ?? 0 : 0),
     );
-    final time = minutes < 60
+    final time = minutes == 0
+        ? '–'
+        : minutes < 60
         ? '$minutes min'
         : '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m';
     Widget stat(String value, String label, {Color? color}) => Expanded(
@@ -230,7 +232,7 @@ class _WeekSummary extends StatelessWidget {
                     ? DeadBugColors.accentText
                     : scheme.primary,
               ),
-              stat(time, 'Time this week'),
+              stat(time, 'Cardio this week'),
             ],
           ),
         ),

@@ -420,6 +420,9 @@ class SessionSummary(ApiModel):
     ended_at: datetime | None
     exercise_count: int = Field(description="Not counting swapped-out exercises")
     exercises_done: int
+    cardio: bool = Field(
+        description="An exercise tracks distance (running, biking): its time is worth showing"
+    )
 
 
 # Progress

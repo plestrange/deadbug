@@ -20,6 +20,7 @@ class SessionSummary {
     required this.exercisesDone,
     this.workoutId,
     this.endedAt,
+    this.cardio = false,
     this.pendingUpload = false,
   });
 
@@ -32,6 +33,7 @@ class SessionSummary {
     endedAt: json['ended_at'] == null ? null : DateTime.parse(json['ended_at']),
     exerciseCount: json['exercise_count'],
     exercisesDone: json['exercises_done'],
+    cardio: json['cardio'] ?? false,
   );
 
   /// Counted the same way as the API.
@@ -53,6 +55,7 @@ class SessionSummary {
       endedAt: session.endedAt,
       exerciseCount: exercises.length,
       exercisesDone: exercises.where((e) => e.status == 'done').length,
+      cardio: exercises.any((e) => e.tracksDistance),
       pendingUpload: pendingUpload,
     );
   }
@@ -68,14 +71,19 @@ class SessionSummary {
   final int exerciseCount;
   final int exercisesDone;
 
+  /// An exercise tracks distance (running, biking): only then is the time
+  /// worth showing.
+  final bool cardio;
+
   /// Saved on this phone but not uploaded yet.
   final bool pendingUpload;
 
   Duration? get duration => endedAt?.difference(startedAt);
 
-  /// e.g. "32 min · 9 exercises", "7 of 9 exercises done"
+  /// e.g. "9 exercises", "7 of 9 exercises done", "32 min · 1 exercise"
   String get detailLabel => [
-    if (duration case final d? when d.inMinutes > 0) '${d.inMinutes} min',
+    if (duration case final d? when cardio && d.inMinutes > 0)
+      '${d.inMinutes} min',
     if (exercisesDone == exerciseCount)
       exerciseCount == 1 ? '1 exercise' : '$exerciseCount exercises'
     else

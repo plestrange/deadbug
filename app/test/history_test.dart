@@ -24,6 +24,7 @@ SessionExercise exercise(
   String status = 'done',
   List<SetLog>? sets,
   String sides = 'both_together',
+  bool tracksDistance = false,
 }) => SessionExercise(
   id: newId(),
   exerciseId: 'e-$name',
@@ -35,6 +36,7 @@ SessionExercise exercise(
   restAfterExerciseS: 0,
   status: status,
   sets: sets,
+  tracksDistance: tracksDistance,
 );
 
 SetLog set(int round, {String? side, int? reps, int? durationS}) => SetLog(
@@ -82,8 +84,12 @@ Map<String, dynamic> summaryJson(String id, DateTime startedAt) => {
   'exercises_done': 4,
 };
 
-SessionSummary summary(String id, DateTime startedAt, {String? name}) =>
-    SessionSummary(
+SessionSummary summary(
+  String id,
+  DateTime startedAt, {
+  String? name,
+  bool cardio = false,
+}) => SessionSummary(
       id: id,
       name: name ?? 'PT routine',
       status: 'completed',
@@ -91,6 +97,7 @@ SessionSummary summary(String id, DateTime startedAt, {String? name}) =>
       endedAt: startedAt.add(const Duration(minutes: 32)),
       exerciseCount: 9,
       exercisesDone: 9,
+      cardio: cardio,
     );
 
 void main() {
@@ -155,7 +162,18 @@ void main() {
       ),
       pendingUpload: false,
     );
-    expect(s.detailLabel, '32 min · 1 of 3 exercises done');
+    // Not cardio, so no time.
+    expect(s.detailLabel, '1 of 3 exercises done');
+
+    final run = SessionSummary.fromSession(
+      session(
+        's2',
+        DateTime.utc(2026, 10, 19, 7),
+        exercises: [exercise('Run', tracksDistance: true)],
+      ),
+      pendingUpload: false,
+    );
+    expect(run.detailLabel, '32 min · 1 exercise');
   });
 
   group('loadHistory', () {
@@ -285,6 +303,7 @@ void main() {
     final today = DateTime(2026, 10, 21); // a Wednesday
     final sessions = [
       summary('s3', DateTime(2026, 10, 20, 7), name: 'Tuesday PT'),
+      summary('s4', DateTime(2026, 10, 19, 7), name: 'Run', cardio: true),
       summary('s2', DateTime(2026, 10, 13, 7), name: 'Last week PT'),
       summary('s1', DateTime(2026, 9, 29, 7), name: 'September PT'),
     ];
@@ -309,10 +328,14 @@ void main() {
 
     testWidgets('a phone shows the list by week', (tester) async {
       await pump(tester, const Size(360, 740));
-      expect(find.text('This week · 1 workout'), findsOneWidget);
+      expect(find.text('This week · 2 workouts'), findsOneWidget);
       expect(find.text('Last week · 1 workout'), findsOneWidget);
       expect(find.text('Week of Sep 27 · 1 workout'), findsOneWidget);
-      expect(find.text('32 min · 9 exercises'), findsNWidgets(3));
+      // Time only for cardio, also in the week's total.
+      expect(find.text('32 min · 9 exercises'), findsOneWidget);
+      expect(find.text('9 exercises'), findsNWidgets(3));
+      expect(find.text('Cardio this week'), findsOneWidget);
+      expect(find.text('32 min'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Show as calendar'));
       await tester.pumpAndSettle();
@@ -342,7 +365,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Show as list'));
       await tester.pumpAndSettle();
-      expect(find.text('This week · 1 workout'), findsOneWidget);
+      expect(find.text('This week · 2 workouts'), findsOneWidget);
     });
   });
 

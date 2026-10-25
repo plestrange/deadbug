@@ -222,10 +222,12 @@ class PastSessionDetails extends ConsumerWidget {
         const SizedBox(height: 10),
         Row(
           children: [
-            stat(
-              minutes != null && minutes > 0 ? '$minutes min' : '–',
-              'Time',
-            ),
+            // How long only matters for cardio (running, biking).
+            if (exercises.any((e) => e.tracksDistance))
+              stat(
+                minutes != null && minutes > 0 ? '$minutes min' : '–',
+                'Time',
+              ),
             stat('$exercisesDone of ${exercises.length}', 'Exercises'),
             stat('${session.setsLogged}', 'Sets'),
           ],
