@@ -409,7 +409,7 @@ class _ResumeCard extends StatelessWidget {
   }
 }
 
-/// Who's signed in, the theme, weight units, and signing out. Dev builds have
+/// Who's signed in, the theme, weight units, timer settings, and signing out. Dev builds have
 /// no sign-in.
 class _AccountMenu extends ConsumerWidget {
   const _AccountMenu(this.email);
@@ -417,6 +417,7 @@ class _AccountMenu extends ConsumerWidget {
   final String? email;
 
   static const _signOut = 'sign-out';
+  static const _timers = 'timers';
 
   /// Save the account's weight unit, on every device: weights are shown in
   /// it, and new ones start in it. Each weight keeps the unit it was
@@ -459,6 +460,7 @@ class _AccountMenu extends ConsumerWidget {
       ),
       onSelected: (value) => switch (value) {
         _signOut => signOut(),
+        _timers => context.push('/workouts/timers'),
         'lb' || 'kg' => _setUnit(context, ref, value),
         _ => ref
             .read(themeModeProvider.notifier)
@@ -491,6 +493,8 @@ class _AccountMenu extends ConsumerWidget {
             checked: unit == option,
             child: Text(label),
           ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: _timers, child: Text('Timer settings')),
         if (email != null) ...[
           const PopupMenuDivider(),
           const PopupMenuItem(value: _signOut, child: Text('Sign out')),
