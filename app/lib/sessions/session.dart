@@ -24,6 +24,9 @@ class Session {
     this.resumeSide,
     this.notes,
     this.defaultWeightUnit = 'lb',
+    this.defaultLeadInS = 5,
+    this.defaultSwitchSidesS = 5,
+    this.defaultRestAfterExerciseS = 30,
   });
 
   /// Copy a template into a new, running session.
@@ -35,6 +38,10 @@ class Session {
         status: 'in_progress',
         startedAt: (now ?? DateTime.now()).toUtc(),
         defaultWeightUnit: template['default_weight_unit'] ?? 'lb',
+        defaultLeadInS: template['default_lead_in_s'] ?? 5,
+        defaultSwitchSidesS: template['default_switch_sides_s'] ?? 5,
+        defaultRestAfterExerciseS:
+            template['default_rest_after_exercise_s'] ?? 30,
         blocks: [
           for (final b in template['blocks'] as List)
             SessionBlock.fromJson({...b, 'id': newId()}),
@@ -53,6 +60,9 @@ class Session {
     resumeSide: json['resume_side'],
     notes: json['notes'],
     defaultWeightUnit: json['default_weight_unit'] ?? 'lb',
+    defaultLeadInS: json['default_lead_in_s'] ?? 5,
+    defaultSwitchSidesS: json['default_switch_sides_s'] ?? 5,
+    defaultRestAfterExerciseS: json['default_rest_after_exercise_s'] ?? 30,
     blocks: [for (final b in json['blocks'] as List) SessionBlock.fromJson(b)],
   );
 
@@ -71,6 +81,13 @@ class Session {
 
   /// For weights with no history; phone-only (the API ignores it).
   final String defaultWeightUnit;
+
+  /// Your account's timer settings when the workout started, for an exercise
+  /// added during it; phone-only. Sessions saved before they were kept get
+  /// the account's starting defaults.
+  final int defaultLeadInS;
+  final int defaultSwitchSidesS;
+  final int defaultRestAfterExerciseS;
   final List<SessionBlock> blocks;
 
   bool get isRunning => status == 'in_progress';
@@ -89,6 +106,9 @@ class Session {
     'resume_side': resumeSide,
     'notes': notes,
     'default_weight_unit': defaultWeightUnit,
+    'default_lead_in_s': defaultLeadInS,
+    'default_switch_sides_s': defaultSwitchSidesS,
+    'default_rest_after_exercise_s': defaultRestAfterExerciseS,
     'blocks': [for (final b in blocks) b.toJson()],
   };
 }
@@ -168,6 +188,7 @@ class SessionExercise {
     this.notes,
     this.status = 'pending',
     this.replacesSessionExerciseId,
+    this.firstRound = 1,
     this.last,
     List<SetLog>? sets,
   }) : sets = sets ?? [];
@@ -196,6 +217,7 @@ class SessionExercise {
         notes: json['notes'],
         status: json['status'] ?? 'pending',
         replacesSessionExerciseId: json['replaces_session_exercise_id'],
+        firstRound: json['first_round'] ?? 1,
         last: json['last'] == null ? null : LastTime.fromJson(json['last']),
         sets: [
           for (final s in (json['sets'] as List?) ?? []) SetLog.fromJson(s),
@@ -228,6 +250,9 @@ class SessionExercise {
   String status;
   String? replacesSessionExerciseId;
 
+  /// Added partway through a circuit: it joins from this round on.
+  int firstRound;
+
   /// Your most recent set of this exercise before this session, if any.
   final LastTime? last;
   final List<SetLog> sets;
@@ -256,6 +281,7 @@ class SessionExercise {
     'notes': notes,
     'status': status,
     'replaces_session_exercise_id': replacesSessionExerciseId,
+    'first_round': firstRound,
     'last': last?.toJson(), // phone-only
     'sets': [for (final s in sets) s.toJson()],
   };

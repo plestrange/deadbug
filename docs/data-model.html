@@ -330,6 +330,7 @@ const ZONES = [
       ["position", "int", "", "Today's order within the block. Reorder by renumbering; only the phone edits a session, so there are no sync conflicts"],
       ["tracks_*, target_*, sides, notes", "…", "", "Same columns as block_exercises, including the target units. Copied from the plan; can be edited for today"],
       ["lead_in_s, switch_sides_s, rest_after_exercise_s", "int ×3", "", "Resolved when the session starts (exercise → block → account), so the timer reads one number"],
+      ["first_round", "int, default 1", "", "Added during the workout partway through a circuit: it joins from the round you were on"],
       ["status", "enum", "", "pending | done | skipped | swapped_out"],
       ["replaces_session_exercise_id", "uuid, null", "FK", "→ session_exercises. Set on the replacement when you swap"],
     ]},

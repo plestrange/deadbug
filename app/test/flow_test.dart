@@ -219,6 +219,107 @@ void main() {
     });
   });
 
+  group('adding an exercise during the workout', () {
+    SessionExercise addPlank(Session s, SessionBlock block) => s.addExercise(
+      block,
+      exerciseId: 'id-Plank',
+      exerciseName: 'Plank',
+      tracksReps: false,
+      tracksDuration: true,
+      tracksWeight: false,
+      sides: 'both_together',
+      targetDurationS: 30,
+      duringWorkout: true,
+    );
+
+    test('in a circuit, it joins the round you are on', () {
+      final s = session([
+        block('Core', 'circuit', 3, [exercise('Bug'), exercise('Bird dog')]),
+      ]);
+      doAll(s, 3); // round 1, and Bug in round 2
+      final plank = addPlank(s, s.blocks.first);
+      expect(plank.firstRound, 2);
+      expect('${s.current}', 'Bird dog r2');
+      expect(names(s.steps.where((x) => !x.isDone)), [
+        'Bird dog r2',
+        'Plank r2',
+        'Bug r3',
+        'Bird dog r3',
+        'Plank r3',
+      ]);
+      expect(s.rowsOf(plank).map((r) => r.$1), [2, 3]);
+      doAll(s, 5);
+      expect(plank.status, 'done');
+      expect(s.allDone, isTrue);
+    });
+
+    test('it has your timer settings and the target you gave', () {
+      final s = Session.start({
+        'name': 'PT routine',
+        'default_lead_in_s': 10,
+        'default_switch_sides_s': 3,
+        'default_rest_after_exercise_s': 20,
+        'blocks': [
+          block('Core', 'circuit', 1, [exercise('Bug')]),
+        ],
+      });
+      final plank = addPlank(s, s.blocks.first);
+      expect(
+        (plank.leadInS, plank.switchSidesS, plank.restAfterExerciseS),
+        (10, 3, 20),
+      );
+      expect(s.prefill(s.steps.last).durationS, 30);
+      final stored = Session.fromJson(s.toJson());
+      expect(stored.defaultLeadInS, 10);
+      expect(stored.blocks.first.exercises.last.firstRound, 1);
+    });
+
+    test('a circuit not started yet does every round of it', () {
+      final s = session([
+        block('Warm-up', 'circuit', 1, [exercise('Cat cow')]),
+        block('Core', 'circuit', 2, [exercise('Bug')]),
+      ]);
+      doAll(s, 1);
+      expect(addPlank(s, s.blocks.last).firstRound, 1);
+    });
+
+    test('a finished circuit gets one more pass, in its last round', () {
+      final s = session([
+        block('Core', 'circuit', 2, [exercise('Bug')]),
+        block('Stretch', 'circuit', 1, [exercise('Cat cow')]),
+      ]);
+      doAll(s, 2);
+      final plank = addPlank(s, s.blocks.first);
+      expect(plank.firstRound, 2);
+      expect('${s.current}', 'Cat cow r1'); // carries on where you were
+      doAll(s, 1);
+      expect('${s.current}', 'Plank r2');
+    });
+
+    test('straight sets do every set of it', () {
+      final s = session([
+        block('Strength', 'straight_sets', 3, [
+          exercise('Squat'),
+          exercise('Row'),
+        ]),
+      ]);
+      doAll(s, 4); // Squat, and Row's first set
+      final plank = addPlank(s, s.blocks.first);
+      expect(plank.firstRound, 1);
+      expect(s.rowsOf(plank), hasLength(3));
+    });
+
+    test('after everything is done, it is what you do next', () {
+      final s = session([
+        block('Core', 'circuit', 1, [exercise('Bug')]),
+      ]);
+      doAll(s, 1);
+      expect(s.allDone, isTrue);
+      addPlank(s, s.blocks.first);
+      expect('${s.current}', 'Plank r1');
+    });
+  });
+
   group('pre-fill', () {
     Session squat({double? target, Map<String, dynamic>? last}) => session([
       block('Strength', 'straight_sets', 3, [

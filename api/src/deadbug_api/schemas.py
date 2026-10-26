@@ -345,6 +345,10 @@ class SessionTemplate(ApiModel):
     workout_id: uuid.UUID
     name: str
     default_weight_unit: WeightUnit = Field(description="For weights with no unit history")
+    # For an exercise added during the workout, which has no plan to resolve from.
+    default_lead_in_s: int
+    default_switch_sides_s: int
+    default_rest_after_exercise_s: int
     blocks: list[TemplateBlock]
 
 
@@ -369,6 +373,9 @@ class SessionExerciseIn(SessionExerciseFields):
     source_block_exercise_id: uuid.UUID | None = None
     status: SessionExerciseStatus = SessionExerciseStatus.pending
     replaces_session_exercise_id: uuid.UUID | None = None
+    first_round: int = Field(
+        1, ge=1, description="Added partway through a circuit: it joins from this round on"
+    )
     sets: list[SetLogIn] = []
 
 

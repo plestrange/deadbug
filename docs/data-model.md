@@ -284,6 +284,7 @@ Copy of a block exercise for today. Swaps, skips and reordering change this row,
 | `lead_in_s` | int | Resolved: exercise override → block override → account default |
 | `switch_sides_s` | int | Resolved, same chain |
 | `rest_after_exercise_s` | int | Resolved, same chain. At the end of a circuit round, the round rest replaces it |
+| `first_round` | int, default 1 | Added during the workout partway through a circuit: it joins from the round you were on, with no steps in the rounds before. Its timer settings are the account defaults, carried in the session template |
 | `notes` | text, null | |
 | `status` | `session_exercise_status` | |
 | `replaces_session_exercise_id` | uuid, null | FK → `session_exercises`. Set on the replacement when you swap; the original gets status `swapped_out` |
