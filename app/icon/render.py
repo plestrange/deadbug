@@ -43,9 +43,9 @@ DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 ROUNDED = "22%"
 
 # The status bar draws a notification icon in a fixed 24 dp square, so the beetle is
-# cropped close (it spans about x 19-85, y 38-75 of the 108 grid) instead of sitting
-# in the launcher's safe zone.
-NOTIFICATION_VIEWBOX = "17 21 70 70"
+# cropped close (it spans about x 23-81, y 40-72 of the 108 grid) instead of sitting
+# in the launcher's safe zone. Scale the beetle in the SVGs, scale this crop with it.
+NOTIFICATION_VIEWBOX = "21.2 25 62 62"
 
 
 def jobs() -> list[tuple[str, Path, int, str, str | None]]:
