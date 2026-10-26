@@ -49,10 +49,11 @@ class WorkoutScreen extends ConsumerWidget {
         title: Text(workout.value?.name ?? ''),
         actions: [
           if (workout.value?.isCurrent ?? false)
-            IconButton(
-              tooltip: 'Edit',
-              icon: const Icon(Icons.edit_outlined),
+            // Labelled, not just an icon, so it's easy to find.
+            FilledButton.tonalIcon(
               onPressed: () => context.go('/workouts/$id/edit'),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Edit'),
             ),
           if (workout.value case final w? when w.isCurrent)
             PopupMenuButton<String>(

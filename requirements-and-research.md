@@ -20,7 +20,9 @@ Done since the last plan: the direction D theme, and **adding an exercise during
 
 Then **timer settings** (branch `feature/timer-settings`): Timer settings in the account menu sets the account's get-ready, switch-sides and rest defaults, each saved as you change it (needs signal). Workouts started afterwards use them; one already started keeps its times.
 
-Ideas after that, not yet ordered: a more noticeable Edit button on workouts; exercise images from a second source; the small package updates (`flutter pub upgrade`), leaving Firebase's new major versions for later.
+Then a tidy-up (branch `feature/tidy-up`): Edit on a workout is a labelled button, and the small package updates (`flutter pub upgrade`).
+
+Ideas after that, not yet ordered: exercise images from a second source; Firebase's new major versions (firebase_auth 7, firebase_core 5).
 
 ### Library defaults (confirmed 2026-10-09)
 | Area | Default |
