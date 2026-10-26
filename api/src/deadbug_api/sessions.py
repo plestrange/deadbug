@@ -83,6 +83,9 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
             "workout_id": workout.id,
             "name": workout.name,
             "default_weight_unit": user.default_weight_unit,
+            "default_lead_in_s": user.default_lead_in_s,
+            "default_switch_sides_s": user.default_switch_sides_s,
+            "default_rest_after_exercise_s": user.default_rest_after_exercise_s,
             "blocks": blocks,
         }
     )
@@ -196,6 +199,7 @@ EXERCISE_FIELDS = (
     "lead_in_s",
     "switch_sides_s",
     "rest_after_exercise_s",
+    "first_round",
     "notes",
     "status",
     "replaces_session_exercise_id",

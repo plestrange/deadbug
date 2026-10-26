@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../editor/draft.dart' show convertWeight, formatWeight, showWeight;
+import '../editor/draft.dart'
+    show EntryDraft, convertWeight, formatWeight, showWeight;
+import '../editor/entry_dialog.dart';
 import '../editor/pickers.dart';
 import '../history/history.dart' show historyProvider;
 import '../models/exercise.dart' show sidesLabel;
@@ -216,6 +218,47 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _valuesFor = null;
   }
 
+  /// Add an exercise that wasn't planned to the end of [block], asking for
+  /// its target first. Today only, like Swap.
+  Future<void> _add(SessionBlock block) async {
+    final session = _session!;
+    final picked = await pickExercise(
+      context,
+      title: 'Add to ${block.name}',
+      note: 'Today only. ${session.name} stays the same.',
+    );
+    if (picked == null || !mounted) return;
+    final entry = EntryDraft(
+      exerciseId: picked.id,
+      exerciseName: picked.name,
+      sides: picked.defaultSides,
+      tracksReps: picked.tracksReps,
+      tracksDuration: picked.tracksDuration,
+      tracksWeight: picked.tracksWeight,
+      targetWeightUnit: session.defaultWeightUnit,
+    );
+    if (!await editEntry(context, entry, needsHoldTime: true)) return;
+    final notes = entry.notes?.trim() ?? '';
+    await _change(
+      (s) => s.addExercise(
+        block,
+        exerciseId: entry.exerciseId,
+        exerciseName: entry.exerciseName,
+        tracksReps: entry.tracksReps,
+        tracksDuration: entry.tracksDuration,
+        tracksWeight: entry.tracksWeight,
+        sides: entry.sides,
+        targetReps: entry.targetReps,
+        targetRepsMax: entry.targetRepsMax,
+        targetDurationS: entry.targetDurationS,
+        targetWeight: entry.targetWeight,
+        targetWeightUnit: entry.targetWeightUnit,
+        notes: notes.isEmpty ? null : notes,
+        duringWorkout: true,
+      ),
+    );
+  }
+
   Future<void> _pause() async {
     _timer?.cancel();
     unawaited(letGo()); // don't hold up leaving the screen
@@ -277,6 +320,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         _swap(e);
       },
       onMove: (e, delta) => _change((s) => s.move(e, delta)),
+      onAdd: (block) {
+        Navigator.pop(context);
+        _add(block);
+      },
     ),
   );
 
@@ -1273,6 +1320,7 @@ class _Overview extends StatefulWidget {
     required this.onUnskip,
     required this.onSwap,
     required this.onMove,
+    required this.onAdd,
   });
 
   final Session session;
@@ -1281,6 +1329,7 @@ class _Overview extends StatefulWidget {
   final Future<void> Function(SessionExercise) onUnskip;
   final ValueChanged<SessionExercise> onSwap;
   final Future<void> Function(SessionExercise, int) onMove;
+  final ValueChanged<SessionBlock> onAdd;
 
   @override
   State<_Overview> createState() => _OverviewState();
@@ -1346,6 +1395,17 @@ class _OverviewState extends State<_Overview> {
             ),
             for (final (i, e) in block.exercises.indexed)
               _exerciseTile(e, block, i, current, steps, scheme),
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => widget.onAdd(block),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add exercise'),
+                ),
+              ),
+            ),
           ],
         ],
       ),

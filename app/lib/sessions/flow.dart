@@ -3,7 +3,8 @@
 /// A step is one thing to do: an exercise, in a round, on a side. A circuit
 /// goes A, B, C, then repeats; straight sets do every round of A, then B. An
 /// each-side exercise is two steps, left then right. Skipped and swapped-out
-/// exercises have no steps. A step is done when it has a set log.
+/// exercises have no steps, and one added partway through a circuit has none
+/// in the rounds before it joined. A step is done when it has a set log.
 ///
 /// Everything here works on a [Session] in place; the caller saves it.
 library;
@@ -58,11 +59,13 @@ extension SessionFlow on Session {
     for (final block in blocks)
       if (block.flow == 'circuit')
         for (var round = 1; round <= block.rounds; round++)
-          for (final e in block.exercises.where(isActive))
+          for (final e in block.exercises.where(
+            (e) => isActive(e) && e.firstRound <= round,
+          ))
             for (final side in _sides(e)) WorkoutStep(block, e, round, side)
       else
         for (final e in block.exercises.where(isActive))
-          for (var round = 1; round <= block.rounds; round++)
+          for (var round = e.firstRound; round <= block.rounds; round++)
             for (final side in _sides(e)) WorkoutStep(block, e, round, side),
   ];
 
@@ -250,7 +253,7 @@ extension SessionFlow on Session {
     final block = blocks.firstWhere((b) => b.exercises.contains(e));
     final keys = <(int, String?)>{
       if (isActive(e))
-        for (var round = 1; round <= block.rounds; round++)
+        for (var round = e.firstRound; round <= block.rounds; round++)
           for (final side in _sides(e)) (round, side),
       for (final s in e.sets) (s.round, s.side),
     };
@@ -336,7 +339,8 @@ extension SessionFlow on Session {
   }
 
   /// Add an exercise that wasn't in the plan to the end of [block], with
-  /// nothing logged yet.
+  /// nothing logged yet. [duringWorkout] gives it your timer settings and, in
+  /// a circuit, has it join the round you're on; afterwards it needs neither.
   SessionExercise addExercise(
     SessionBlock block, {
     required String exerciseId,
@@ -345,6 +349,13 @@ extension SessionFlow on Session {
     required bool tracksDuration,
     required bool tracksWeight,
     required String sides,
+    int? targetReps,
+    int? targetRepsMax,
+    int? targetDurationS,
+    double? targetWeight,
+    String? targetWeightUnit,
+    String? notes,
+    bool duringWorkout = false,
   }) {
     final added = SessionExercise(
       id: newId(),
@@ -355,12 +366,32 @@ extension SessionFlow on Session {
       tracksReps: tracksReps,
       tracksDuration: tracksDuration,
       tracksWeight: tracksWeight,
-      leadInS: 0,
-      switchSidesS: 0,
-      restAfterExerciseS: 0,
+      targetReps: targetReps,
+      targetRepsMax: targetRepsMax,
+      targetDurationS: targetDurationS,
+      targetWeight: targetWeight,
+      targetWeightUnit: targetWeight == null ? null : targetWeightUnit,
+      notes: notes,
+      leadInS: duringWorkout ? defaultLeadInS : 0,
+      switchSidesS: duringWorkout ? defaultSwitchSidesS : 0,
+      restAfterExerciseS: duringWorkout ? defaultRestAfterExerciseS : 0,
+      firstRound: duringWorkout ? _roundNow(block) : 1,
     );
     block.exercises.add(added);
     return added;
+  }
+
+  /// The round [block] is on: where you are, if that's in it; else its first
+  /// round with something still to do. A circuit not started yet is on round
+  /// 1, and one already finished on its last round, so an exercise added to
+  /// it is one more pass.
+  int _roundNow(SessionBlock block) {
+    if (block.flow != 'circuit') return 1;
+    final here = current;
+    if (here != null && here.block == block) return here.round;
+    final mine = steps.where((s) => s.block == block);
+    if (!mine.any((s) => s.isDone)) return 1;
+    return mine.where((s) => !s.isDone).firstOrNull?.round ?? block.rounds;
   }
 
   /// Take an exercise out altogether, with what was logged for it. If it

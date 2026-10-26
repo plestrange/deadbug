@@ -1,4 +1,6 @@
 import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/models/exercise.dart';
+import 'package:deadbug/providers.dart';
 import 'package:deadbug/sessions/flow.dart';
 import 'package:deadbug/sessions/local_store.dart';
 import 'package:deadbug/sessions/session.dart';
@@ -22,7 +24,11 @@ void main() {
 
   /// Set up inside the test, so all the storage futures belong to the test's
   /// fake clock (a future from setUp would never complete under pump()).
-  Future<void> open(WidgetTester tester, {bool rests = false}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    bool rests = false,
+    List<Exercise> library = const [],
+  }) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     // Offline: everything stays on the phone, which is what's being tested.
@@ -70,7 +76,10 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [sessionRepositoryProvider.overrideWithValue(repo)],
+        overrides: [
+          sessionRepositoryProvider.overrideWithValue(repo),
+          exercisesProvider.overrideWith((ref, _) => Stream.value(library)),
+        ],
         child: MaterialApp.router(
           routerConfig: GoRouter(
             initialLocation: '/session/${session.id}',
@@ -259,5 +268,52 @@ void main() {
     expect(find.text('Swap Clamshell for…'), findsNothing);
     expect(find.text('Clamshell'), findsOneWidget); // nothing changed
     expect((await stored()).blocks.first.exercises.first.status, 'pending');
+  });
+
+  testWidgets('add an exercise from the overview, with its target', (
+    tester,
+  ) async {
+    final plank = Exercise(
+      id: 'id-Plank',
+      name: 'Plank',
+      custom: false,
+      tracksReps: false,
+      tracksDuration: true,
+      tracksWeight: false,
+      tracksDistance: false,
+      defaultSides: 'both_together',
+      equipment: null,
+      muscles: const [],
+    );
+    await open(tester, library: [plank]);
+    await tester.tap(find.byTooltip('Overview'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add exercise'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add to Mobility'), findsOneWidget);
+    expect(find.text('Today only. PT routine stays the same.'), findsOneWidget);
+    await tester.tap(find.text('Plank'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AlertDialog);
+    final save = find.descendant(of: dialog, matching: find.text('Done'));
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Needed for the timer'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(of: dialog, matching: find.byType(TextFormField)).first,
+      '30',
+    );
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(dialog, findsNothing);
+    expect(find.text('Clamshell'), findsOneWidget); // still where you were
+    final added = (await stored()).blocks.first.exercises.last;
+    expect(
+      (added.exerciseName, added.targetDurationS, added.leadInS),
+      ('Plank', 30, 5),
+    );
+    expect(added.firstRound, 1);
   });
 }

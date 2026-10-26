@@ -134,6 +134,16 @@ def test_template_resolves_every_setting(client: TestClient, pt: dict[str, Any])
     assert (squat["target_weight"], squat["target_weight_unit"]) == (35.0, "lb")
 
 
+def test_template_brings_account_timer_defaults(client: TestClient, pt: dict[str, Any]) -> None:
+    client.patch("/me", json={"default_switch_sides_s": 3, "default_rest_after_exercise_s": 20})
+    t = template(client, pt)
+    assert (
+        t["default_lead_in_s"],
+        t["default_switch_sides_s"],
+        t["default_rest_after_exercise_s"],
+    ) == (5, 3, 20)
+
+
 # Saving snapshots
 
 
@@ -252,6 +262,30 @@ def test_swap_skip_reorder_and_move_for_today(
         clamshell["id"],
     )
     assert saved["resume_session_exercise_id"] == replacement["id"]
+
+
+def test_an_exercise_added_partway_through_keeps_its_first_round(
+    client: TestClient, db: DbSession, pt: dict[str, Any]
+) -> None:
+    body = start(template(client, pt))
+    block = body["blocks"][0]
+    bird_dog = custom_exercise(db, dev_user(db), "Bird dog")
+    added = copy.deepcopy(block["exercises"][1]) | {
+        "id": new_id(),
+        "exercise_id": str(bird_dog.id),
+        "source_block_exercise_id": None,
+        "position": 2,
+        "first_round": 2,
+    }
+    block["exercises"].append(added)
+    session_id = new_id()
+    put(client, session_id, body)
+
+    saved = client.get(f"/sessions/{session_id}").json()
+    assert [e["first_round"] for e in saved["blocks"][0]["exercises"]] == [1, 1, 2]
+
+    added["first_round"] = 0
+    assert put(client, session_id, body).status_code == 422
 
 
 def test_starting_a_workout_pauses_the_running_one(client: TestClient, pt: dict[str, Any]) -> None:

@@ -7,17 +7,24 @@ import '../providers.dart';
 import 'draft.dart';
 
 /// Edit one exercise's targets. Returns true if anything was saved.
-Future<bool> editEntry(BuildContext context, EntryDraft entry) async =>
+/// [needsHoldTime] asks for a timed hold's seconds, which the workout timer
+/// needs to count it down.
+Future<bool> editEntry(
+  BuildContext context,
+  EntryDraft entry, {
+  bool needsHoldTime = false,
+}) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => _EntryDialog(entry),
+      builder: (context) => _EntryDialog(entry, needsHoldTime: needsHoldTime),
     ) ??
     false;
 
 class _EntryDialog extends ConsumerStatefulWidget {
-  const _EntryDialog(this.entry);
+  const _EntryDialog(this.entry, {required this.needsHoldTime});
 
   final EntryDraft entry;
+  final bool needsHoldTime;
 
   @override
   ConsumerState<_EntryDialog> createState() => _EntryDialogState();
@@ -134,7 +141,15 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
                   value: _duration,
                   onChanged: (v) => setState(() => _duration = v!),
                 ),
-                if (_duration) _number(_targetDuration, 'Seconds'),
+                if (_duration)
+                  _number(
+                    _targetDuration,
+                    'Seconds',
+                    check: (seconds) =>
+                        widget.needsHoldTime && !_reps && (seconds ?? 0) == 0
+                        ? 'Needed for the timer'
+                        : null,
+                  ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Weight'),

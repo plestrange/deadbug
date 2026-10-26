@@ -1,6 +1,6 @@
 # Workout Tracker — Requirements & Research
 
-_Last updated: 2026-10-21_
+_Last updated: 2026-10-27_
 
 ## Status
 
@@ -15,14 +15,8 @@ _Last updated: 2026-10-21_
 - **Laptop (decided 2026-10-09):** Flutter web build in the browser, hosted on Firebase Hosting.
 - **Deploy setup (2026-10-20):** a dedicated GCP project with billing attached and a $5/month budget alert (emails at 50%, 90% and 100%; nothing is capped). Regions: Oregon for both, Cloud Run `us-west1` and Neon `aws-us-west-2`, to keep the API's database round trips short. The Neon API key lives outside the repo (`~/.config/deadbug/neon_api_key`, readable only by its owner); account and project IDs go in an untracked Terraform variables file, not in the code. Neon's API needs the organization ID on each call.
 
-### Next up (2026-10-21)
-1. **Finish the theme** (direction D, branch `design/d-theme`): restyle the remaining screens, then merge to `main`, which publishes the laptop app.
-2. **Add an exercise during a workout.** Today you can skip, swap or move one, but not add one that wasn't planned (the past-workout editor can, but without timers). Plan:
-   - An "Add exercise" button at the end of each block in the workout overview sheet.
-   - After picking the exercise, ask for its target: reps or hold seconds, and weight if it tracks weight. The timer needs a target to count a hold down.
-   - Get-ready, switch-sides and rest times come from the account defaults, not zero.
-   - It runs in its place in the block, so in a circuit it joins the remaining rounds. Today's workout only; the plan doesn't change (like Swap).
-   - Reuses `addExercise` in `app/lib/sessions/flow.dart`. Built on its own branch from `main`.
+### Next up (2026-10-27)
+Done since the last plan: the direction D theme, and **adding an exercise during a workout** (branch `feature/add-during-workout`). "Add exercise" at the end of each block in the workout overview picks an exercise, then asks for its target; a timed hold must have its seconds, since the timer counts them down. Its get-ready, switch-sides and rest times are the account defaults, which the session template now carries so this works offline. In a circuit it joins the round you're on (`session_exercises.first_round`); added to a circuit already finished, it's one more pass in the last round. Today only; the plan doesn't change.
 
 Ideas after that, not yet ordered: a timer settings screen; a more noticeable Edit button on workouts; exercise images from a second source; the small package updates (`flutter pub upgrade`), leaving Firebase's new major versions for later.
 

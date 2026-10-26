@@ -92,6 +92,7 @@ class SessionExercise(UUIDPk, Timestamps, Base):
             name="times_not_negative",
         ),
         CheckConstraint("replaces_session_exercise_id <> id", name="does_not_replace_itself"),
+        CheckConstraint("first_round >= 1", name="first_round_positive"),
     )
 
     session_block_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("session_blocks.id"), index=True)
@@ -113,6 +114,8 @@ class SessionExercise(UUIDPk, Timestamps, Base):
     lead_in_s: Mapped[int]
     switch_sides_s: Mapped[int]
     rest_after_exercise_s: Mapped[int]
+    # Added partway through a circuit: it joins from this round on.
+    first_round: Mapped[int] = mapped_column(server_default="1")
     notes: Mapped[str | None] = mapped_column(Text)
     status: Mapped[SessionExerciseStatus] = mapped_column(
         session_exercise_status, server_default="pending"
