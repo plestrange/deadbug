@@ -9,6 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 Map<String, dynamic> exercise(String id, {required bool custom}) => {
   'id': id,
@@ -26,6 +29,20 @@ Map<String, dynamic> exercise(String id, {required bool custom}) => {
   'based_on_exercise_id': null,
   'note': null,
 };
+
+/// Records the links the app opens instead of opening them.
+class FakeLauncher extends UrlLauncherPlatform with MockPlatformInterfaceMixin {
+  final opened = <String>[];
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(url);
+    return true;
+  }
+}
 
 void main() {
   final patches = <Map<String, dynamic>>[];
@@ -93,5 +110,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Edit exercise'), findsNothing);
     expect(find.text('Make my own copy'), findsOneWidget);
+  });
+
+  testWidgets('look an exercise up on Google', (tester) async {
+    final launcher = FakeLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    await tester.pumpWidget(app('/exercises/builtin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Look it up on Google'));
+    await tester.pumpAndSettle();
+    expect(launcher.opened, ['https://www.google.com/search?q=Plank+exercise']);
   });
 }
