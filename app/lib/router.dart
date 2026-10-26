@@ -10,6 +10,7 @@ import 'history/past_session_screen.dart';
 import 'progress/exercise_progress_screen.dart';
 import 'progress/progress_screen.dart';
 import 'screens/exercise_edit_screen.dart';
+import 'screens/exercise_images.dart';
 import 'screens/exercise_screen.dart';
 import 'sessions/session_screen.dart';
 import 'screens/exercises_screen.dart';
@@ -79,6 +80,12 @@ final router = GoRouter(
                   builder: (context, state) =>
                       ExerciseScreen(id: state.pathParameters['id']!),
                   routes: [
+                    GoRoute(
+                      path: 'images',
+                      builder: (context, state) => ImageSearchScreen(
+                        exerciseId: state.pathParameters['id']!,
+                      ),
+                    ),
                     GoRoute(
                       path: 'edit',
                       builder: (context, state) =>

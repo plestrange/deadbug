@@ -5,6 +5,9 @@
 .env.*
 !.env.example
 
+# Exercise images copied in during local development (deployed, they're in Cloud Storage)
+/api/media/
+
 # Python
 __pycache__/
 *.py[cod]

@@ -94,6 +94,10 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.project_id
       }
       env {
+        name  = "DEADBUG_MEDIA_BUCKET"
+        value = google_storage_bucket.media.name
+      }
+      env {
         name  = "DEADBUG_CORS_ORIGIN_REGEX"
         value = "https://${var.project_id}\\.(web\\.app|firebaseapp\\.com)|http://(localhost|127\\.0\\.0\\.1)(:\\d+)?"
       }

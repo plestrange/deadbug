@@ -6,6 +6,8 @@ Terraform for everything the deployed app runs on:
 - **Cloud Run** service `deadbug-api` (`us-west1`), its service account, and
   **Artifact Registry** for its images (the last 5 are kept).
 - **Secret Manager** secret `database-url`, read by the API at startup.
+- **Cloud Storage** bucket `PROJECT-media` for exercise images: anyone can read them, and
+  only the API (and you) can write. See `media.tf`.
 - **Firebase**: the project, Authentication (Identity Platform), and the web and Android
   apps. Hosting serves the laptop's web build from the default site.
 - **Deploys from GitHub Actions**: the `deadbug-deployer` service account, which this

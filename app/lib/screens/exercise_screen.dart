@@ -8,6 +8,7 @@ import '../progress/progress.dart';
 import '../progress/progress_screen.dart' show Sparkline;
 import '../providers.dart';
 import 'common.dart';
+import 'exercise_images.dart';
 
 /// Copy a built-in exercise into one of your own, then open it for editing.
 Future<void> _copy(BuildContext context, WidgetRef ref, Exercise ex) async {
@@ -58,6 +59,8 @@ class ExerciseScreen extends ConsumerWidget {
         builder: (ex) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            ExerciseImages(exercise: ex),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,

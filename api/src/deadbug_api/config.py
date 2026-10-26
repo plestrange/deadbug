@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +22,11 @@ class Settings(BaseSettings):
     # Web pages allowed to call the API from a browser (CORS). The default allows the
     # Flutter web app on any localhost port during development.
     cors_origin_regex: str = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
+
+    # Where exercise images are copied to: a public Cloud Storage bucket when deployed.
+    # Unset keeps them in media_dir, served by the API at /media.
+    media_bucket: str | None = None
+    media_dir: Path = Path("media")
 
 
 settings = Settings()

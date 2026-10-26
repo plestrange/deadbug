@@ -74,6 +74,7 @@ erDiagram
 | `session_exercise_status` | `pending`, `done`, `skipped`, `swapped_out` | `session_exercises.status` |
 | `media_kind` | `image`, `video` | `exercise_media.kind` |
 | `exercise_source` | `free_exercise_db`, `custom` | `exercises.source` |
+| `media_source` | `wger` | `exercise_media.source` |
 
 What the `sides` values mean:
 
@@ -127,16 +128,23 @@ Built-in exercises seeded from [free-exercise-db](https://github.com/yuhonas/fre
 
 ### `exercise_media`
 
-Images and videos for an exercise. A separate table because an exercise can have several.
+Images (and later videos) for an exercise. A separate table because an exercise can have several. Each is copied into our own storage (a Cloud Storage bucket) with its full credit, so the app never depends on the site it came from. Only images with an allowed license (CC-BY-SA 3 or 4, CC-BY 4, CC0) and a named author come in, and not ones marked AI-generated; see `deadbug_api/media.py`.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid | PK |
 | `exercise_id` | uuid | FK → `exercises` |
+| `user_id` | text, null | FK → `users`. Who added it; null for imported images, which everyone sees |
 | `kind` | `media_kind` | |
-| `url` | text | |
+| `path` | text | Where the copy is in our storage; the API turns it into a link |
 | `position` | int | Display order |
-| `attribution` | text, null | Credit line, if the license requires one |
+| `attribution` | text, null | The credit line as shown, e.g. `Everkinetic · CC-BY-SA 4 · wger` |
+| `source` | `media_source` | Where it came from |
+| `source_ref` | text | The source's ID for it. Unique per exercise and source among live rows |
+| `source_url` | text, null | The page it came from |
+| `author`, `author_url` | text, null | |
+| `license`, `license_url` | text, null | e.g. `CC-BY-SA 4` |
+| `derivative_source_url` | text, null | When it adapts someone else's work: that work, which the credit names too |
 
 ### `exercise_notes`
 

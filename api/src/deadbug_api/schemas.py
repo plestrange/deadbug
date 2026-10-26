@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_valida
 from deadbug_api.models.enums import (
     BlockFlow,
     DistanceUnit,
+    MediaKind,
+    MediaSource,
     SessionExerciseStatus,
     SessionStatus,
     Side,
@@ -38,11 +40,46 @@ class ExerciseSummary(ApiModel):
     muscles: list[str]
 
 
+class Credit(ApiModel):
+    """Who made an image and under what license, as its license asks to be shown."""
+
+    credit: str = Field(description="One line to show with the image")
+    author: str | None
+    author_url: str | None
+    license: str | None
+    license_url: str | None
+    source_url: str | None = Field(description="The page the image came from")
+    derivative_source_url: str | None = Field(description="The work it adapts, if any")
+
+
+class Media(Credit):
+    id: uuid.UUID
+    kind: MediaKind
+    url: str
+    mine: bool = Field(description="You added it, so you can remove it")
+
+
+class ImageCandidate(Credit):
+    """An image you could add from another source. Only ones whose license allows it and
+    whose author is named are offered; AI-generated ones aren't."""
+
+    source: MediaSource
+    ref: str
+    exercise_name: str = Field(description="The exercise it shows, as the source names it")
+    thumbnail_url: str
+
+
+class MediaAdd(ApiModel):
+    source: MediaSource
+    ref: str = Field(min_length=1)
+
+
 class Exercise(ExerciseSummary):
     description: str | None
     instructions: str | None
     based_on_exercise_id: uuid.UUID | None
     note: str | None = Field(description="Your personal note on this exercise")
+    media: list[Media] = Field(description="Images, imported ones and ones you added")
 
 
 class ExerciseCreate(ApiModel):

@@ -7,9 +7,11 @@ from deadbug_api.models.base import LIVE, Base, Timestamps, UUIDPk
 from deadbug_api.models.enums import (
     ExerciseSource,
     MediaKind,
+    MediaSource,
     Sides,
     exercise_source,
     media_kind,
+    media_source,
     sides,
 )
 from deadbug_api.names import exercise_name_key, tidy_exercise_name
@@ -68,13 +70,40 @@ class Exercise(UUIDPk, Timestamps, Base):
 
 
 class ExerciseMedia(UUIDPk, Timestamps, Base):
+    """An image of an exercise, copied into our media store with its credit.
+
+    Imported images (no owner) are shown to everyone; ones you pick are yours. Only images
+    whose license and author are known come in; see deadbug_api.media.
+    """
+
     __tablename__ = "exercise_media"
+    __table_args__ = (
+        # Each source image once per exercise.
+        Index(
+            "uq_exercise_media_exercise_id_source_source_ref",
+            "exercise_id",
+            "source",
+            "source_ref",
+            unique=True,
+            postgresql_where=LIVE,
+        ),
+    )
 
     exercise_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("exercises.id"), index=True)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), index=True)
     kind: Mapped[MediaKind] = mapped_column(media_kind)
-    url: Mapped[str] = mapped_column(Text)
+    path: Mapped[str] = mapped_column(Text)  # in the media store; the API makes it a link
     position: Mapped[int]
-    attribution: Mapped[str | None] = mapped_column(Text)
+    attribution: Mapped[str | None] = mapped_column(Text)  # the credit line, as shown
+    source: Mapped[MediaSource] = mapped_column(media_source)
+    source_ref: Mapped[str] = mapped_column(Text)  # e.g. the wger image's UUID
+    source_url: Mapped[str | None] = mapped_column(Text)  # the page it came from
+    author: Mapped[str | None] = mapped_column(Text)
+    author_url: Mapped[str | None] = mapped_column(Text)
+    license: Mapped[str | None] = mapped_column(Text)  # e.g. CC-BY-SA 4
+    license_url: Mapped[str | None] = mapped_column(Text)
+    # When the image adapts someone else's work: that work, which the credit names too.
+    derivative_source_url: Mapped[str | None] = mapped_column(Text)
 
 
 class ExerciseNote(UUIDPk, Timestamps, Base):

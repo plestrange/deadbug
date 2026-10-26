@@ -49,6 +49,12 @@ class MediaKind(enum.StrEnum):
     video = "video"
 
 
+class MediaSource(enum.StrEnum):
+    """Where an exercise image came from. See deadbug_api.media."""
+
+    wger = "wger"
+
+
 class ExerciseSource(enum.StrEnum):
     free_exercise_db = "free_exercise_db"
     custom = "custom"
@@ -68,3 +74,4 @@ session_status = pg_enum(SessionStatus, "session_status")
 session_exercise_status = pg_enum(SessionExerciseStatus, "session_exercise_status")
 media_kind = pg_enum(MediaKind, "media_kind")
 exercise_source = pg_enum(ExerciseSource, "exercise_source")
+media_source = pg_enum(MediaSource, "media_source")

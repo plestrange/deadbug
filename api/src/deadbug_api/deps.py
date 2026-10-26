@@ -2,10 +2,10 @@
 
 import functools
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from deadbug_api.auth import FirebaseTokens, InvalidToken
 from deadbug_api.config import settings
 from deadbug_api.db import SessionLocal
+from deadbug_api.media import GcsMediaStore, LocalMediaStore, MediaStore, Wger
 from deadbug_api.models import User
 
 
@@ -69,3 +70,28 @@ def current_user(
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+
+@functools.cache
+def media_store() -> MediaStore:
+    if settings.media_bucket:
+        return GcsMediaStore(settings.media_bucket)
+    return LocalMediaStore(settings.media_dir)
+
+
+@functools.cache
+def wger() -> Wger:
+    """One per process, so its hourly copy of wger's catalog is shared."""
+    return Wger()
+
+
+Store = Annotated[MediaStore, Depends(media_store)]
+WgerSource = Annotated[Wger, Depends(wger)]
+
+
+def media_links(request: Request, store: Store) -> Callable[[str], str]:
+    """Turns a stored image's path into a link the app can load."""
+    return lambda path: store.url(path, str(request.base_url))
+
+
+MediaLinks = Annotated[Callable[[str], str], Depends(media_links)]
