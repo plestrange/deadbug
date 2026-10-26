@@ -87,7 +87,7 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
     width: 120,
     child: TextFormField(
       controller: controller,
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(labelText: label, errorMaxLines: 2),
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       validator: (_) => check?.call(_int(controller)),
