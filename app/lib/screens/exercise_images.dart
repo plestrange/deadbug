@@ -256,7 +256,9 @@ class _ImageSearchScreenState extends ConsumerState<ImageSearchScreen> {
               Text(c.credit.credit),
               const SizedBox(height: 4),
               Text(
-                'A copy is kept in Dead Bug with this credit.',
+                'A copy is kept in Dead Bug with this credit. wger leaves out '
+                'images marked AI-generated, but not every one is marked, so '
+                'skip any that look generated.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],

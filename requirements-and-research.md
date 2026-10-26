@@ -22,6 +22,8 @@ Then **timer settings** (branch `feature/timer-settings`): Timer settings in the
 
 Then a tidy-up (branch `feature/tidy-up`): Edit on a workout is a labelled button, and the small package updates (`flutter pub upgrade`).
 
+Then **exercise images** (branch `feature/exercise-images`): "Find an image" on an exercise's page searches wger and copies the chosen image into our own storage, with its credit (author, license, link back) shown under it. Only images with an allowed license (CC-BY-SA 3/4, CC-BY 4, CC0) and a named author, and not marked AI-generated, are offered. wger's AI flag is set by the uploader and is sometimes missing (Bird dog's "Settebello" image looks generated but isn't marked), so nothing is imported automatically: every image is picked by hand, and a clean-up script only removes images wger stops allowing. **To do by hand, not urgent:** go through the exercises and pick images. Still open: wger's originals can be several MB (Bird dog's is 3.3 MB), heavy on mobile data.
+
 Ideas after that, not yet ordered: exercise images from a second source; Firebase's new major versions (firebase_auth 7, firebase_core 5).
 
 ### Library defaults (confirmed 2026-10-09)
