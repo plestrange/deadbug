@@ -18,7 +18,9 @@ _Last updated: 2026-10-27_
 ### Next up (2026-10-27)
 Done since the last plan: the direction D theme, and **adding an exercise during a workout** (branch `feature/add-during-workout`). "Add exercise" at the end of each block in the workout overview picks an exercise, then asks for its target; a timed hold must have its seconds, since the timer counts them down. Its get-ready, switch-sides and rest times are the account defaults, which the session template now carries so this works offline. In a circuit it joins the round you're on (`session_exercises.first_round`); added to a circuit already finished, it's one more pass in the last round. Today only; the plan doesn't change.
 
-Ideas after that, not yet ordered: a timer settings screen; a more noticeable Edit button on workouts; exercise images from a second source; the small package updates (`flutter pub upgrade`), leaving Firebase's new major versions for later.
+Then **timer settings** (branch `feature/timer-settings`): Timer settings in the account menu sets the account's get-ready, switch-sides and rest defaults, each saved as you change it (needs signal). Workouts started afterwards use them; one already started keeps its times.
+
+Ideas after that, not yet ordered: a more noticeable Edit button on workouts; exercise images from a second source; the small package updates (`flutter pub upgrade`), leaving Firebase's new major versions for later.
 
 ### Library defaults (confirmed 2026-10-09)
 | Area | Default |

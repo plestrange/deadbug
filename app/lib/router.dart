@@ -14,6 +14,7 @@ import 'screens/exercise_screen.dart';
 import 'sessions/session_screen.dart';
 import 'screens/exercises_screen.dart';
 import 'screens/workout_screen.dart';
+import 'screens/timer_settings_screen.dart';
 import 'screens/workouts_screen.dart';
 
 final router = GoRouter(
@@ -46,6 +47,10 @@ final router = GoRouter(
                 GoRoute(
                   path: 'new',
                   builder: (context, state) => const WorkoutEditorScreen(),
+                ),
+                GoRoute(
+                  path: 'timers',
+                  builder: (context, state) => const TimerSettingsScreen(),
                 ),
                 GoRoute(
                   path: ':id',
