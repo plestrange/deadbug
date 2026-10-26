@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
 import '../models/exercise.dart';
@@ -8,6 +9,23 @@ import '../progress/progress.dart';
 import '../progress/progress_screen.dart' show Sparkline;
 import '../providers.dart';
 import 'common.dart';
+
+/// A Google search for the exercise, for more than the instructions here. "exercise"
+/// keeps names like Superman or Good morning on topic.
+Uri searchUrl(String name) =>
+    Uri.https('www.google.com', '/search', {'q': '$name exercise'});
+
+Future<void> _lookUp(BuildContext context, Exercise ex) async {
+  final opened = await launchUrl(
+    searchUrl(ex.name),
+    mode: LaunchMode.externalApplication,
+  );
+  if (!opened && context.mounted) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text("Couldn't open the browser")));
+  }
+}
 
 /// Copy a built-in exercise into one of your own, then open it for editing.
 Future<void> _copy(BuildContext context, WidgetRef ref, Exercise ex) async {
@@ -92,6 +110,15 @@ class ExerciseScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _lookUp(context, ex),
+                icon: const Icon(Icons.search),
+                label: const Text('Look it up on Google'),
+              ),
+            ),
           ],
         ),
       ),
