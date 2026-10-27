@@ -44,8 +44,8 @@ class SessionRepository {
 
   // Starting
 
-  /// Start the workout version [workoutId]. Uses a fresh template when online,
-  /// else the cached one. Pauses the running session, if any.
+  /// Start the workout version [workoutId], from the phone's copy of its
+  /// template when there is one. Pauses the running session, if any.
   Future<Session> start(String workoutId, {DateTime? now}) async {
     final template = await _template(workoutId);
     for (final other in await unfinished()) {
@@ -68,14 +68,19 @@ class SessionRepository {
     return session;
   }
 
-  Future<Map<String, dynamic>> _template(String workoutId) async {
+  /// The phone's copy of a template if it has one, else fetched and kept.
+  /// The copy is used even when online, so starting never waits for the API
+  /// to wake up. A version never changes, and the copies are re-saved each
+  /// time the workouts list loads, which picks up new timer defaults.
+  Future<Map<String, dynamic>> _template(String workoutId) async =>
+      await _store.template(workoutId) ?? await _fetchTemplate(workoutId);
+
+  Future<Map<String, dynamic>> _fetchTemplate(String workoutId) async {
     try {
       final fresh = await _api.get('/workouts/$workoutId/session-template');
       await _store.saveTemplate(fresh);
       return fresh;
     } on ApiException catch (e) {
-      final cached = await _store.template(workoutId);
-      if (cached != null) return cached;
       throw CantStart(
         e.statusCode == 0
             ? 'No signal, and this workout isn\'t saved on the phone yet. '
@@ -85,12 +90,9 @@ class SessionRepository {
     }
   }
 
-  /// A workout version's template, for showing what's in it: the phone's
-  /// copy if it has one (a version never changes), else fetched and kept.
-  /// Null when it's neither on the phone nor reachable.
+  /// A workout version's template, for showing what's in it. Null when it's
+  /// neither on the phone nor reachable.
   Future<Map<String, dynamic>?> templateFor(String workoutId) async {
-    final cached = await _store.template(workoutId);
-    if (cached != null) return cached;
     try {
       return await _template(workoutId);
     } on CantStart {
