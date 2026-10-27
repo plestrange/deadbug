@@ -21,6 +21,7 @@ class FakeServer {
   /// Completes when an upload reaches the server (while it's being held).
   Completer<void> uploadArrived = Completer();
   final uploads = <String, Map<String, dynamic>>{};
+  int templateFetches = 0;
 
   late final api = ApiClient(
     baseUrl: 'http://api',
@@ -29,6 +30,7 @@ class FakeServer {
       if (!online) throw http.ClientException('no signal');
       final path = request.url.path;
       if (request.method == 'GET' && path.endsWith('/session-template')) {
+        templateFetches++;
         return http.Response(jsonEncode(template), 200);
       }
       if (request.method == 'PUT' && path.startsWith('/sessions/')) {
@@ -137,6 +139,19 @@ void main() {
       isA<Map>().having((s) => s['round'], 'round', 1),
     ]);
     expect(await repo.pending(), isEmpty);
+  });
+
+  test('a workout seen once starts without waiting for the API', () async {
+    await repo.cacheTemplates(['w1']);
+    final fetches = server.templateFetches;
+    await repo.start('w1');
+    expect(server.templateFetches, fetches);
+  });
+
+  test('a workout never seen is fetched to start, and kept', () async {
+    await repo.start('w1');
+    expect(server.templateFetches, 1);
+    expect(await store.template('w1'), isNotNull);
   });
 
   test('a workout never seen can\'t start without signal', () async {
