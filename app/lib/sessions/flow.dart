@@ -47,6 +47,13 @@ class Values {
   String? weightUnit;
 }
 
+/// A timed hold: duration only, with a target. Anything with reps waits for
+/// Done.
+bool isHold(WorkoutStep step) {
+  final e = step.exercise;
+  return e.tracksDuration && !e.tracksReps && (e.targetDurationS ?? 0) > 0;
+}
+
 bool isActive(SessionExercise e) =>
     e.status != 'skipped' && e.status != 'swapped_out';
 
@@ -100,6 +107,23 @@ extension SessionFlow on Session {
     resumeSessionExerciseId = step?.exercise.id;
     resumeRound = step?.round;
     resumeSide = step?.side;
+  }
+
+  /// What one Done logs: [step], and for a rep exercise on each side the
+  /// right side too, if it's still to do. A hold's timer does each side
+  /// itself.
+  List<WorkoutStep> doneTogether(WorkoutStep step) {
+    if (step.side != 'left' || isHold(step)) return [step];
+    final right = steps
+        .where(
+          (s) =>
+              s.exercise.id == step.exercise.id &&
+              s.round == step.round &&
+              s.side == 'right' &&
+              !s.isDone,
+        )
+        .firstOrNull;
+    return [step, ?right];
   }
 
   /// What Done should log: the plan's target, else what you logged earlier

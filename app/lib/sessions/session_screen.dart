@@ -40,7 +40,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   WorkoutStep? _valuesFor;
 
   /// The last thing logged, and how to describe it, for Undo.
-  (SetLog, String)? _lastLogged;
+  (List<SetLog>, String)? _lastLogged;
 
   WorkoutTimer? _timer;
   Timer? _ticker;
@@ -93,7 +93,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         final step = session.steps.firstWhere(
           (s) => s.exercise.sets.contains(log),
         );
-        _lastLogged = (log, _describe(step, log));
+        _lastLogged = ([log], _describe(step, log));
         _valuesFor = null;
         _change((_) {});
       },
@@ -171,12 +171,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Future<void> _done(WorkoutStep step) async {
     final values = _currentValues(step);
-    late SetLog logged;
-    await _change((s) => logged = s.log(step, values));
+    final together = _session!.doneTogether(step);
+    final logged = <SetLog>[];
+    await _change((s) {
+      for (final each in together) {
+        logged.add(s.log(each, values));
+      }
+    });
     _valuesFor = null;
-    setState(() => _lastLogged = (logged, _describe(step, logged)));
+    setState(
+      () => _lastLogged = (
+        logged,
+        _describe(step, logged.first, bothSides: together.length > 1),
+      ),
+    );
     HapticFeedback.mediumImpact();
-    _timer?.stepLogged(step);
+    _timer?.stepLogged(together.last);
   }
 
   /// Take back the last log. Shown on screen rather than in a snackbar, which
@@ -186,11 +196,20 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _valuesFor = null;
     _lastLogged = null;
     _timer?.cancel();
-    await _change((s) => s.undo(logged));
+    await _change((s) {
+      for (final log in logged.reversed) {
+        s.undo(log);
+      }
+    });
   }
 
-  static String _describe(WorkoutStep step, SetLog log) => [
-    '${step.exercise.exerciseName}${_sideText(step)}',
+  static String _describe(
+    WorkoutStep step,
+    SetLog log, {
+    bool bothSides = false,
+  }) => [
+    step.exercise.exerciseName +
+        (bothSides ? ' (each side)' : _sideText(step)),
     if (log.reps != null) '${log.reps} reps',
     if (log.durationS != null) '${log.durationS} s',
     if (log.weight != null) formatWeight(log.weight!, log.weightUnit!),
@@ -496,6 +515,7 @@ class _StepView extends StatelessWidget {
     final weightStep = values.weightUnit == 'kg' ? 2.5 : 5.0;
     final phase = timer.phase;
     final hold = isHold(step);
+    final bothSides = session.doneTogether(step).length > 1;
     // During a pause, this step is the one coming up.
     final upNext = phase != null && phase.isPause;
     // Getting ready for, or doing, a hold.
@@ -634,6 +654,7 @@ class _StepView extends StatelessWidget {
                     if (step.side != null || e.sides == 'alternating')
                       _Pill(
                         switch (step.side) {
+                          _ when bothSides => 'Each side',
                           'left' => 'Left side',
                           'right' => 'Right side',
                           _ => sidesLabel(e.sides),
