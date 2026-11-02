@@ -2,8 +2,8 @@
 ///
 /// A timed hold runs itself: a get-ready countdown, the hold, an automatic
 /// log, a switch-sides pause, the other side, then a rest. A rep exercise
-/// waits for Done (on each side, with no switch-sides pause between), then
-/// the rest starts. When a pause ends, a hold starts
+/// waits for Done (one Done for both sides), then the rest starts. When a
+/// pause ends, a hold starts
 /// straight away (the pause was the countdown); a rep exercise waits.
 ///
 /// Time comes from [clock] and moves on when [tick] is called, so tests can
@@ -34,13 +34,6 @@ class Phase {
   Duration? pausedWith;
 
   bool get isPause => kind != PhaseKind.hold && kind != PhaseKind.getReady;
-}
-
-/// A timed hold: duration only, with a target. Anything with reps waits for
-/// Done.
-bool isHold(WorkoutStep step) {
-  final e = step.exercise;
-  return e.tracksDuration && !e.tracksReps && (e.targetDurationS ?? 0) > 0;
 }
 
 /// The pause after finishing [done], before [next]. Switching sides only

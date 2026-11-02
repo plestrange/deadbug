@@ -125,6 +125,38 @@ void main() {
       expect(s.setsLogged, 4);
     });
 
+    test('one Done covers both sides of a rep exercise, not a hold', () {
+      final s = session([
+        block('Mobility', 'circuit', 1, [
+          exercise('Clamshell', sides: 'each_side', targetReps: 12),
+          exercise(
+            'Side plank',
+            sides: 'each_side',
+            reps: false,
+            duration: true,
+            targetDurationS: 30,
+          ),
+        ]),
+      ]);
+      expect(names(s.doneTogether(s.current!)), [
+        'Clamshell r1 left',
+        'Clamshell r1 right',
+      ]);
+      doAll(s, 2);
+      expect(names(s.doneTogether(s.current!)), ['Side plank r1 left']);
+    });
+
+    test('a side already done is left out', () {
+      final s = session([
+        block('Mobility', 'circuit', 1, [
+          exercise('Clamshell', sides: 'each_side', targetReps: 12),
+        ]),
+      ]);
+      final [left, right] = s.steps;
+      s.log(right, s.prefill(right));
+      expect(names(s.doneTogether(left)), ['Clamshell r1 left']);
+    });
+
     test('where you are survives a save and reload', () {
       final s = session([
         block('Core', 'circuit', 2, [exercise('Plank'), exercise('Bug')]),

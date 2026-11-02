@@ -103,33 +103,38 @@ void main() {
 
   Future<Session> stored() async => (await repo.session(session.id))!;
 
-  testWidgets('Done logs the step and moves on; Undo takes it back', (
+  testWidgets('one Done logs both sides and moves on; Undo takes it back', (
     tester,
   ) async {
     await open(tester);
     expect(find.text('Clamshell'), findsOneWidget);
-    expect(find.text('Left side'), findsOneWidget);
+    expect(find.text('Each side'), findsOneWidget);
     expect(find.text('Mobility · Round 1 of 2'), findsOneWidget);
 
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
-    expect(find.text('Right side'), findsOneWidget);
+    expect(find.text('Goblet squat'), findsOneWidget);
     var saved = await stored();
-    expect(saved.blocks.first.exercises.first.sets.single.reps, 12);
+    expect(
+      [
+        for (final s in saved.blocks.first.exercises.first.sets)
+          (s.side, s.reps),
+      ],
+      [('left', 12), ('right', 12)],
+    );
 
-    expect(find.text('Undo Clamshell (left) · 12 reps'), findsOneWidget);
+    expect(find.text('Undo Clamshell (each side) · 12 reps'), findsOneWidget);
     await tester.tap(find.textContaining('Undo'));
     await tester.pumpAndSettle();
-    expect(find.text('Left side'), findsOneWidget);
+    expect(find.text('Clamshell'), findsOneWidget);
+    expect(find.text('Each side'), findsOneWidget);
     saved = await stored();
     expect(saved.blocks.first.exercises.first.sets, isEmpty);
   });
 
   testWidgets('change the numbers before Done', (tester) async {
     await open(tester);
-    await tester.tap(find.text('Done')); // left
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Done')); // right
+    await tester.tap(find.text('Done')); // Clamshell, both sides
     await tester.pumpAndSettle();
     expect(find.text('Goblet squat'), findsOneWidget);
     expect(find.text('35'), findsOneWidget); // target weight, in lb
@@ -187,14 +192,14 @@ void main() {
 
   testWidgets('End finishes early, after asking', (tester) async {
     await open(tester);
-    await tester.tap(find.text('Done')); // Clamshell, left
+    await tester.tap(find.text('Done')); // Clamshell, both sides
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('End'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Keep going'));
     await tester.pumpAndSettle();
-    expect(find.text('Right side'), findsOneWidget);
+    expect(find.text('Goblet squat'), findsOneWidget);
 
     await tester.tap(find.text('End'));
     await tester.pumpAndSettle();
@@ -203,18 +208,15 @@ void main() {
     expect(find.text('Workouts'), findsOneWidget);
     final saved = await stored();
     expect(saved.status, 'completed');
-    expect(saved.blocks.first.exercises.first.sets, hasLength(1));
+    expect(saved.blocks.first.exercises.first.sets, hasLength(2));
   });
 
   testWidgets('Done starts the rest; Skip rest moves on', (tester) async {
     await open(tester, rests: true);
-    await tester.tap(find.text('Done')); // Clamshell, left
+    await tester.tap(find.text('Done')); // Clamshell, both sides
     await tester.pump();
-    // Reps: no switch-sides countdown, the right side waits for Done.
+    // Reps: no switch-sides countdown, straight to the rest.
     expect(find.text('Switch sides'), findsNothing);
-    expect(find.text('Right side'), findsOneWidget);
-    await tester.tap(find.text('Done')); // Clamshell, right
-    await tester.pump();
     expect(find.text('Rest'), findsOneWidget);
     expect(find.text('Up next'), findsOneWidget);
     expect(find.text('Goblet squat'), findsOneWidget);
