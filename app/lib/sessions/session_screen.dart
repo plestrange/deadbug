@@ -935,15 +935,15 @@ class _BlockProgress extends StatelessWidget {
     return Row(
       children: [
         for (final (i, segment) in segments.indexed) ...[
-          if (i > 0) const SizedBox(width: 4),
+          if (i > 0) const SizedBox(width: 6),
           Expanded(
             flex: segment.isEmpty ? 1 : segment.length,
             child: LinearProgressIndicator(
               value: segment.isEmpty
                   ? 0
                   : segment.where((s) => s.isDone).length / segment.length,
-              minHeight: 6,
-              borderRadius: BorderRadius.circular(3),
+              minHeight: 14,
+              borderRadius: BorderRadius.circular(7),
               color: segment.isNotEmpty && segment.first.block == current
                   ? color
                   : color.withValues(alpha: 0.45),
