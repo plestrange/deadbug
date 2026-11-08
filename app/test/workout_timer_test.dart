@@ -191,4 +191,70 @@ void main() {
     expect(h.session.current.toString(), 'Clamshell r1 right');
     expect(h.said, isNot(contains('switchSides: Switch sides')));
   });
+
+  test('rounds and blocks end with their own cues and words', () {
+    final h = Harness([
+      block('Warm-up', 'circuit', 2, [exercise('Bug', targetReps: 10)]),
+      block('Legs', 'straight_sets', 2, [exercise('Squat', targetReps: 8)]),
+    ]);
+    while (h.session.current != null) {
+      final step = h.session.current!;
+      h.session.log(step, h.session.prefill(step));
+      h.timer.stepLogged(step);
+      if (h.timer.phase != null) h.timer.finishNow();
+    }
+    expect(h.said.where((c) => !c.startsWith('go')), [
+      'roundEnd: Round 1 done. Rest 60 seconds. Round 2 of 2 next',
+      'blockEnd: Warm-up done. Rest 90 seconds. Next, Legs',
+      'roundEnd: Set 1 done. Rest 60 seconds. Set 2 of 2 next',
+      'finished: Workout complete',
+    ]);
+  });
+
+  test('a boundary rest knows what was done and what is next', () {
+    final h = Harness([
+      block('Warm-up', 'circuit', 1, [exercise('Bug', targetReps: 10)]),
+      block('Core', 'circuit', 3, [exercise('Bridge', targetReps: 10)]),
+    ]);
+    final step = h.session.current!;
+    h.session.log(step, h.session.prefill(step));
+    h.timer.stepLogged(step);
+    final b = h.timer.phase!.boundary!;
+    expect(b.doneLabel, 'Warm-up done');
+    expect(b.nextLabel, 'Next: Core');
+  });
+
+  test('a round with no rest is still marked, with a brief banner', () {
+    final h = Harness([
+      block('Core', 'circuit', 2, [exercise('Bug', targetReps: 10)]),
+    ]);
+    h.session.blocks.first.restBetweenRoundsS = 0;
+    final step = h.session.current!;
+    h.session.log(step, h.session.prefill(step));
+    h.timer.stepLogged(step);
+    expect(h.timer.phase, isNull); // reps wait for Done, as before
+    expect(h.timer.banner?.doneLabel, 'Round 1 done');
+    expect(h.said, ['roundEnd: Round 1 done. Round 2 of 2 next. Bug']);
+    h.wait(2);
+    expect(h.timer.banner, isNull);
+  });
+
+  test('a hold after a block with no rest gets its get-ready', () {
+    final h = Harness([
+      block('Warm-up', 'circuit', 1, [exercise('Bug', targetReps: 10)]),
+      block('Core', 'circuit', 1, [hold('Plank')]),
+    ]);
+    h.session.blocks.first.restAfterBlockS = 0;
+    final step = h.session.current!;
+    h.session.log(step, h.session.prefill(step));
+    h.timer.stepLogged(step);
+    expect(h.phase, 'getReady Plank r1');
+    expect(h.timer.banner?.doneLabel, 'Warm-up done');
+    h.wait(5);
+    expect(h.phase, 'hold Plank r1');
+    expect(h.said, [
+      'blockEnd: Warm-up done. Next, Core. Plank',
+      'go: Plank',
+    ]);
+  });
 }
