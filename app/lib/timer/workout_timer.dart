@@ -252,7 +252,7 @@ class WorkoutTimer extends ChangeNotifier {
 
   void _logHold(WorkoutStep step, int seconds) {
     final values = session.prefill(step)..durationS = seconds;
-    final log = session.log(step, values, now: _clock());
+    final log = session.logSide(step, values, now: _clock());
     _phase = null;
     onLogged(log);
     _afterStep(step);

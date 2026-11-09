@@ -174,22 +174,17 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Future<void> _done(WorkoutStep step) async {
     final values = _currentValues(step);
-    final together = _session!.doneTogether(step);
     final logged = <SetLog>[];
-    await _change((s) {
-      for (final each in together) {
-        logged.add(s.log(each, values));
-      }
-    });
+    await _change((s) => logged.addAll(s.log(step, values)));
     _valuesFor = null;
     setState(
       () => _lastLogged = (
         logged,
-        _describe(step, logged.first, bothSides: together.length > 1),
+        _describe(step, logged.first, bothSides: logged.length > 1),
       ),
     );
     HapticFeedback.mediumImpact();
-    _timer?.stepLogged(together.last);
+    _timer?.stepLogged(step);
   }
 
   /// Take back the last log. Shown on screen rather than in a snackbar, which
@@ -211,7 +206,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     SetLog log, {
     bool bothSides = false,
   }) => [
-    step.exercise.exerciseName + (bothSides ? ' (each side)' : _sideText(step)),
+    step.exercise.exerciseName +
+        (bothSides ? ' (each side)' : _sideText(log.side)),
     if (log.reps != null) '${log.reps} reps',
     if (log.durationS != null) '${log.durationS} s',
     if (log.weight != null) formatWeight(log.weight!, log.weightUnit!),
@@ -449,7 +445,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   }
 }
 
-String _sideText(WorkoutStep step) => switch (step.side) {
+String _sideText(String? side) => switch (side) {
   'left' => ' (left)',
   'right' => ' (right)',
   _ => '',
@@ -517,7 +513,8 @@ class _StepView extends StatelessWidget {
     final weightStep = values.weightUnit == 'kg' ? 2.5 : 5.0;
     final phase = timer.phase;
     final hold = isHold(step);
-    final bothSides = session.doneTogether(step).length > 1;
+    // One Done logs every side of a rep exercise; a hold does one at a time.
+    final bothSides = !hold && step.sidesLeft.length > 1;
     // During a pause, this step is the one coming up.
     final upNext = phase != null && phase.isPause;
     // Getting ready for, or doing, a hold.
@@ -555,7 +552,8 @@ class _StepView extends StatelessWidget {
     // What comes after a running hold, e.g. "Then: switch sides · 5 s".
     String? then;
     if (phase?.kind == PhaseKind.hold && !timerPaused) {
-      final next = session.nextAfter(step);
+      // After the left side of a hold comes the right.
+      final next = step.sidesLeft.length > 1 ? step : session.nextAfter(step);
       if (next != null) {
         final (kind, seconds) = pauseBetween(step, next);
         if (seconds > 0) {
