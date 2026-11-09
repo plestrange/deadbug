@@ -156,11 +156,23 @@ void main() {
     );
   });
 
+  testWidgets('the count goes up by one exercise, not by side', (
+    tester,
+  ) async {
+    await open(tester);
+    // Clamshell (each side) and Goblet squat, 2 rounds: 4 to do.
+    expect(find.text('0 of 4'), findsOneWidget);
+    await tester.tap(find.text('Done')); // Clamshell, both sides
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 4'), findsOneWidget);
+  });
+
   testWidgets('the overview shows where you are and can jump', (tester) async {
     await open(tester);
     await tester.tap(find.byTooltip('Overview'));
     await tester.pumpAndSettle();
-    expect(find.text('Now · 0 of 4 done'), findsOneWidget);
+    // Clamshell is each side, 2 rounds: counted by round, not by side.
+    expect(find.text('Now · 0 of 2 done'), findsOneWidget);
     expect(find.text('0 of 2 done'), findsOneWidget);
 
     await tester.tap(find.text('Goblet squat').last);

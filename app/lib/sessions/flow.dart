@@ -1,10 +1,13 @@
 /// How a session is worked through, one step at a time.
 ///
-/// A step is one thing to do: an exercise, in a round, on a side. A circuit
-/// goes A, B, C, then repeats; straight sets do every round of A, then B. An
-/// each-side exercise is two steps, left then right. Skipped and swapped-out
-/// exercises have no steps, and one added partway through a circuit has none
-/// in the rounds before it joined. A step is done when it has a set log.
+/// A step is one thing to do: an exercise, in a round. A circuit goes A, B,
+/// C, then repeats; straight sets do every round of A, then B. Skipped and
+/// swapped-out exercises have no steps, and one added partway through a
+/// circuit has none in the rounds before it joined.
+///
+/// An each-side exercise is still one step, logged once per side: one Done
+/// logs both sides of a rep exercise, and a hold's timer does left, then
+/// right. A step is done when every side has a set log.
 ///
 /// Everything here works on a [Session] in place; the caller saves it.
 library;
@@ -12,25 +15,34 @@ library;
 import 'session.dart';
 
 class WorkoutStep {
-  WorkoutStep(this.block, this.exercise, this.round, this.side);
+  WorkoutStep(this.block, this.exercise, this.round);
 
   final SessionBlock block;
   final SessionExercise exercise;
   final int round;
 
-  /// 'left' or 'right' for each-side exercises; null otherwise.
-  final String? side;
+  /// What gets logged: 'left' and 'right' for each-side exercises, else one
+  /// log with no side.
+  List<String?> get sides => sidesOf(exercise);
 
-  bool sameAs(WorkoutStep other) =>
-      exercise.id == other.exercise.id &&
-      round == other.round &&
-      side == other.side;
-
-  SetLog? get log => exercise.sets
+  SetLog? logFor(String? side) => exercise.sets
       .where((s) => s.round == round && s.side == side)
       .firstOrNull;
 
-  bool get isDone => log != null;
+  /// The sides not logged yet, in order.
+  List<String?> get sidesLeft => [
+    for (final side in sides)
+      if (logFor(side) == null) side,
+  ];
+
+  /// The side to do next: 'left' or 'right' on an each-side exercise, else
+  /// null.
+  String? get side => sidesLeft.firstOrNull;
+
+  bool get isDone => sidesLeft.isEmpty;
+
+  bool sameAs(WorkoutStep other) =>
+      exercise.id == other.exercise.id && round == other.round;
 
   @override
   String toString() =>
@@ -57,7 +69,7 @@ bool isHold(WorkoutStep step) {
 bool isActive(SessionExercise e) =>
     e.status != 'skipped' && e.status != 'swapped_out';
 
-List<String?> _sides(SessionExercise e) =>
+List<String?> sidesOf(SessionExercise e) =>
     e.sides == 'each_side' ? ['left', 'right'] : [null];
 
 extension SessionFlow on Session {
@@ -69,11 +81,11 @@ extension SessionFlow on Session {
           for (final e in block.exercises.where(
             (e) => isActive(e) && e.firstRound <= round,
           ))
-            for (final side in _sides(e)) WorkoutStep(block, e, round, side)
+            WorkoutStep(block, e, round)
       else
         for (final e in block.exercises.where(isActive))
           for (var round = e.firstRound; round <= block.rounds; round++)
-            for (final side in _sides(e)) WorkoutStep(block, e, round, side),
+            WorkoutStep(block, e, round),
   ];
 
   /// Where you are: the resume point if it's still to do, else the first
@@ -84,8 +96,7 @@ extension SessionFlow on Session {
         .where(
           (s) =>
               s.exercise.id == resumeSessionExerciseId &&
-              s.round == resumeRound &&
-              s.side == resumeSide,
+              s.round == resumeRound,
         )
         .firstOrNull;
     if (resume != null && !resume.isDone) return resume;
@@ -107,23 +118,6 @@ extension SessionFlow on Session {
     resumeSessionExerciseId = step?.exercise.id;
     resumeRound = step?.round;
     resumeSide = step?.side;
-  }
-
-  /// What one Done logs: [step], and for a rep exercise on each side the
-  /// right side too, if it's still to do. A hold's timer does each side
-  /// itself.
-  List<WorkoutStep> doneTogether(WorkoutStep step) {
-    if (step.side != 'left' || isHold(step)) return [step];
-    final right = steps
-        .where(
-          (s) =>
-              s.exercise.id == step.exercise.id &&
-              s.round == step.round &&
-              s.side == 'right' &&
-              !s.isDone,
-        )
-        .firstOrNull;
-    return [step, ?right];
   }
 
   /// What Done should log: the plan's target, else what you logged earlier
@@ -151,8 +145,15 @@ extension SessionFlow on Session {
     );
   }
 
-  /// Log [step] as done and move on. Returns the new log, for undo.
-  SetLog log(WorkoutStep step, Values values, {DateTime? now}) {
+  /// Log every side of [step] still to do, and move on: what Done does.
+  /// Returns the new logs, for undo.
+  List<SetLog> log(WorkoutStep step, Values values, {DateTime? now}) => [
+    for (final _ in step.sidesLeft) logSide(step, values, now: now),
+  ];
+
+  /// Log the next side of [step]: a hold's timer does one side at a time.
+  /// Moves on once every side is done.
+  SetLog logSide(WorkoutStep step, Values values, {DateTime? now}) {
     final log = SetLog(
       id: newId(),
       round: step.round,
@@ -165,7 +166,7 @@ extension SessionFlow on Session {
     );
     step.exercise.sets.add(log);
     _updateStatus(step.exercise);
-    _resumeAt(nextAfter(step));
+    _resumeAt(step.isDone ? nextAfter(step) : step);
     return log;
   }
 
@@ -278,7 +279,7 @@ extension SessionFlow on Session {
     final keys = <(int, String?)>{
       if (isActive(e))
         for (var round = e.firstRound; round <= block.rounds; round++)
-          for (final side in _sides(e)) (round, side),
+          for (final side in sidesOf(e)) (round, side),
       for (final s in e.sets) (s.round, s.side),
     };
     int sideOrder(String? side) => side == 'right' ? 1 : 0;
@@ -343,7 +344,7 @@ extension SessionFlow on Session {
         (e.sets.toList()
               ..sort((a, b) => a.completedAt.compareTo(b.completedAt)))
             .lastOrNull;
-    for (final side in _sides(e)) {
+    for (final side in sidesOf(e)) {
       setLog(
         e,
         round,

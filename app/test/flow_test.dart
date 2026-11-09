@@ -71,7 +71,7 @@ void doAll(Session s, int count) {
 void main() {
   group('order', () {
     test(
-      'a circuit repeats the exercises each round; each side is two steps',
+      'a circuit repeats the exercises each round; each side is one step',
       () {
         final s = session([
           block('Mobility', 'circuit', 2, [
@@ -79,12 +79,11 @@ void main() {
             exercise('Bird dog', sides: 'alternating'),
           ]),
         ]);
+        // An each-side step shows the side it's on next.
         expect(names(s.steps), [
           'Clamshell r1 left',
-          'Clamshell r1 right',
           'Bird dog r1',
           'Clamshell r2 left',
-          'Clamshell r2 right',
           'Bird dog r2',
         ]);
       },
@@ -118,14 +117,14 @@ void main() {
       ]);
       expect('${s.current}', 'Clamshell r1 left');
       s.log(s.current!, s.prefill(s.current!));
-      expect('${s.current}', 'Clamshell r1 right');
-      doAll(s, 3);
+      expect('${s.current}', 'Clamshell r2 left');
+      doAll(s, 1);
       expect(s.allDone, isTrue);
       expect(s.blocks.first.exercises.first.status, 'done');
       expect(s.setsLogged, 4);
     });
 
-    test('one Done covers both sides of a rep exercise, not a hold', () {
+    test('Done logs every side; a hold is logged one side at a time', () {
       final s = session([
         block('Mobility', 'circuit', 1, [
           exercise('Clamshell', sides: 'each_side', targetReps: 12),
@@ -138,12 +137,14 @@ void main() {
           ),
         ]),
       ]);
-      expect(names(s.doneTogether(s.current!)), [
-        'Clamshell r1 left',
-        'Clamshell r1 right',
-      ]);
-      doAll(s, 2);
-      expect(names(s.doneTogether(s.current!)), ['Side plank r1 left']);
+      final logs = s.log(s.current!, s.prefill(s.current!));
+      expect([for (final l in logs) l.side], ['left', 'right']);
+      expect('${s.current}', 'Side plank r1 left');
+      s.logSide(s.current!, s.prefill(s.current!));
+      expect('${s.current}', 'Side plank r1 right'); // same step, other side
+      expect(s.current!.isDone, isFalse);
+      s.logSide(s.current!, s.prefill(s.current!));
+      expect(s.allDone, isTrue);
     });
 
     test('a side already done is left out', () {
@@ -152,9 +153,12 @@ void main() {
           exercise('Clamshell', sides: 'each_side', targetReps: 12),
         ]),
       ]);
-      final [left, right] = s.steps;
-      s.log(right, s.prefill(right));
-      expect(names(s.doneTogether(left)), ['Clamshell r1 left']);
+      final [step] = s.steps;
+      s.setLog(step.exercise, 1, 'right', s.prefill(step));
+      expect('$step', 'Clamshell r1 left');
+      final logs = s.log(step, s.prefill(step));
+      expect([for (final l in logs) l.side], ['left']);
+      expect(s.allDone, isTrue);
     });
 
     test('where you are survives a save and reload', () {
@@ -170,8 +174,8 @@ void main() {
       final s = session([
         block('Core', 'circuit', 1, [exercise('Plank'), exercise('Bug')]),
       ]);
-      final first = s.log(s.current!, s.prefill(s.current!));
-      final second = s.log(s.current!, s.prefill(s.current!));
+      final [first] = s.log(s.current!, s.prefill(s.current!));
+      final [second] = s.log(s.current!, s.prefill(s.current!));
       expect(s.allDone, isTrue);
       s.undo(second);
       expect('${s.current}', 'Bug r1');
@@ -216,7 +220,8 @@ void main() {
           exercise('Bird dog'),
         ]),
       ]);
-      doAll(s, 1); // Clamshell r1 left, then it hurts
+      // Clamshell r1 left, then it hurts.
+      s.logSide(s.current!, s.prefill(s.current!));
       final clamshell = s.blocks.first.exercises.first;
       final band = s.swap(
         clamshell,

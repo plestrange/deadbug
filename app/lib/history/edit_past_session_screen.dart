@@ -116,7 +116,7 @@ class _EditorState extends ConsumerState<_Editor> {
     SetLog? log,
   ) async {
     final values = log == null
-        ? _session.prefill(WorkoutStep(_blockOf(e), e, round, side))
+        ? _session.prefill(WorkoutStep(_blockOf(e), e, round))
         : Values(
             reps: log.reps,
             durationS: log.durationS,
