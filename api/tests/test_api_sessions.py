@@ -394,6 +394,26 @@ def test_history_counts_and_finished_filter(client: TestClient, pt: dict[str, An
     assert [s["id"] for s in client.get("/sessions?finished=false").json()] == [running]
 
 
+def test_history_counts_rounds_done_for_a_workout_ended_early(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    """2 rounds of Clamshell (each side) and Goblet squat: 4 planned. A round counts
+    when every side is logged; a skipped exercise still counts as planned."""
+    body = start(template(client, pt), "completed")
+    clamshell, squat = body["blocks"][0]["exercises"]
+    log(clamshell, 1, "left", reps=12)
+    log(clamshell, 1, "right", reps=12)  # round 1: both sides
+    log(clamshell, 2, "left", reps=12)  # round 2: one side only
+    log(squat, 1, reps=10)
+    log(squat, 3, reps=10)  # an extra set beyond the plan
+    squat["status"] = "skipped"
+    sid = new_id()
+    put(client, sid, body)
+
+    [summary] = [s for s in client.get("/sessions").json() if s["id"] == sid]
+    assert (summary["rounds_planned"], summary["rounds_done"]) == (4, 2)
+
+
 def test_history_marks_cardio(client: TestClient, pt: dict[str, Any]) -> None:
     """A session with an exercise that tracks distance is cardio: its time matters."""
     t = template(client, pt)

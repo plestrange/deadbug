@@ -427,6 +427,12 @@ class SessionSummary(ApiModel):
     ended_at: datetime | None
     exercise_count: int = Field(description="Not counting swapped-out exercises")
     exercises_done: int
+    rounds_planned: int = Field(
+        description="Each exercise once per round, skipped ones included: the plan's size"
+    )
+    rounds_done: int = Field(
+        description="Rounds of an exercise with every side logged: how much of the plan was done"
+    )
     cardio: bool = Field(
         description="An exercise tracks distance (running, biking): its time is worth showing"
     )

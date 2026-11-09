@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../editor/draft.dart';
+import '../sessions/flow.dart' show SessionFlow;
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
 
@@ -18,6 +19,8 @@ class SessionSummary {
     required this.startedAt,
     required this.exerciseCount,
     required this.exercisesDone,
+    required this.roundsPlanned,
+    required this.roundsDone,
     this.workoutId,
     this.endedAt,
     this.cardio = false,
@@ -33,6 +36,9 @@ class SessionSummary {
     endedAt: json['ended_at'] == null ? null : DateTime.parse(json['ended_at']),
     exerciseCount: json['exercise_count'],
     exercisesDone: json['exercises_done'],
+    // Before the API sent these, whole exercises were all there was.
+    roundsPlanned: json['rounds_planned'] ?? json['exercise_count'],
+    roundsDone: json['rounds_done'] ?? json['exercises_done'],
     cardio: json['cardio'] ?? false,
   );
 
@@ -46,6 +52,7 @@ class SessionSummary {
         for (final e in b.exercises)
           if (e.status != 'swapped_out') e,
     ];
+    final rounds = session.roundsProgress;
     return SessionSummary(
       id: session.id,
       workoutId: session.workoutId,
@@ -55,6 +62,8 @@ class SessionSummary {
       endedAt: session.endedAt,
       exerciseCount: exercises.length,
       exercisesDone: exercises.where((e) => e.status == 'done').length,
+      roundsPlanned: rounds.planned,
+      roundsDone: rounds.done,
       cardio: exercises.any((e) => e.tracksDistance),
       pendingUpload: pendingUpload,
     );
@@ -71,6 +80,17 @@ class SessionSummary {
   final int exerciseCount;
   final int exercisesDone;
 
+  /// Each exercise once per round, skipped ones included, and how many of
+  /// those had every side logged: how much of the workout was done.
+  final int roundsPlanned;
+  final int roundsDone;
+
+  /// From 0 to 1; a workout with nothing planned counts as done.
+  double get fractionDone =>
+      roundsPlanned == 0 ? 1 : (roundsDone / roundsPlanned).clamp(0, 1);
+
+  bool get finishedAll => roundsDone >= roundsPlanned;
+
   /// An exercise tracks distance (running, biking): only then is the time
   /// worth showing.
   final bool cardio;
@@ -80,14 +100,12 @@ class SessionSummary {
 
   Duration? get duration => endedAt?.difference(startedAt);
 
-  /// e.g. "9 exercises", "7 of 9 exercises done", "32 min · 1 exercise"
+  /// e.g. "9 exercises", "9 exercises · 63% done", "32 min · 1 exercise"
   String get detailLabel => [
     if (duration case final d? when cardio && d.inMinutes > 0)
       '${d.inMinutes} min',
-    if (exercisesDone == exerciseCount)
-      exerciseCount == 1 ? '1 exercise' : '$exerciseCount exercises'
-    else
-      '$exercisesDone of $exerciseCount exercises done',
+    exerciseCount == 1 ? '1 exercise' : '$exerciseCount exercises',
+    if (!finishedAll) '${(fractionDone * 100).floor()}% done',
   ].join(' · ');
 }
 
