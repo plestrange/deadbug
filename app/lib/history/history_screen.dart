@@ -1,3 +1,5 @@
+import 'dart:math' show pi;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -255,6 +257,9 @@ class _SessionTile extends StatelessWidget {
     final pending =
         Theme.of(context).extension<PhaseColors>()?.pendingUpload ??
         DeadBugColors.pendingUpload;
+    final early =
+        Theme.of(context).extension<PhaseColors>()?.endedEarly ??
+        DeadBugColors.endedEarly;
     final local = session.startedAt.toLocal();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -269,19 +274,37 @@ class _SessionTile extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
               child: Row(
                 children: [
-                  SizedBox(
-                    width: 48,
-                    child: Column(
-                      children: [
-                        Text(
-                          _weekdays[local.weekday - 1].toUpperCase(),
-                          style: text.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w700,
-                          ),
+                  Semantics(
+                    label: session.finishedAll
+                        ? 'Finished'
+                        : '${(session.fractionDone * 100).floor()}% done',
+                    child: SizedBox.square(
+                      dimension: 52,
+                      child: CustomPaint(
+                        painter: _RingPainter(
+                          session.fractionDone,
+                          color: session.finishedAll ? scheme.primary : early,
+                          track: scheme.outlineVariant,
                         ),
-                        Text('${local.day}', style: text.titleLarge),
-                      ],
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              _weekdays[local.weekday - 1].toUpperCase(),
+                              style: text.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 10,
+                                height: 1.1,
+                              ),
+                            ),
+                            Text(
+                              '${local.day}',
+                              style: text.titleMedium?.copyWith(height: 1.1),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -329,6 +352,73 @@ class _SessionTile extends StatelessWidget {
   }
 }
 
+/// How much of a workout was done, as a ring that fills clockwise from the
+/// top: full for a finished one.
+class _RingPainter extends CustomPainter {
+  _RingPainter(this.fraction, {required this.color, required this.track});
+
+  final double fraction;
+  final Color color;
+  final Color track;
+
+  static const _width = 3.5;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(_width / 2);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _width
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(rect, 0, 2 * pi, false, stroke..color = track);
+    if (fraction > 0) {
+      canvas.drawArc(
+        rect,
+        -pi / 2,
+        2 * pi * fraction,
+        false,
+        stroke..color = color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.fraction != fraction || old.color != color || old.track != track;
+}
+
+/// A calendar dot: solid for a finished workout, filled like a pie for one
+/// ended early.
+class _PiePainter extends CustomPainter {
+  _PiePainter(this.fraction, this.color);
+
+  final double fraction;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final fill = Paint()..color = color;
+    if (fraction >= 1) {
+      canvas.drawCircle(rect.center, size.width / 2, fill);
+      return;
+    }
+    canvas.drawCircle(
+      rect.center,
+      size.width / 2 - 0.6,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    canvas.drawArc(rect, -pi / 2, 2 * pi * fraction, true, fill);
+  }
+
+  @override
+  bool shouldRepaint(_PiePainter old) =>
+      old.fraction != fraction || old.color != color;
+}
+
 /// A month grid with a dot on each workout day, and the chosen day's
 /// workouts: beside the grid on a wide screen, below it otherwise.
 class _CalendarView extends ConsumerWidget {
@@ -365,7 +455,9 @@ class _CalendarView extends ConsumerWidget {
           month: month,
           today: today,
           selected: day,
-          counts: byDay.map((d, list) => MapEntry(d, list.length)),
+          done: byDay.map(
+            (d, list) => MapEntry(d, [for (final s in list) s.fractionDone]),
+          ),
           onMonth: onMonth,
           onDay: onDay,
         ),
@@ -427,7 +519,7 @@ class _MonthGrid extends StatelessWidget {
     required this.month,
     required this.today,
     required this.selected,
-    required this.counts,
+    required this.done,
     required this.onMonth,
     required this.onDay,
   });
@@ -436,8 +528,8 @@ class _MonthGrid extends StatelessWidget {
   final DateTime today;
   final DateTime selected;
 
-  /// Workouts per day.
-  final Map<DateTime, int> counts;
+  /// Each day's workouts: how much of each was done, from 0 to 1.
+  final Map<DateTime, List<double>> done;
   final ValueChanged<DateTime> onMonth;
   final ValueChanged<DateTime> onDay;
 
@@ -460,7 +552,7 @@ class _MonthGrid extends StatelessWidget {
     Widget cell(DateTime? day) {
       if (day == null) return const Expanded(child: SizedBox(height: 52));
       final isSelected = day == selected;
-      final count = counts[day] ?? 0;
+      final workouts = done[day] ?? const [];
       return Expanded(
         child: InkWell(
           customBorder: const CircleBorder(),
@@ -492,14 +584,14 @@ class _MonthGrid extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    for (var i = 0; i < count.clamp(0, 3); i++)
-                      Container(
-                        width: 6,
-                        height: 6,
-                        margin: const EdgeInsets.symmetric(horizontal: 1),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: scheme.primary,
+                    for (final fraction in workouts.take(3))
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 1),
+                        child: SizedBox.square(
+                          dimension: 8,
+                          child: CustomPaint(
+                            painter: _PiePainter(fraction, scheme.primary),
+                          ),
                         ),
                       ),
                   ],

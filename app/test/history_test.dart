@@ -90,15 +90,17 @@ SessionSummary summary(
   String? name,
   bool cardio = false,
 }) => SessionSummary(
-      id: id,
-      name: name ?? 'PT routine',
-      status: 'completed',
-      startedAt: startedAt,
-      endedAt: startedAt.add(const Duration(minutes: 32)),
-      exerciseCount: 9,
-      exercisesDone: 9,
-      cardio: cardio,
-    );
+  id: id,
+  name: name ?? 'PT routine',
+  status: 'completed',
+  startedAt: startedAt,
+  endedAt: startedAt.add(const Duration(minutes: 32)),
+  exerciseCount: 9,
+  exercisesDone: 9,
+  roundsPlanned: 27,
+  roundsDone: 27,
+  cardio: cardio,
+);
 
 void main() {
   group('dates', () {
@@ -154,22 +156,36 @@ void main() {
         's1',
         DateTime.utc(2026, 10, 19, 7),
         exercises: [
-          exercise('A'),
-          exercise('B', status: 'skipped'),
-          exercise('C', status: 'swapped_out'),
-          exercise('D', status: 'pending'),
+          exercise('A', sets: [set(1), set(2), set(3)]),
+          exercise('B', status: 'skipped'), // counts against it
+          exercise('C', status: 'swapped_out'), // replaced: not counted
+          exercise(
+            'D',
+            status: 'pending',
+            sides: 'each_side',
+            // Round 1 both sides; round 2 only one side, so not done.
+            sets: [
+              set(1, side: 'left'),
+              set(1, side: 'right'),
+              set(2, side: 'left'),
+            ],
+          ),
         ],
       ),
       pendingUpload: false,
     );
+    // 3 exercises x 3 rounds = 9; done: A's 3 and D's round 1.
+    expect((s.roundsDone, s.roundsPlanned), (4, 9));
     // Not cardio, so no time.
-    expect(s.detailLabel, '1 of 3 exercises done');
+    expect(s.detailLabel, '3 exercises · 44% done');
 
     final run = SessionSummary.fromSession(
       session(
         's2',
         DateTime.utc(2026, 10, 19, 7),
-        exercises: [exercise('Run', tracksDistance: true)],
+        exercises: [
+          exercise('Run', tracksDistance: true, sets: [set(1), set(2), set(3)]),
+        ],
       ),
       pendingUpload: false,
     );
@@ -317,7 +333,13 @@ void main() {
           overrides: [
             historyProvider.overrideWith((ref) => History(sessions)),
             pastSessionProvider.overrideWith(
-              (ref, id) => session(id, DateTime(2026, 10, 20, 7)),
+              (ref, id) => session(
+                id,
+                DateTime(2026, 10, 20, 7),
+                exercises: [
+                  exercise('Dead bug', sets: [set(1, reps: 10)]),
+                ],
+              ),
             ),
           ],
           child: MaterialApp(home: HistoryScreen(today: today)),
@@ -358,6 +380,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tuesday, October 20, 2026'), findsOneWidget);
       expect(find.text('Dead bug'), findsOneWidget); // the details, inline
+      expect(find.text('33%'), findsOneWidget); // 1 of its 3 rounds
 
       await tester.tap(find.byTooltip('Previous month'));
       await tester.pumpAndSettle();

@@ -3,12 +3,12 @@
 import uuid
 
 from fastapi import APIRouter, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import Text, case, func, select
 
 from deadbug_api import schemas, sessions
 from deadbug_api.deps import CurrentUser, Db
-from deadbug_api.models import Session, SessionBlock, SessionExercise
-from deadbug_api.models.enums import SessionExerciseStatus, SessionStatus
+from deadbug_api.models import Session, SessionBlock, SessionExercise, SetLog
+from deadbug_api.models.enums import SessionExerciseStatus, SessionStatus, Sides
 
 router = APIRouter(tags=["sessions"])
 
@@ -30,6 +30,31 @@ def list_sessions(
     db: Db, user: CurrentUser, limit: int = 50, finished: bool | None = None
 ) -> list[schemas.SessionSummary]:
     """Your sessions, newest first. finished=true leaves out running and paused ones."""
+    # Each round of an exercise with every side logged: how much of the plan was done.
+    sides_logged = (
+        select(
+            SetLog.session_exercise_id,
+            SetLog.round,
+            func.count(func.distinct(func.coalesce(SetLog.side.cast(Text), ""))).label("sides"),
+        )
+        .where(SetLog.deleted_at.is_(None))
+        .group_by(SetLog.session_exercise_id, SetLog.round)
+        .subquery()
+    )
+    rounds_done = (
+        select(
+            sides_logged.c.session_exercise_id,
+            func.count().label("rounds"),
+        )
+        .join(SessionExercise, SessionExercise.id == sides_logged.c.session_exercise_id)
+        .join(SessionBlock, SessionBlock.id == SessionExercise.session_block_id)
+        .where(
+            sides_logged.c.round.between(SessionExercise.first_round, SessionBlock.rounds),
+            sides_logged.c.sides >= case((SessionExercise.sides == Sides.each_side, 2), else_=1),
+        )
+        .group_by(sides_logged.c.session_exercise_id)
+        .subquery()
+    )
     exercises = (
         select(
             SessionBlock.session_id,
@@ -37,9 +62,14 @@ def list_sessions(
             func.count()
             .filter(SessionExercise.status == SessionExerciseStatus.done)
             .label("exercises_done"),
+            func.sum(func.greatest(SessionBlock.rounds - SessionExercise.first_round + 1, 0)).label(
+                "rounds_planned"
+            ),
+            func.sum(func.coalesce(rounds_done.c.rounds, 0)).label("rounds_done"),
             func.bool_or(SessionExercise.tracks_distance).label("cardio"),
         )
         .join(SessionExercise, SessionExercise.session_block_id == SessionBlock.id)
+        .outerjoin(rounds_done, rounds_done.c.session_exercise_id == SessionExercise.id)
         .where(
             SessionBlock.deleted_at.is_(None),
             SessionExercise.deleted_at.is_(None),
@@ -53,6 +83,8 @@ def list_sessions(
             Session,
             func.coalesce(exercises.c.exercise_count, 0),
             func.coalesce(exercises.c.exercises_done, 0),
+            func.coalesce(exercises.c.rounds_planned, 0),
+            func.coalesce(exercises.c.rounds_done, 0),
             func.coalesce(exercises.c.cardio, False),
         )
         .outerjoin(exercises, exercises.c.session_id == Session.id)
@@ -71,10 +103,12 @@ def list_sessions(
                 **{f: getattr(s, f) for f in SUMMARY_FIELDS},
                 "exercise_count": count,
                 "exercises_done": done,
+                "rounds_planned": planned,
+                "rounds_done": rounds,
                 "cardio": cardio,
             }
         )
-        for s, count, done, cardio in db.execute(query)
+        for s, count, done, planned, rounds, cardio in db.execute(query)
     ]
 
 

@@ -36,6 +36,9 @@ abstract final class DeadBugColors {
 
   /// "Not uploaded yet" text: dark enough for 4.5:1 on white and on [ground].
   static const pendingUpload = Color(0xFF8A5A12);
+
+  /// A workout ended early, in History: at least 3:1 on white, as a graphic.
+  static const endedEarly = Color(0xFFB7791F);
 }
 
 /// Workout phase colours. Dark backgrounds take [onPhase] text.
@@ -48,6 +51,7 @@ class PhaseColors extends ThemeExtension<PhaseColors> {
     required this.onPhase,
     required this.restPanel,
     required this.pendingUpload,
+    required this.endedEarly,
   });
 
   static const light = PhaseColors(
@@ -57,6 +61,7 @@ class PhaseColors extends ThemeExtension<PhaseColors> {
     onPhase: Colors.white,
     restPanel: DeadBugColors.restPanel,
     pendingUpload: DeadBugColors.pendingUpload,
+    endedEarly: DeadBugColors.endedEarly,
   );
 
   static const dark = PhaseColors(
@@ -66,6 +71,7 @@ class PhaseColors extends ThemeExtension<PhaseColors> {
     onPhase: Colors.white,
     restPanel: Color(0xFF243330),
     pendingUpload: Color(0xFFE8B66B),
+    endedEarly: Color(0xFFE0A84F),
   );
 
   final Color hold;
@@ -74,6 +80,7 @@ class PhaseColors extends ThemeExtension<PhaseColors> {
   final Color onPhase;
   final Color restPanel;
   final Color pendingUpload;
+  final Color endedEarly;
 
   /// The full-screen colour for a phase, or null for the normal light screen
   /// (no timer running, a rest or switching sides).
@@ -93,6 +100,7 @@ class PhaseColors extends ThemeExtension<PhaseColors> {
     Color? onPhase,
     Color? restPanel,
     Color? pendingUpload,
+    Color? endedEarly,
   }) => PhaseColors(
     hold: hold ?? this.hold,
     getReady: getReady ?? this.getReady,
@@ -100,6 +108,7 @@ class PhaseColors extends ThemeExtension<PhaseColors> {
     onPhase: onPhase ?? this.onPhase,
     restPanel: restPanel ?? this.restPanel,
     pendingUpload: pendingUpload ?? this.pendingUpload,
+    endedEarly: endedEarly ?? this.endedEarly,
   );
 
   @override
@@ -112,6 +121,7 @@ class PhaseColors extends ThemeExtension<PhaseColors> {
       onPhase: Color.lerp(onPhase, other.onPhase, t)!,
       restPanel: Color.lerp(restPanel, other.restPanel, t)!,
       pendingUpload: Color.lerp(pendingUpload, other.pendingUpload, t)!,
+      endedEarly: Color.lerp(endedEarly, other.endedEarly, t)!,
     );
   }
 }

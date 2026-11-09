@@ -466,6 +466,27 @@ extension SessionFlow on Session {
     endedAt = (now ?? DateTime.now()).toUtc();
   }
 
+  /// How much of the plan was done, counted as the API does for History:
+  /// each exercise once per round, skipped ones included (swapped-out ones
+  /// are replaced), done when every side of that round is logged.
+  ({int done, int planned}) get roundsProgress {
+    var done = 0, planned = 0;
+    for (final block in blocks) {
+      for (final e in block.exercises) {
+        if (e.status == 'swapped_out') continue;
+        for (var round = e.firstRound; round <= block.rounds; round++) {
+          planned++;
+          if (sidesOf(e).every(
+            (side) => e.sets.any((s) => s.round == round && s.side == side),
+          )) {
+            done++;
+          }
+        }
+      }
+    }
+    return (done: done, planned: planned);
+  }
+
   /// Every logged set so far.
   int get setsLogged =>
       blocks.expand((b) => b.exercises).fold(0, (n, e) => n + e.sets.length);

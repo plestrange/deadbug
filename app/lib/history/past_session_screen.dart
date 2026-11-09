@@ -196,7 +196,14 @@ class PastSessionDetails extends ConsumerWidget {
         for (final e in b.exercises)
           if (e.status != 'swapped_out') e,
     ];
-    final exercisesDone = exercises.where((e) => e.status == 'done').length;
+    // The same measure as the ring in the History list.
+    final percentDone =
+        (SessionSummary.fromSession(
+                  session,
+                  pendingUpload: false,
+                ).fractionDone *
+                100)
+            .floor();
     final when = [
       if (showDate) l10n.formatFullDate(started),
       l10n.formatTimeOfDay(TimeOfDay.fromDateTime(started)),
@@ -228,7 +235,7 @@ class PastSessionDetails extends ConsumerWidget {
                 minutes != null && minutes > 0 ? '$minutes min' : '–',
                 'Time',
               ),
-            stat('$exercisesDone of ${exercises.length}', 'Exercises'),
+            stat('$percentDone%', 'Done'),
             stat('${session.setsLogged}', 'Sets'),
           ],
         ),
@@ -323,10 +330,7 @@ class PastSessionDetails extends ConsumerWidget {
         else
           Card(
             margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: summary,
-            ),
+            child: Padding(padding: const EdgeInsets.all(16), child: summary),
           ),
         if (session.notes case final notes?)
           Padding(
