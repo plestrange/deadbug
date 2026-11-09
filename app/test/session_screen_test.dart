@@ -156,9 +156,7 @@ void main() {
     );
   });
 
-  testWidgets('the count goes up by one exercise, not by side', (
-    tester,
-  ) async {
+  testWidgets('the count goes up by one exercise, not by side', (tester) async {
     await open(tester);
     // Clamshell (each side) and Goblet squat, 2 rounds: 4 to do.
     expect(find.text('0 of 4'), findsOneWidget);
@@ -180,6 +178,79 @@ void main() {
     expect(find.text('Mobility · Round 1 of 2'), findsOneWidget);
     expect(find.text('Goblet squat'), findsOneWidget);
     expect((await stored()).current.toString(), 'Goblet squat r1');
+  });
+
+  group('ending early', () {
+    Future<void> openDialog(WidgetTester tester) async {
+      await open(tester);
+      await tester.tap(find.text('End'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> endWorkout(WidgetTester tester) async {
+      await tester.tap(find.text('End workout'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a reason and some detail become the note', (tester) async {
+      await openDialog(tester);
+      await tester.tap(find.text('Pain or injury'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), ' left hip ');
+      await endWorkout(tester);
+      final saved = await stored();
+      expect(saved.status, 'completed');
+      expect(saved.notes, 'Pain or injury: left hip');
+    });
+
+    testWidgets('a reason on its own is enough', (tester) async {
+      await openDialog(tester);
+      await tester.tap(find.text('Out of time'));
+      await tester.pump();
+      await endWorkout(tester);
+      expect((await stored()).notes, 'Out of time');
+    });
+
+    testWidgets('tapping a reason again clears it', (tester) async {
+      await openDialog(tester);
+      await tester.tap(find.text('Tired or unwell'));
+      await tester.pump();
+      await tester.tap(find.text('Tired or unwell'));
+      await tester.pump();
+      await endWorkout(tester);
+      final saved = await stored();
+      expect(saved.status, 'completed');
+      expect(saved.notes, isNull);
+    });
+
+    testWidgets('Keep going leaves the workout running', (tester) async {
+      await openDialog(tester);
+      await tester.tap(find.text('Out of time'));
+      await tester.pump();
+      await tester.tap(find.text('Keep going'));
+      await tester.pumpAndSettle();
+      final saved = await stored();
+      expect(saved.status, isNot('completed'));
+      expect(saved.notes, isNull);
+    });
+
+    testWidgets('a note already written is kept', (tester) async {
+      await open(tester);
+      for (var i = 0; i < 4; i++) {
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+      }
+      // The note box is on the all-done screen; Undo goes back from there.
+      await tester.enterText(find.byType(TextFormField), 'Slept badly');
+      await tester.tap(find.textContaining('Undo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('End'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Out of time'));
+      await tester.pump();
+      await endWorkout(tester);
+      expect((await stored()).notes, 'Slept badly\nOut of time');
+    });
   });
 
   testWidgets('skipping and finishing', (tester) async {
