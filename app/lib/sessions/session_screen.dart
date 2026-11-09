@@ -285,32 +285,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Future<void> _finish() async {
     final session = _session!;
+    String? reason;
     if (!session.allDone) {
-      final sure = await showDialog<bool>(
+      final answer = await showDialog<_EndEarly>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('End the workout now?'),
-          content: const Text(
-            'Anything not done yet is left as not done. You can\'t add '
-            'to this workout afterwards.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Keep going'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('End workout'),
-            ),
-          ],
-        ),
+        builder: (context) => const _EndEarlyDialog(),
       );
-      if (sure != true) return;
+      if (answer == null) return; // keep going
+      reason = answer.note;
     }
     _timer?.cancel();
     unawaited(letGo()); // don't hold up leaving the screen
-    await _change((s) => s.finish());
+    await _change((s) {
+      // Added to any note already written, rather than replacing it.
+      if (reason != null) s.notes = [?s.notes, reason].join('\n');
+      s.finish();
+    });
     ref.invalidate(historyProvider); // it updates again once uploaded
     if (mounted) context.go('/workouts');
   }
@@ -441,6 +431,95 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 onUndo: _undo,
               ),
       ),
+    );
+  }
+}
+
+/// The answer from [_EndEarlyDialog]: end now, with this note if any.
+class _EndEarly {
+  const _EndEarly(this.note);
+
+  final String? note;
+}
+
+/// Confirms ending a workout early, and optionally says why: tap a typical
+/// reason, add some detail, both, or neither.
+class _EndEarlyDialog extends StatefulWidget {
+  const _EndEarlyDialog();
+
+  static const reasons = ['Out of time', 'Tired or unwell', 'Pain or injury'];
+
+  @override
+  State<_EndEarlyDialog> createState() => _EndEarlyDialogState();
+}
+
+class _EndEarlyDialogState extends State<_EndEarlyDialog> {
+  final _detail = TextEditingController();
+  String? _reason;
+
+  @override
+  void dispose() {
+    _detail.dispose();
+    super.dispose();
+  }
+
+  /// "Pain or injury: left hip", either part alone, or null for neither.
+  String? get _note {
+    final detail = _detail.text.trim();
+    final parts = [?_reason, if (detail.isNotEmpty) detail];
+    return parts.isEmpty ? null : parts.join(': ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      scrollable: true, // room for the keyboard
+      title: const Text('End the workout now?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Anything not done yet is left as not done. You can\'t add '
+            'to this workout afterwards.',
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Why? (optional)',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final reason in _EndEarlyDialog.reasons)
+                ChoiceChip(
+                  label: Text(reason),
+                  selected: _reason == reason,
+                  onSelected: (on) =>
+                      setState(() => _reason = on ? reason : null),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _detail,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'Add detail'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Keep going'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _EndEarly(_note)),
+          child: const Text('End workout'),
+        ),
+      ],
     );
   }
 }
