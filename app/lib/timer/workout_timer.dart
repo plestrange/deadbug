@@ -17,16 +17,48 @@ import '../sessions/session.dart';
 
 enum PhaseKind { getReady, hold, switchSides, rest, roundRest, blockRest }
 
-/// Sounds (and optional spoken words) the timer asks for.
-enum Cue { tick, go, switchSides, rest, finished }
+/// Sounds (and optional spoken words) the timer asks for. [roundEnd] and
+/// [blockEnd] mark a boundary, rest or no rest.
+enum Cue { tick, go, switchSides, rest, roundEnd, blockEnd, finished }
+
+/// Crossing from one round, or block, to the next.
+class Boundary {
+  Boundary(this.kind, this.done, this.next, this.at);
+
+  /// [PhaseKind.roundRest] or [PhaseKind.blockRest].
+  final PhaseKind kind;
+  final WorkoutStep done;
+  final WorkoutStep next;
+  final DateTime at;
+
+  bool get isBlock => kind == PhaseKind.blockRest;
+
+  /// "Round", or "Set" in straight sets.
+  String get roundWord => done.block.flow == 'circuit' ? 'Round' : 'Set';
+
+  /// "Round" or "Set" for the block coming up.
+  String get roundWordAfter => next.block.flow == 'circuit' ? 'Round' : 'Set';
+
+  /// "Round 1 done", or "Warm-up done".
+  String get doneLabel =>
+      isBlock ? '${done.block.name} done' : '$roundWord ${done.round} done';
+
+  /// "Round 2 of 3 next", or "Next: Core".
+  String get nextLabel => isBlock
+      ? 'Next: ${next.block.name}'
+      : '$roundWord ${next.round} of ${next.block.rounds} next';
+}
 
 class Phase {
-  Phase(this.kind, this.step, this.totalS, this.endsAt);
+  Phase(this.kind, this.step, this.totalS, this.endsAt, {this.boundary});
 
   final PhaseKind kind;
 
   /// The step being held, or the one coming up after a pause.
   final WorkoutStep step;
+
+  /// Set when this pause is between rounds or blocks.
+  final Boundary? boundary;
   final int totalS;
   DateTime endsAt;
 
@@ -75,9 +107,20 @@ class WorkoutTimer extends ChangeNotifier {
 
   Phase? _phase;
   int? _lastTickSecond;
+  Boundary? _banner;
+
+  /// How long a boundary with no rest is announced on screen.
+  static const bannerTime = Duration(seconds: 2);
 
   /// What's counting down now, if anything.
   Phase? get phase => _phase;
+
+  /// A boundary crossed with no rest, shown briefly in place of a rest.
+  Boundary? get banner {
+    final b = _banner;
+    if (b == null || _clock().difference(b.at) >= bannerTime) return null;
+    return b;
+  }
 
   bool get isPaused => _phase?.pausedWith != null;
 
@@ -105,6 +148,7 @@ class WorkoutTimer extends ChangeNotifier {
   /// A rep exercise is done (logged by the caller); start the pause after it.
   void stepLogged(WorkoutStep done) {
     _phase = null;
+    _banner = null;
     _afterStep(done);
   }
 
@@ -139,12 +183,17 @@ class WorkoutTimer extends ChangeNotifier {
   /// Stop counting, e.g. after jumping to another exercise.
   void cancel() {
     _phase = null;
+    _banner = null;
     notifyListeners();
   }
 
   /// Move time on: beeps for the last three seconds, and the next phase when
   /// this one ends.
   void tick() {
+    if (_banner != null && banner == null) {
+      _banner = null;
+      notifyListeners();
+    }
     final p = _phase;
     if (p == null || p.pausedWith != null) return;
     final left = remaining;
@@ -160,20 +209,26 @@ class WorkoutTimer extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _begin(PhaseKind kind, WorkoutStep step, int seconds) {
+  void _begin(
+    PhaseKind kind,
+    WorkoutStep step,
+    int seconds, {
+    Boundary? boundary,
+  }) {
     _phase = Phase(
       kind,
       step,
       seconds,
       _clock().add(Duration(seconds: seconds)),
+      boundary: boundary,
     );
     _lastTickSecond = null;
     notifyListeners();
   }
 
-  void _beginHold(WorkoutStep step) {
+  void _beginHold(WorkoutStep step, {bool cue = true}) {
     _begin(PhaseKind.hold, step, step.exercise.targetDurationS!);
-    onCue(Cue.go, _name(step));
+    if (cue) onCue(Cue.go, _name(step));
   }
 
   void _complete(Phase p) {
@@ -211,6 +266,13 @@ class WorkoutTimer extends ChangeNotifier {
       return;
     }
     final (kind, seconds) = pauseBetween(done, next);
+    final boundary = kind == PhaseKind.roundRest || kind == PhaseKind.blockRest
+        ? Boundary(kind, done, next, _clock())
+        : null;
+    if (boundary != null) {
+      _crossBoundary(boundary, seconds);
+      return;
+    }
     if (seconds <= 0) {
       _complete(Phase(kind, next, 0, _clock()));
       return;
@@ -218,15 +280,39 @@ class WorkoutTimer extends ChangeNotifier {
     _begin(kind, next, seconds);
     onCue(
       kind == PhaseKind.switchSides ? Cue.switchSides : Cue.rest,
-      switch (kind) {
-        PhaseKind.switchSides => 'Switch sides',
-        PhaseKind.roundRest =>
-          'Rest $seconds seconds. Round ${next.round} of ${next.block.rounds} next',
-        PhaseKind.blockRest =>
-          'Rest $seconds seconds. Next, ${next.block.name}',
-        _ => 'Rest $seconds seconds. Next, ${next.exercise.exerciseName}',
-      },
+      kind == PhaseKind.switchSides
+          ? 'Switch sides'
+          : 'Rest $seconds seconds. Next, ${next.exercise.exerciseName}',
     );
+  }
+
+  /// A round or block is over: always marked with its own cue. With a rest,
+  /// the rest says so; with none, a brief banner does, and the boundary cue
+  /// stands in for the next exercise's "go".
+  void _crossBoundary(Boundary b, int seconds) {
+    final cue = b.isBlock ? Cue.blockEnd : Cue.roundEnd;
+    final next = b.next;
+    final coming = b.isBlock
+        ? 'Next, ${next.block.name}'
+        : '${b.roundWord} ${next.round} of ${next.block.rounds} next';
+    if (seconds > 0) {
+      _begin(b.kind, next, seconds, boundary: b);
+      onCue(cue, '${b.doneLabel}. Rest $seconds seconds. $coming');
+      return;
+    }
+    _banner = b;
+    onCue(cue, '${b.doneLabel}. $coming. ${_name(next)}');
+    if (isHold(next)) {
+      // No rest to count down, so give the hold its get-ready.
+      final leadIn = next.exercise.leadInS;
+      if (leadIn > 0) {
+        _begin(PhaseKind.getReady, next, leadIn);
+      } else {
+        _beginHold(next, cue: false);
+      }
+    } else {
+      notifyListeners();
+    }
   }
 
   static String _name(WorkoutStep step) => switch (step.side) {

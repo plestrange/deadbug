@@ -41,6 +41,10 @@ SOUNDS = {
     "switch": tone(990, 110, gap_ms=70) + tone(990, 110),
     # Rest: a falling pair.
     "rest": tone(660, 160, gap_ms=40) + tone(440, 260),
+    # A round is over: the rest pair, twice.
+    "round": tone(660, 120, 30) + tone(440, 160, 90) + tone(660, 120, 30) + tone(440, 220),
+    # A block is over: a step up a fifth, held.
+    "block": tone(523, 180, 40) + tone(784, 520),
     # Workout complete: a rising major arpeggio.
     "finished": tone(523, 140, 30) + tone(659, 140, 30) + tone(784, 140, 30) + tone(1047, 420),
 }

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vibration/vibration.dart';
 
 import 'workout_timer.dart';
 
@@ -112,6 +113,24 @@ class CuePlayer {
     }
   }
 
+  /// One long buzz when a round ends, two when a block does. Works with the
+  /// screen locked, and even when muted.
+  Future<void> buzz(Cue cue) async {
+    final pattern = switch (cue) {
+      Cue.roundEnd => [0, 400],
+      Cue.blockEnd => [0, 400, 200, 400],
+      _ => null,
+    };
+    if (pattern == null || kIsWeb) return;
+    try {
+      if (await Vibration.hasVibrator()) {
+        await Vibration.vibrate(pattern: pattern);
+      }
+    } catch (e) {
+      debugPrint('Vibration failed: $e');
+    }
+  }
+
   Future<void> dispose() async {
     for (final player in _players.values) {
       await player.dispose();
@@ -123,6 +142,8 @@ class CuePlayer {
 extension on Cue {
   String get soundName => switch (this) {
     Cue.switchSides => 'switch',
+    Cue.roundEnd => 'round',
+    Cue.blockEnd => 'block',
     _ => name,
   };
 }

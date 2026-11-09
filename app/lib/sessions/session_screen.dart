@@ -97,7 +97,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         _valuesFor = null;
         _change((_) {});
       },
-      onCue: (cue, words) => _cues.play(cue, words),
+      onCue: (cue, words) {
+        _cues.buzz(cue);
+        _cues.play(cue, words);
+      },
     )..addListener(_onTimer);
     _timer = timer;
     _ticker = Timer.periodic(
@@ -208,8 +211,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     SetLog log, {
     bool bothSides = false,
   }) => [
-    step.exercise.exerciseName +
-        (bothSides ? ' (each side)' : _sideText(step)),
+    step.exercise.exerciseName + (bothSides ? ' (each side)' : _sideText(step)),
     if (log.reps != null) '${log.reps} reps',
     if (log.durationS != null) '${log.durationS} s',
     if (log.weight != null) formatWeight(log.weight!, log.weightUnit!),
@@ -523,28 +525,31 @@ class _StepView extends StatelessWidget {
     final timerPaused = timer.isPaused;
     // A running hold needs no numbers: the timer logs it.
     final showNumbers = !(hold && phase != null && !upNext);
-    final (String label, IconData icon, VoidCallback action) =
-        switch (phase?.kind) {
-          _ when working && timerPaused => (
-            'Resume',
-            Icons.play_arrow_rounded,
-            timer.resume,
-          ),
-          null when hold => ('Start', Icons.play_arrow_rounded, timer.startHold),
-          null => ('Done', Icons.check_rounded, onDone),
-          PhaseKind.getReady => (
-            'Start now',
-            Icons.play_arrow_rounded,
-            timer.finishNow,
-          ),
-          PhaseKind.hold => ('Done', Icons.check_rounded, timer.finishNow),
-          PhaseKind.switchSides => (
-            step.side == null ? 'Start now' : 'Start ${step.side} side now',
-            Icons.play_arrow_rounded,
-            timer.finishNow,
-          ),
-          _ => ('Skip rest', Icons.skip_next_rounded, timer.finishNow),
-        };
+    final (
+      String label,
+      IconData icon,
+      VoidCallback action,
+    ) = switch (phase?.kind) {
+      _ when working && timerPaused => (
+        'Resume',
+        Icons.play_arrow_rounded,
+        timer.resume,
+      ),
+      null when hold => ('Start', Icons.play_arrow_rounded, timer.startHold),
+      null => ('Done', Icons.check_rounded, onDone),
+      PhaseKind.getReady => (
+        'Start now',
+        Icons.play_arrow_rounded,
+        timer.finishNow,
+      ),
+      PhaseKind.hold => ('Done', Icons.check_rounded, timer.finishNow),
+      PhaseKind.switchSides => (
+        step.side == null ? 'Start now' : 'Start ${step.side} side now',
+        Icons.play_arrow_rounded,
+        timer.finishNow,
+      ),
+      _ => ('Skip rest', Icons.skip_next_rounded, timer.finishNow),
+    };
     final roundWord = step.block.flow == 'circuit' ? 'Round' : 'Set';
 
     // What comes after a running hold, e.g. "Then: switch sides · 5 s".
@@ -564,7 +569,9 @@ class _StepView extends StatelessWidget {
     final outlined = OutlinedButton.styleFrom(
       minimumSize: const Size(0, 52),
       foregroundColor: fg,
-      backgroundColor: dark ? Colors.transparent : scheme.surfaceContainerLowest,
+      backgroundColor: dark
+          ? Colors.transparent
+          : scheme.surfaceContainerLowest,
       side: BorderSide(
         color: dark
             ? phases.onPhase.withValues(alpha: 0.6)
@@ -573,6 +580,7 @@ class _StepView extends StatelessWidget {
       ),
     );
 
+    final banner = timer.banner;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: Column(
@@ -581,6 +589,7 @@ class _StepView extends StatelessWidget {
           _BlockProgress(
             steps: all,
             current: step.block,
+            checkColor: screen ?? scheme.onPrimary,
             color: dark ? phases.onPhase : scheme.primary,
             backgroundColor: dark
                 ? phases.onPhase.withValues(alpha: 0.25)
@@ -606,11 +615,27 @@ class _StepView extends StatelessWidget {
           Expanded(
             child: ListView(
               children: [
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.topCenter,
+                  child: banner == null
+                      ? const SizedBox(width: double.infinity)
+                      : Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: _BoundaryBanner(banner),
+                        ),
+                ),
                 if (upNext) ...[
                   _PausePanel(
                     timer: timer,
                     phase: phase,
                     color: phases.restPanel,
+                    nextBlockExercises: {
+                      for (final s in all)
+                        if (identical(s.block, step.block))
+                          s.exercise.exerciseName,
+                    }.toList(),
                   ),
                   const SizedBox(height: 22),
                   Text(
@@ -906,52 +931,222 @@ class _StepView extends StatelessWidget {
   }
 }
 
+/// A round or block ended with no rest: a brief notice above the exercise.
+class _BoundaryBanner extends StatelessWidget {
+  const _BoundaryBanner(this.boundary);
+
+  final Boundary boundary;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.primary,
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+        child: Row(
+          children: [
+            Icon(
+              boundary.isBlock ? Icons.flag_rounded : Icons.replay_rounded,
+              color: scheme.onPrimary,
+              size: 28,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    boundary.doneLabel,
+                    style: text.titleLarge?.copyWith(
+                      color: scheme.onPrimary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    boundary.isBlock
+                        ? boundary.nextLabel
+                        : '${boundary.roundWord} ${boundary.next.round} of '
+                              '${boundary.next.block.rounds}',
+                    style: text.titleSmall?.copyWith(color: scheme.onPrimary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// The workout's progress, one segment per block, each as wide as its share
-/// of the steps. The current block is full strength, the others muted.
-class _BlockProgress extends StatelessWidget {
+/// of the steps. The current block is full strength (its track tinted, so it
+/// shows even before anything in it is done), the others muted. When a block
+/// is finished its segment swells with a check, then settles.
+class _BlockProgress extends StatefulWidget {
   const _BlockProgress({
     required this.steps,
     required this.current,
     required this.color,
     required this.backgroundColor,
+    required this.checkColor,
   });
 
   final List<WorkoutStep> steps;
   final SessionBlock current;
   final Color color;
   final Color backgroundColor;
+  final Color checkColor;
 
   @override
-  Widget build(BuildContext context) {
-    // Steps run block by block, so consecutive runs are the blocks.
+  State<_BlockProgress> createState() => _BlockProgressState();
+}
+
+class _BlockProgressState extends State<_BlockProgress>
+    with SingleTickerProviderStateMixin {
+  static const _height = 14.0;
+  static const _swell = 24.0;
+
+  late final _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  /// Which blocks were finished last time we looked, and which one is
+  /// celebrating now.
+  Set<SessionBlock> _finished = {};
+  SessionBlock? _celebrating;
+
+  // Steps run block by block, so consecutive runs are the blocks.
+  List<List<WorkoutStep>> get _segments {
     final segments = <List<WorkoutStep>>[];
-    for (final step in steps) {
-      if (segments.isEmpty || segments.last.first.block != step.block) {
+    for (final step in widget.steps) {
+      if (segments.isEmpty ||
+          !identical(segments.last.first.block, step.block)) {
         segments.add([]);
       }
       segments.last.add(step);
     }
+    return segments;
+  }
+
+  Set<SessionBlock> _finishedNow() => {
+    for (final segment in _segments)
+      if (segment.every((s) => s.isDone)) segment.first.block,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _finished = _finishedNow();
+  }
+
+  @override
+  void didUpdateWidget(_BlockProgress old) {
+    super.didUpdateWidget(old);
+    // The steps are the session's own, changed in place, so compare against
+    // what we saw last time rather than the old widget.
+    final now = _finishedNow();
+    final newly = now.difference(_finished);
+    _finished = now;
+    if (newly.isNotEmpty) {
+      _celebrating = newly.last;
+      _pulse.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final segments = _segments;
     if (segments.isEmpty) segments.add([]);
-    return Row(
-      children: [
-        for (final (i, segment) in segments.indexed) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            flex: segment.isEmpty ? 1 : segment.length,
-            child: LinearProgressIndicator(
-              value: segment.isEmpty
-                  ? 0
-                  : segment.where((s) => s.isDone).length / segment.length,
-              minHeight: 14,
-              borderRadius: BorderRadius.circular(7),
-              color: segment.isNotEmpty && segment.first.block == current
-                  ? color
-                  : color.withValues(alpha: 0.45),
-              backgroundColor: backgroundColor,
-            ),
+    final current = widget.current;
+    final color = widget.color;
+    final tinted = Color.alphaBlend(
+      color.withValues(alpha: 0.22),
+      widget.backgroundColor,
+    );
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, _) {
+        // Up quickly, hold, then back down.
+        final t = _pulse.value;
+        final swell = !_pulse.isAnimating
+            ? 0.0
+            : t < 0.2
+            ? Curves.easeOut.transform(t / 0.2)
+            : t < 0.65
+            ? 1.0
+            : 1 - Curves.easeIn.transform((t - 0.65) / 0.35);
+        return SizedBox(
+          height: _height,
+          child: Row(
+            children: [
+              for (final (i, segment) in segments.indexed) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  flex: segment.isEmpty ? 1 : segment.length,
+                  child: Builder(
+                    builder: (context) {
+                      final block = segment.firstOrNull?.block;
+                      final isCurrent =
+                          block != null && identical(block, current);
+                      final celebrating =
+                          block != null &&
+                          identical(block, _celebrating) &&
+                          swell > 0;
+                      final h = celebrating
+                          ? _height + (_swell - _height) * swell
+                          : _height;
+                      final bar = LinearProgressIndicator(
+                        value: segment.isEmpty
+                            ? 0
+                            : segment.where((s) => s.isDone).length /
+                                  segment.length,
+                        minHeight: h,
+                        borderRadius: BorderRadius.circular(h / 2),
+                        color: isCurrent || celebrating
+                            ? color
+                            : color.withValues(alpha: 0.45),
+                        backgroundColor: isCurrent
+                            ? tinted
+                            : widget.backgroundColor,
+                      );
+                      if (!celebrating) return bar;
+                      // Grows past the row's height without moving anything.
+                      return OverflowBox(
+                        maxHeight: _swell,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            bar,
+                            Opacity(
+                              opacity: swell,
+                              child: Icon(
+                                Icons.check_rounded,
+                                size: 20,
+                                color: widget.checkColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
-      ],
+        );
+      },
     );
   }
 }
@@ -1003,23 +1198,30 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// A rest or side switch: the countdown in a soft panel, with pause.
+/// A rest or side switch: the countdown in a soft panel, with pause. Between
+/// rounds or blocks it leads with what you just finished and shows what's
+/// coming.
 class _PausePanel extends StatelessWidget {
   const _PausePanel({
     required this.timer,
     required this.phase,
     required this.color,
+    required this.nextBlockExercises,
   });
 
   final WorkoutTimer timer;
   final Phase phase;
   final Color color;
 
+  /// The exercises in the block coming up, for a rest between blocks.
+  final List<String> nextBlockExercises;
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final left = timer.remaining;
+    final b = phase.boundary;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 12, 20),
       decoration: BoxDecoration(
@@ -1032,7 +1234,26 @@ class _PausePanel extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(_phaseLabel(phase.kind), style: text.titleLarge),
+                child: b == null
+                    ? Text(_phaseLabel(phase.kind), style: text.titleLarge)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            b.doneLabel,
+                            style: text.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Rest · ${b.nextLabel}',
+                            style: text.titleMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
               ),
               IconButton.filled(
                 tooltip: timer.isPaused ? 'Resume' : 'Pause',
@@ -1044,7 +1265,9 @@ class _PausePanel extends StatelessWidget {
                   foregroundColor: scheme.onSurface,
                 ),
                 icon: Icon(
-                  timer.isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                  timer.isPaused
+                      ? Icons.play_arrow_rounded
+                      : Icons.pause_rounded,
                 ),
               ),
             ],
@@ -1065,8 +1288,59 @@ class _PausePanel extends StatelessWidget {
               backgroundColor: scheme.surfaceContainerLowest,
             ),
           ),
+          if (b != null && !b.isBlock) ...[
+            const SizedBox(height: 16),
+            _RoundDots(rounds: b.next.block.rounds, next: b.next.round),
+          ],
+          if (b != null && b.isBlock && nextBlockExercises.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              b.next.block.rounds > 1
+                  ? '${b.next.block.name} · ${b.next.block.rounds} '
+                        '${b.roundWordAfter.toLowerCase()}s'
+                  : b.next.block.name,
+              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            for (final name in nextBlockExercises)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text('·  $name', style: text.bodyLarge),
+              ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// One dot per round: done, the one coming up (ringed), and still to come.
+class _RoundDots extends StatelessWidget {
+  const _RoundDots({required this.rounds, required this.next});
+
+  final int rounds;
+  final int next;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        for (var r = 1; r <= rounds; r++)
+          Container(
+            width: 16,
+            height: 16,
+            margin: const EdgeInsets.only(right: 8),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: r < next ? scheme.primary : scheme.surfaceContainerLowest,
+              border: Border.all(
+                color: r <= next ? scheme.primary : scheme.outlineVariant,
+                width: r == next ? 3 : 1.5,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1175,11 +1449,7 @@ String _recap(SessionExercise e, String unit) {
         'left' => 'L ',
         'right' => 'R ',
         _ => '',
-      }}${[
-        if (s.weight != null) showWeight(s.weight!, s.weightUnit!, unit),
-        if (s.reps != null) '${s.reps}',
-        if (s.durationS != null) '${s.durationS} s',
-      ].join(' × ')}',
+      }}${[if (s.weight != null) showWeight(s.weight!, s.weightUnit!, unit), if (s.reps != null) '${s.reps}', if (s.durationS != null) '${s.durationS} s'].join(' × ')}',
   ].join(' · ');
 }
 
@@ -1298,7 +1568,8 @@ class _AllDone extends StatelessWidget {
               ),
             ),
             // Saved along with the workout when you finish.
-            onChanged: (v) => session.notes = v.trim().isEmpty ? null : v.trim(),
+            onChanged: (v) =>
+                session.notes = v.trim().isEmpty ? null : v.trim(),
           ),
           if (lastLogged != null)
             Align(
