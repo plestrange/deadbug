@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:go_router/go_router.dart' hide Block;
 
 import '../api/api_client.dart';
 import '../auth/auth.dart';
+import '../editor/workout_editor_screen.dart' show deleteBlock;
 import '../history/history.dart' show historyProvider;
 import '../models/workout.dart';
 import '../progress/progress.dart';
@@ -16,100 +17,276 @@ import '../theme_mode.dart';
 import 'common.dart';
 import 'workout_screen.dart' show changeWorkout;
 
-class WorkoutsScreen extends ConsumerWidget {
+enum _View { workouts, blocks }
+
+/// Your workouts, or the blocks they're built from: a switch at the top.
+class WorkoutsScreen extends ConsumerStatefulWidget {
   const WorkoutsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final workouts = ref.watch(workoutsProvider);
-    final unfinished = ref.watch(unfinishedSessionsProvider).value ?? [];
+  ConsumerState<WorkoutsScreen> createState() => _WorkoutsScreenState();
+}
+
+class _WorkoutsScreenState extends ConsumerState<WorkoutsScreen> {
+  _View _view = _View.workouts;
+
+  @override
+  Widget build(BuildContext context) {
     final email = ref.watch(signedInEmailProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Workouts'),
         actions: [_AccountMenu(email)],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.go('/workouts/new'),
-        icon: const Icon(Icons.add),
-        label: const Text('New workout'),
+      floatingActionButton: switch (_view) {
+        _View.workouts => FloatingActionButton.extended(
+          onPressed: () => context.go('/workouts/new'),
+          icon: const Icon(Icons.add),
+          label: const Text('New workout'),
+        ),
+        _View.blocks => FloatingActionButton.extended(
+          onPressed: () => context.go('/workouts/blocks/new'),
+          icon: const Icon(Icons.add),
+          label: const Text('New block'),
+        ),
+      },
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: SegmentedButton<_View>(
+              segments: const [
+                ButtonSegment(value: _View.workouts, label: Text('Workouts')),
+                ButtonSegment(value: _View.blocks, label: Text('Blocks')),
+              ],
+              selected: {_view},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _view = v.single),
+            ),
+          ),
+          Expanded(
+            child: switch (_view) {
+              _View.workouts => const _WorkoutList(),
+              _View.blocks => const _BlockList(),
+            },
+          ),
+        ],
       ),
-      body: AsyncBody(
-        value: workouts,
-        onRetry: () => ref.invalidate(fetchedWorkoutsProvider),
-        builder: (list) {
-          if (list.isEmpty) {
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-              children: const [
+    );
+  }
+}
+
+class _WorkoutList extends ConsumerWidget {
+  const _WorkoutList();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workouts = ref.watch(workoutsProvider);
+    final unfinished = ref.watch(unfinishedSessionsProvider).value ?? [];
+    return AsyncBody(
+      value: workouts,
+      onRetry: () => ref.invalidate(fetchedWorkoutsProvider),
+      builder: (list) {
+        if (list.isEmpty) {
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+            children: const [
+              Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'No workouts yet. Tap New workout to build one.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              _ArchivedSection(),
+            ],
+          );
+        }
+        // Each workout's blocks come from its cached session template, so
+        // the cards fill in offline too.
+        final templates = {
+          for (final w in list)
+            w.id: ref.watch(workoutTemplateProvider(w.id)).value,
+        };
+        // A block used by more than one workout is shared: editing it
+        // changes all of them.
+        final uses = <String, int>{};
+        for (final t in templates.values) {
+          for (final b in _blocks(t)) {
+            final source = b['source_block_id'] as String?;
+            if (source != null) uses[source] = (uses[source] ?? 0) + 1;
+          }
+        }
+        final sessions = ref.watch(historyProvider).value?.sessions ?? [];
+        DateTime? lastDone(WorkoutSummary w) {
+          DateTime? last;
+          for (final s in sessions) {
+            // Editing a workout gives it a new version id; the name stays.
+            if (s.workoutId != w.id && s.name != w.name) continue;
+            if (last == null || s.startedAt.isAfter(last)) last = s.startedAt;
+          }
+          return last;
+        }
+
+        return RefreshIndicator(
+          onRefresh: () {
+            ref.invalidate(archivedWorkoutsProvider);
+            // Without signal the saved list just stays.
+            return ref
+                .refresh(fetchedWorkoutsProvider.future)
+                .then((_) {}, onError: (_) {});
+          },
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+            children: [
+              for (final session in unfinished)
                 Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text(
-                    'No workouts yet. Tap New workout to build one.',
-                    textAlign: TextAlign.center,
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _ResumeCard(session),
+                ),
+              for (final w in list)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _WorkoutCard(
+                    workout: w,
+                    blocks: _blocks(templates[w.id]),
+                    uses: uses,
+                    lastDone: lastDone(w),
                   ),
                 ),
-                _ArchivedSection(),
-              ],
-            );
-          }
-          // Each workout's blocks come from its cached session template, so
-          // the cards fill in offline too.
-          final templates = {
-            for (final w in list)
-              w.id: ref.watch(workoutTemplateProvider(w.id)).value,
-          };
-          // A block used by more than one workout is shared: editing it
-          // changes all of them.
-          final uses = <String, int>{};
-          for (final t in templates.values) {
-            for (final b in _blocks(t)) {
-              final source = b['source_block_id'] as String?;
-              if (source != null) uses[source] = (uses[source] ?? 0) + 1;
-            }
-          }
-          final sessions = ref.watch(historyProvider).value?.sessions ?? [];
-          DateTime? lastDone(WorkoutSummary w) {
-            DateTime? last;
-            for (final s in sessions) {
-              // Editing a workout gives it a new version id; the name stays.
-              if (s.workoutId != w.id && s.name != w.name) continue;
-              if (last == null || s.startedAt.isAfter(last)) last = s.startedAt;
-            }
-            return last;
-          }
+              const _ArchivedSection(),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
-          return RefreshIndicator(
-            onRefresh: () {
-              ref.invalidate(archivedWorkoutsProvider);
-              // Without signal the saved list just stays.
-              return ref
-                  .refresh(fetchedWorkoutsProvider.future)
-                  .then((_) {}, onError: (_) {});
-            },
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-              children: [
-                for (final session in unfinished)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _ResumeCard(session),
-                  ),
-                for (final w in list)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _WorkoutCard(
-                      workout: w,
-                      blocks: _blocks(templates[w.id]),
-                      uses: uses,
-                      lastDone: lastDone(w),
+/// Every block you've made, with what's in it and where it's used, so you
+/// can see what there is before building a workout.
+class _BlockList extends ConsumerWidget {
+  const _BlockList();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final blocks = ref.watch(blocksProvider);
+    final unit = ref.watch(weightUnitProvider).value;
+    return AsyncBody(
+      value: blocks,
+      onRetry: () => ref.invalidate(blocksProvider),
+      builder: (list) => RefreshIndicator(
+        onRefresh: () =>
+            ref.refresh(blocksProvider.future).then((_) {}, onError: (_) {}),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+          children: [
+            if (list.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'No blocks yet. Tap New block to make one.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            for (final json in list)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _BlockCard(Block.fromJson(json), unit: unit),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BlockCard extends ConsumerWidget {
+  const _BlockCard(this.block, {this.unit});
+
+  final Block block;
+
+  /// Your weight unit, for targets.
+  final String? unit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final muted = text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.go('/workouts/blocks/${block.id}/edit'),
+        // Like a workout card: long press to delete.
+        onLongPress: () => deleteBlock(
+          context,
+          ref,
+          id: block.id,
+          name: block.name,
+          usedIn: block.usedIn,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Expanded(child: Text(block.name, style: text.titleLarge)),
+                  Text('${block.flowLabel} × ${block.rounds}', style: muted),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final e in block.exercises)
+                Container(
+                  constraints: const BoxConstraints(minHeight: 36),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: scheme.outlineVariant),
                     ),
                   ),
-                const _ArchivedSection(),
-              ],
-            ),
-          );
-        },
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(e.exerciseName, style: text.titleSmall),
+                      ),
+                      Text(
+                        [
+                          e.targetLabelIn(unit),
+                          if (e.sides == 'each_side') 'each side',
+                        ].join(' · '),
+                        style: muted,
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(
+                    Icons.fitness_center,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      block.usedIn.isEmpty
+                          ? 'Not in a workout'
+                          : 'In ${block.usedIn.join(', ')}',
+                      style: muted,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -145,9 +322,8 @@ class _WorkoutCard extends ConsumerWidget {
       if (context.mounted) context.go('/session/${session.id}');
     } on CantStart catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     }
   }
@@ -166,7 +342,8 @@ class _WorkoutCard extends ConsumerWidget {
         '${blocks.length} ${blocks.length == 1 ? 'block' : 'blocks'}',
       if (exercises > 0)
         '$exercises ${exercises == 1 ? 'exercise' : 'exercises'}',
-      if (lastDone != null) 'last ${l10n.formatShortMonthDay(lastDone!.toLocal())}',
+      if (lastDone != null)
+        'last ${l10n.formatShortMonthDay(lastDone!.toLocal())}',
     ].join(' · ');
     final muted = text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
     final accent = scheme.brightness == Brightness.light
@@ -339,8 +516,7 @@ class _ArchivedSection extends ConsumerWidget {
               title: Text(w.name),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.go('/workouts/${w.id}'),
-              onLongPress: () =>
-                  _showActions(context, ref, w, archived: true),
+              onLongPress: () => _showActions(context, ref, w, archived: true),
             ),
         ],
       ),
@@ -394,9 +570,7 @@ class _ResumeCard extends StatelessWidget {
                     ),
                     Text(
                       status,
-                      style: text.bodyMedium?.copyWith(
-                        color: scheme.onPrimary,
-                      ),
+                      style: text.bodyMedium?.copyWith(color: scheme.onPrimary),
                     ),
                   ],
                 ),
@@ -462,9 +636,10 @@ class _AccountMenu extends ConsumerWidget {
         _signOut => signOut(),
         _timers => context.push('/workouts/timers'),
         'lb' || 'kg' => _setUnit(context, ref, value),
-        _ => ref
-            .read(themeModeProvider.notifier)
-            .set(ThemeMode.values.byName(value)),
+        _ =>
+          ref
+              .read(themeModeProvider.notifier)
+              .set(ThemeMode.values.byName(value)),
       },
       itemBuilder: (context) => [
         if (email != null) ...[

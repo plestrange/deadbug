@@ -294,6 +294,34 @@ def test_blocks_list_shows_current_blocks_with_usage(
     ]
 
 
+def test_delete_a_block_no_workout_uses(client: TestClient, ex: dict[str, str]) -> None:
+    spare = client.post("/blocks", json=core(ex)).json()
+    assert client.delete(f"/blocks/{spare['id']}").status_code == 204
+    assert client.get("/blocks").json() == []
+    assert client.get(f"/blocks/{spare['id']}").status_code == 404
+
+
+def test_a_block_in_a_workout_is_not_deleted(client: TestClient, ex: dict[str, str]) -> None:
+    pt = create(client, "PT routine", core(ex))
+    create(client, "Old routine", core(ex) | {"id": pt["blocks"][0]["block"]["id"]})
+    old = client.get("/workouts").json()[0]
+    client.post(f"/workouts/{old['id']}/archive")  # still counts
+    block_id = client.get("/blocks").json()[0]["id"]
+
+    r = client.delete(f"/blocks/{block_id}")
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "Core is in Old routine (archived), PT routine. Take it out of those workouts first."
+    )
+    assert [b["id"] for b in client.get("/blocks").json()] == [block_id]
+
+
+def test_deleting_an_old_block_version_is_rejected(client: TestClient, ex: dict[str, str]) -> None:
+    v1 = client.post("/blocks", json=core(ex)).json()
+    client.put(f"/blocks/{v1['id']}", json=core(ex) | {"rounds": 4})
+    assert client.delete(f"/blocks/{v1['id']}").status_code == 409
+
+
 def test_rejected_save_leaves_nothing_behind(
     client: TestClient, db: DbSession, ex: dict[str, str]
 ) -> None:

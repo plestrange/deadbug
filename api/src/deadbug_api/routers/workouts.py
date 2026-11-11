@@ -120,3 +120,28 @@ def save_block(
     """Save an edited block as a new version, and update every workout that uses it."""
     body = body.model_copy(update={"id": block_id, "fork": False})
     return plans.block_out(db, plans.save_block(db, user, body))
+
+
+@blocks.delete("/{block_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_block(db: Db, user: CurrentUser, block_id: uuid.UUID) -> Response:
+    """Soft delete a block no workout uses. Past sessions keep their own copies.
+
+    A block in a workout, archived ones included, is refused with 409 naming them:
+    take it out of those workouts first.
+    """
+    block = plans.get_block(db, user, block_id)
+    if not block.is_current:
+        raise plans.StaleVersion("block")
+    using = plans.workouts_using(db, [block.id])
+    if using:
+        names = ", ".join(
+            f"{w.name} (archived)" if w.archived_at is not None else w.name for w in using
+        )
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{block.name} is in {names}. Take it out of "
+            f"{'that workout' if len(using) == 1 else 'those workouts'} first.",
+        )
+    block.deleted_at = func.now()
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -17,8 +17,16 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 import 'flow_test.dart' show block, exercise;
 
-Map<String, dynamic> template(String id, String name, List<Map<String, dynamic>> blocks) =>
-    {'workout_id': id, 'name': name, 'default_weight_unit': 'lb', 'blocks': blocks};
+Map<String, dynamic> template(
+  String id,
+  String name,
+  List<Map<String, dynamic>> blocks,
+) => {
+  'workout_id': id,
+  'name': name,
+  'default_weight_unit': 'lb',
+  'blocks': blocks,
+};
 
 void main() {
   testWidgets('cards show each workout\'s blocks, offline, and Resume', (
@@ -52,9 +60,8 @@ void main() {
     await store.saveTemplate(
       template('w2', 'Lower back PT', [
         stretch,
-        block('Glute strength', 'straight_sets', 3, [
-          exercise('Glute bridge'),
-        ])..['source_block_id'] = 'b-glute',
+        block('Glute strength', 'straight_sets', 3, [exercise('Glute bridge')])
+          ..['source_block_id'] = 'b-glute',
       ]),
     );
     final paused = Session.start(morning)..status = 'paused';
@@ -81,10 +88,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Resume Morning PT'), findsOneWidget);
-    expect(
-      find.text('Paused · Static stretch, round 1 of 2'),
-      findsOneWidget,
-    );
+    expect(find.text('Paused · Static stretch, round 1 of 2'), findsOneWidget);
     expect(find.text('2 blocks · 4 exercises'), findsOneWidget);
     expect(find.text('2 blocks · 3 exercises'), findsOneWidget);
     expect(find.text('Static stretch'), findsNWidgets(2));
@@ -146,5 +150,84 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(calls.last, 'DELETE /workouts/w1');
+  });
+
+  testWidgets('Blocks shows every block, what\'s in it and where it\'s used', (
+    tester,
+  ) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    Map<String, dynamic> ex(String name, Map<String, dynamic> target) => {
+      'exercise_id': 'e-$name',
+      'exercise_name': name,
+      'sides': 'both_together',
+      ...target,
+    };
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          workoutsProvider.overrideWith((ref) => Stream.value([])),
+          unfinishedSessionsProvider.overrideWith((ref) => []),
+          weightUnitProvider.overrideWith((ref) => 'lb'),
+          blocksProvider.overrideWith(
+            (ref) => [
+              {
+                'id': 'b1',
+                'name': 'Core strength',
+                'flow': 'circuit',
+                'rounds': 3,
+                'used_in': [
+                  {'id': 'w1', 'name': 'Morning PT'},
+                  {'id': 'w2', 'name': 'Lower back PT'},
+                ],
+                'exercises': [
+                  ex('Dead bug', {'target_reps': 10, 'target_reps_max': 12}),
+                  {
+                    ...ex('Side plank', {'target_duration_s': 30}),
+                    'sides': 'each_side',
+                  },
+                ],
+              },
+              {
+                'id': 'b2',
+                'name': 'Spare stretches',
+                'flow': 'straight_sets',
+                'rounds': 2,
+                'used_in': [],
+                'exercises': [ex("Child's pose", {})],
+              },
+            ],
+          ),
+        ],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const WorkoutsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('New workout'), findsOneWidget);
+
+    await tester.tap(find.text('Blocks'));
+    await tester.pumpAndSettle();
+    expect(find.text('New workout'), findsNothing);
+    expect(find.text('New block'), findsOneWidget);
+    expect(find.text('Core strength'), findsOneWidget);
+    expect(find.text('Circuit × 3'), findsOneWidget);
+    expect(find.text('10–12 reps'), findsOneWidget);
+    expect(find.text('30 s · each side'), findsOneWidget);
+    expect(find.text('In Morning PT, Lower back PT'), findsOneWidget);
+    expect(find.text('Straight sets × 2'), findsOneWidget);
+    expect(find.text('No target'), findsOneWidget);
+    expect(find.text('Not in a workout'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byWidgetPredicate((w) => w is SegmentedButton),
+        matching: find.text('Workouts'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('New workout'), findsOneWidget);
   });
 }
