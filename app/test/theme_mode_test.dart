@@ -45,7 +45,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpAndSettle();
     Brightness shown() =>
-        Theme.of(tester.element(find.text('Workouts'))).brightness;
+        Theme.of(tester.element(find.byType(AppBar))).brightness;
     expect(shown(), Brightness.dark); // following the system
 
     await tester.tap(find.byTooltip('Settings')); // a dev build: no sign-in

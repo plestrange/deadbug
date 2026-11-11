@@ -52,6 +52,16 @@ final router = GoRouter(
                   path: 'timers',
                   builder: (context, state) => const TimerSettingsScreen(),
                 ),
+                // Before ':id', which would otherwise take "blocks".
+                GoRoute(
+                  path: 'blocks/new',
+                  builder: (context, state) => const BlockEditorScreen(),
+                ),
+                GoRoute(
+                  path: 'blocks/:blockId/edit',
+                  builder: (context, state) =>
+                      BlockEditorScreen(id: state.pathParameters['blockId']!),
+                ),
                 GoRoute(
                   path: ':id',
                   builder: (context, state) =>

@@ -107,7 +107,7 @@ def block_out(db: Session, block: Block) -> schemas.BlockOut:
     return schemas.BlockOut.model_validate(
         {
             **_columns(block, Block),
-            "used_in": [{"id": w.id, "name": w.name} for w in _workouts_using(db, [block.id])],
+            "used_in": [{"id": w.id, "name": w.name} for w in workouts_using(db, [block.id])],
             "exercises": [
                 {
                     **_columns(be, BlockExercise),
@@ -126,7 +126,7 @@ def _columns(row: Any, model: type) -> dict[str, Any]:
     return {c.key: getattr(row, c.key) for c in model.__table__.columns}
 
 
-def _workouts_using(db: Session, block_ids: list[uuid.UUID]) -> list[Workout]:
+def workouts_using(db: Session, block_ids: list[uuid.UUID]) -> list[Workout]:
     """Current, live workouts (archived included) that pin any of these block versions."""
     return db.scalars(
         select(Workout)
@@ -250,7 +250,7 @@ class _Saver:
         self.db.flush()
         for old_id, new_id in self.replaced.items():
             _supersede(self.db, Block, old_id, new_id, "block")
-        for workout in _workouts_using(self.db, list(self.replaced)):
+        for workout in workouts_using(self.db, list(self.replaced)):
             if workout.id not in skip_workout_ids:
                 self._repin(workout)
 
