@@ -237,6 +237,8 @@ void main() {
     expect(h.timer.banner?.doneLabel, 'Round 1 done');
     expect(h.said, ['roundEnd: Round 1 done. Round 2 of 2 next. Bug']);
     h.wait(2);
+    expect(h.timer.banner?.doneLabel, 'Round 1 done');
+    h.wait(1);
     expect(h.timer.banner, isNull);
   });
 

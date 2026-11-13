@@ -110,7 +110,7 @@ class WorkoutTimer extends ChangeNotifier {
   Boundary? _banner;
 
   /// How long a boundary with no rest is announced on screen.
-  static const bannerTime = Duration(seconds: 2);
+  static const bannerTime = Duration(seconds: 3);
 
   /// What's counting down now, if anything.
   Phase? get phase => _phase;

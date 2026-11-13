@@ -46,6 +46,7 @@ class FakeLauncher extends UrlLauncherPlatform with MockPlatformInterfaceMixin {
 
 void main() {
   final patches = <Map<String, dynamic>>[];
+  final duplicated = <String>[];
 
   Widget app(String location) => ProviderScope(
     overrides: [
@@ -58,8 +59,15 @@ void main() {
             if (request.method == 'PATCH') {
               patches.add(jsonDecode(request.body));
             }
+            if (request.url.path.endsWith('/duplicate')) {
+              duplicated.add(id);
+              return http.Response(
+                jsonEncode(exercise('mine-copy', custom: true)),
+                201,
+              );
+            }
             return http.Response(
-              jsonEncode(exercise(id, custom: id == 'mine')),
+              jsonEncode(exercise(id, custom: id.startsWith('mine'))),
               200,
             );
           }),
@@ -105,11 +113,42 @@ void main() {
     expect(find.text('Edit exercise'), findsNothing); // back on the exercise
   });
 
-  testWidgets('built-in exercises offer a copy instead', (tester) async {
+  testWidgets('built-in exercises offer a duplicate instead of editing', (
+    tester,
+  ) async {
     await tester.pumpWidget(app('/exercises/builtin'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Edit exercise'), findsNothing);
-    expect(find.text('Make my own copy'), findsOneWidget);
+    expect(find.text('Duplicate'), findsOneWidget);
+  });
+
+  testWidgets('duplicate your own exercise and edit the copy', (tester) async {
+    duplicated.clear();
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app('/exercises/mine'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Edit exercise'), findsOneWidget);
+    expect(find.text('From free-exercise-db'), findsNothing);
+
+    await tester.tap(find.text('Duplicate'));
+    await tester.pumpAndSettle();
+    expect(duplicated, ['mine']);
+    expect(find.text('Save'), findsOneWidget); // on the copy's edit screen
+  });
+
+  testWidgets('built-in exercises link to where they come from', (
+    tester,
+  ) async {
+    final launcher = FakeLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    await tester.pumpWidget(app('/exercises/builtin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('From free-exercise-db'));
+    await tester.pumpAndSettle();
+    expect(launcher.opened, ['https://github.com/yuhonas/free-exercise-db']);
   });
 
   testWidgets('look an exercise up on Google', (tester) async {

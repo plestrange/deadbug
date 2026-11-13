@@ -62,6 +62,29 @@ def _check_name_free(db: Db, user: User, name: str, ignore_id: uuid.UUID | None 
         )
 
 
+def _name_taken(db: Db, user: User, name: str) -> bool:
+    return (
+        db.scalar(
+            select(Exercise.id).where(
+                Exercise.user_id == user.id,
+                Exercise.name_key == exercise_name_key(tidy_exercise_name(name)),
+                Exercise.deleted_at.is_(None),
+            )
+        )
+        is not None
+    )
+
+
+def _copy_name(db: Db, user: User, name: str) -> str:
+    """The original's name if it's free, else "Name (copy)", "Name (copy 2)" and so on."""
+    candidates = [name, f"{name} (copy)"]
+    candidates += (f"{name} (copy {n})" for n in range(2, 100))
+    for candidate in candidates:
+        if not _name_taken(db, user, candidate):
+            return candidate
+    raise HTTPException(status.HTTP_409_CONFLICT, f"Too many copies of {name}")
+
+
 def _note(db: Db, user: User, exercise_id: uuid.UUID) -> ExerciseNote | None:
     return db.scalar(
         select(ExerciseNote).where(
@@ -156,10 +179,15 @@ def delete_exercise(db: Db, user: CurrentUser, exercise_id: uuid.UUID) -> Respon
 def duplicate_exercise(
     db: Db, user: CurrentUser, exercise_id: uuid.UUID, body: schemas.ExerciseDuplicate
 ) -> schemas.Exercise:
-    """Copy any exercise into a custom one you can edit."""
+    """Copy any exercise, built-in or your own, into a custom one you can edit. With no
+    name given, the copy takes the original's name, or "Name (copy)" if you already have
+    an exercise called that."""
     original = _get_visible(db, user, exercise_id)
-    name = body.name or original.name
-    _check_name_free(db, user, name)
+    if body.name:
+        name = body.name
+        _check_name_free(db, user, name)
+    else:
+        name = _copy_name(db, user, original.name)
     copied = {
         key: getattr(original, key)
         for key in schemas.ExerciseCreate.model_fields
