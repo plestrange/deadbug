@@ -58,3 +58,7 @@ String sidesLabel(String sides) => switch (sides) {
   'alternating' => 'Alternating',
   _ => 'Both together',
 };
+
+/// Where the built-in exercises come from: every exercise you didn't make yourself.
+const builtInSource = 'free-exercise-db';
+final builtInSourceUrl = Uri.https('github.com', '/yuhonas/free-exercise-db');

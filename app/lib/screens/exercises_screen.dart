@@ -132,12 +132,7 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
                       child: shown.isEmpty
                           ? const Center(child: Text('No exercises found'))
                           : ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                8,
-                                16,
-                                24,
-                              ),
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                               itemCount: shown.length,
                               itemBuilder: (context, i) => _ExerciseCard(
                                 shown[i],
@@ -199,29 +194,8 @@ class _ExerciseCard extends StatelessWidget {
                               style: text.titleMedium,
                             ),
                           ),
-                          if (exercise.custom) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: scheme.surface,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: scheme.outlineVariant,
-                                ),
-                              ),
-                              child: Text(
-                                'Mine',
-                                style: text.labelSmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
+                          const SizedBox(width: 8),
+                          SourceBadge(exercise),
                         ],
                       ),
                       const SizedBox(height: 2),

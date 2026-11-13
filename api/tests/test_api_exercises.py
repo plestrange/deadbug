@@ -79,6 +79,24 @@ def test_duplicate_makes_an_editable_copy(client: TestClient, db: DbSession) -> 
     assert edited.json()["default_sides"] == "alternating"
 
 
+def test_duplicate_your_own_exercise_picks_a_free_name(client: TestClient) -> None:
+    mine = client.post(
+        "/exercises", json={"name": "Dead bug", "instructions": "Press the low back down"}
+    ).json()
+    first = client.post(f"/exercises/{mine['id']}/duplicate", json={})
+    assert first.status_code == 201
+    second = client.post(f"/exercises/{mine['id']}/duplicate", json={}).json()
+    assert (first.json()["name"], second["name"]) == ("Dead bug (copy)", "Dead bug (copy 2)")
+    assert first.json()["instructions"] == "Press the low back down"
+    assert first.json()["based_on_exercise_id"] == mine["id"]
+
+
+def test_duplicate_with_a_taken_name_is_rejected(client: TestClient) -> None:
+    mine = client.post("/exercises", json={"name": "Dead bug"}).json()
+    clash = client.post(f"/exercises/{mine['id']}/duplicate", json={"name": "Dead bugs"})
+    assert clash.status_code == 409
+
+
 def test_deleted_exercise_disappears_and_frees_its_name(client: TestClient) -> None:
     ex = client.post("/exercises", json={"name": "Bird dog"}).json()
     assert client.delete(f"/exercises/{ex['id']}").status_code == 204

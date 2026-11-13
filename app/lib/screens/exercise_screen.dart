@@ -27,7 +27,21 @@ Future<void> _lookUp(BuildContext context, Exercise ex) async {
   }
 }
 
-/// Copy a built-in exercise into one of your own, then open it for editing.
+/// The library the built-in exercises come from, in the browser.
+Future<void> _openSource(BuildContext context) async {
+  final opened = await launchUrl(
+    builtInSourceUrl,
+    mode: LaunchMode.externalApplication,
+  );
+  if (!opened && context.mounted) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text("Couldn't open the browser")));
+  }
+}
+
+/// Copy any exercise, built-in or your own, into a new one of your own, then open
+/// it for editing. The server names it "Name (copy)" if the name is taken.
 Future<void> _copy(BuildContext context, WidgetRef ref, Exercise ex) async {
   try {
     final copy = await ref
@@ -56,18 +70,19 @@ class ExerciseScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(exercise.value?.name ?? ''),
         actions: [
-          if (exercise.value case final ex?)
-            ex.custom
-                ? IconButton(
-                    tooltip: 'Edit exercise',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () => context.go('/exercises/${ex.id}/edit'),
-                  )
-                : TextButton.icon(
-                    onPressed: () => _copy(context, ref, ex),
-                    icon: const Icon(Icons.copy_outlined),
-                    label: const Text('Make my own copy'),
-                  ),
+          if (exercise.value case final ex?) ...[
+            if (ex.custom)
+              IconButton(
+                tooltip: 'Edit exercise',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => context.go('/exercises/${ex.id}/edit'),
+              ),
+            TextButton.icon(
+              onPressed: () => _copy(context, ref, ex),
+              icon: const Icon(Icons.copy_outlined),
+              label: const Text('Duplicate'),
+            ),
+          ],
         ],
       ),
       body: AsyncBody(
@@ -86,6 +101,16 @@ class ExerciseScreen extends ConsumerWidget {
                 for (final m in ex.muscles) Chip(label: Text(m)),
               ],
             ),
+            if (!ex.custom)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => _openSource(context),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  iconAlignment: IconAlignment.end,
+                  label: const Text('From $builtInSource'),
+                ),
+              ),
             const SizedBox(height: 16),
             _NoteCard(exercise: ex),
             const SizedBox(height: 8),

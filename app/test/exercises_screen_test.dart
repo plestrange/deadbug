@@ -102,6 +102,7 @@ void main() {
     expect(find.text('Time · Each side'), findsOneWidget);
     expect(find.text('12 reps'), findsOneWidget); // Dead bug's best
     expect(find.text('Mine'), findsNWidgets(2)); // the chip and the tag
+    expect(find.text('free-exercise-db'), findsNWidgets(2)); // the built-ins
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'Logged'));
     await tester.pumpAndSettle();
