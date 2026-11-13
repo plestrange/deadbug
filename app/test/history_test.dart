@@ -1,3 +1,5 @@
+import 'package:deadbug/activities/activity.dart';
+
 import 'dart:convert';
 
 import 'package:deadbug/api/api_client.dart';
@@ -202,6 +204,7 @@ void main() {
       apiKey: 'key',
       httpClient: MockClient((request) async {
         if (!online) throw http.ClientException('no signal');
+        if (request.url.path == '/activities') return http.Response('[]', 200);
         query = request.url.queryParameters;
         return http.Response(jsonEncode(fromServer), 200);
       }),
@@ -283,6 +286,7 @@ void main() {
           );
           return http.Response(request.body, 200);
         }
+        if (request.url.path == '/activities') return http.Response('[]', 200);
         return http.Response(jsonEncode(onServer), 200);
       }),
     );
@@ -389,6 +393,58 @@ void main() {
       await tester.tap(find.byTooltip('Show as list'));
       await tester.pumpAndSettle();
       expect(find.text('This week · 2 workouts'), findsOneWidget);
+    });
+    testWidgets('runs show their stats and add up in the week', (tester) async {
+      tester.view.physicalSize = const Size(400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      ActivitySummary run(String id, DateTime start, double m, int s) =>
+          ActivitySummary(
+            id: id,
+            sport: 'running',
+            startedAt: start,
+            endedAt: start.add(Duration(seconds: s)),
+            durationS: s,
+            distanceM: m,
+          );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            distanceUnitProvider.overrideWith((ref) => 'mi'),
+            historyProvider.overrideWith(
+              (ref) => History(
+                sessions,
+                activities: [
+                  run('r2', DateTime(2026, 10, 21, 9), 804.672, 330),
+                  run('r1', DateTime(2026, 10, 20, 18), 1609.344, 600),
+                ],
+              ),
+            ),
+          ],
+          child: MaterialApp(home: HistoryScreen(today: today)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('This week · 4 workouts'), findsOneWidget);
+      expect(find.text('47 min'), findsOneWidget); // 32 + 10 + 5.5
+      // Each run: distance, time, pace per mile.
+      expect(find.text('1.00 mi'), findsOneWidget);
+      expect(find.text('10:00'), findsNWidgets(2));
+      expect(find.text('0.50 mi'), findsOneWidget);
+      expect(find.text('5:30'), findsOneWidget);
+      expect(find.text('11:00'), findsOneWidget);
+      // The week's running.
+      expect(find.text('Running'), findsOneWidget);
+      expect(find.text('1.50 mi'), findsOneWidget);
+      expect(find.text('Runs'), findsOneWidget);
+      expect(find.text('10:20'), findsOneWidget);
+      expect(find.text('Avg pace /mi'), findsOneWidget);
+    });
+
+    testWidgets('no running section before your first run', (tester) async {
+      await pump(tester, const Size(360, 740));
+      expect(find.text('Running'), findsNothing);
     });
   });
 
