@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'activities/activity_screen.dart';
 import 'auth/auth.dart';
 import 'auth/sign_in_screen.dart';
 import 'editor/workout_editor_screen.dart';
@@ -112,6 +113,12 @@ final router = GoRouter(
               path: '/history',
               builder: (context, state) => const HistoryScreen(),
               routes: [
+                // Before ':id', which would otherwise take "activities".
+                GoRoute(
+                  path: 'activities/:activityId',
+                  builder: (context, state) =>
+                      ActivityScreen(id: state.pathParameters['activityId']!),
+                ),
                 GoRoute(
                   path: ':id',
                   builder: (context, state) =>

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart' hide Block;
 
 import '../api/api_client.dart';
 import '../auth/auth.dart';
+import '../activities/health_connect.dart';
 import '../editor/workout_editor_screen.dart' show deleteBlock;
 import '../history/history.dart' show historyProvider;
 import '../models/workout.dart';
@@ -583,8 +584,8 @@ class _ResumeCard extends StatelessWidget {
   }
 }
 
-/// Who's signed in, the theme, weight units, timer settings, and signing out. Dev builds have
-/// no sign-in.
+/// Who's signed in, the theme, units, timer settings, Health Connect, and
+/// signing out. Dev builds have no sign-in.
 class _AccountMenu extends ConsumerWidget {
   const _AccountMenu(this.email);
 
@@ -592,6 +593,7 @@ class _AccountMenu extends ConsumerWidget {
 
   static const _signOut = 'sign-out';
   static const _timers = 'timers';
+  static const _healthConnect = 'health-connect';
 
   /// Save the account's weight unit, on every device: weights are shown in
   /// it, and new ones start in it. Each weight keeps the unit it was
@@ -604,7 +606,10 @@ class _AccountMenu extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(apiClientProvider).patch('/me', {
-        'default_weight_unit': unit,
+        if (unit == 'mi' || unit == 'km')
+          'default_distance_unit': unit
+        else
+          'default_weight_unit': unit,
       });
       ref
         ..invalidate(meProvider)
@@ -626,7 +631,11 @@ class _AccountMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(themeModeProvider);
-    final unit = ref.watch(meProvider).value?['default_weight_unit'] as String?;
+    final me = ref.watch(meProvider).value;
+    final unit = me?['default_weight_unit'] as String?;
+    final distance = me?['default_distance_unit'] as String?;
+    final hc = ref.watch(healthConnectProvider);
+    final connected = ref.watch(healthConnectConnectedProvider).value ?? false;
     return PopupMenuButton<String>(
       tooltip: email == null ? 'Settings' : 'Account',
       icon: Icon(
@@ -635,7 +644,8 @@ class _AccountMenu extends ConsumerWidget {
       onSelected: (value) => switch (value) {
         _signOut => signOut(),
         _timers => context.push('/workouts/timers'),
-        'lb' || 'kg' => _setUnit(context, ref, value),
+        'lb' || 'kg' || 'mi' || 'km' => _setUnit(context, ref, value),
+        _healthConnect => connectHealthConnect(context, ref),
         _ =>
           ref
               .read(themeModeProvider.notifier)
@@ -669,7 +679,26 @@ class _AccountMenu extends ConsumerWidget {
             child: Text(label),
           ),
         const PopupMenuDivider(),
+        const PopupMenuItem(enabled: false, child: Text('Distance units')),
+        for (final (option, label) in [
+          ('mi', 'Miles (mi)'),
+          ('km', 'Kilometres (km)'),
+        ])
+          CheckedPopupMenuItem(
+            value: option,
+            checked: distance == option,
+            child: Text(label),
+          ),
+        const PopupMenuDivider(),
         const PopupMenuItem(value: _timers, child: Text('Timer settings')),
+        if (hc.supported)
+          CheckedPopupMenuItem(
+            value: _healthConnect,
+            checked: connected,
+            child: Text(
+              connected ? 'Health Connect connected' : 'Connect Health Connect',
+            ),
+          ),
         if (email != null) ...[
           const PopupMenuDivider(),
           const PopupMenuItem(value: _signOut, child: Text('Sign out')),

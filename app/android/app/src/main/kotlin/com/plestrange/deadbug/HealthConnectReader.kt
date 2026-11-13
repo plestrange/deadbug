@@ -1,0 +1,169 @@
+package com.plestrange.deadbug
+
+import android.content.Context
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ElevationGainedRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.SpeedRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
+import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import java.time.Duration
+import java.time.Instant
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Reads runs and rides from Health Connect (written there by Garmin Connect) in the
+ * shape the API's POST /activities/import takes.
+ */
+class HealthConnectReader(private val context: Context) {
+    companion object {
+        val permissions: Set<String> = setOf(
+            HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+            HealthPermission.getReadPermission(DistanceRecord::class),
+            HealthPermission.getReadPermission(HeartRateRecord::class),
+            HealthPermission.getReadPermission(SpeedRecord::class),
+            HealthPermission.getReadPermission(ElevationGainedRecord::class),
+            HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
+        )
+
+        private val sports = mapOf(
+            ExerciseSessionRecord.EXERCISE_TYPE_RUNNING to "running",
+            ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL to "running",
+            ExerciseSessionRecord.EXERCISE_TYPE_BIKING to "cycling",
+            ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY to "cycling",
+        )
+    }
+
+    /** "available", "update_required" or "unavailable". */
+    fun status(): String = when (HealthConnectClient.getSdkStatus(context)) {
+        HealthConnectClient.SDK_AVAILABLE -> "available"
+        HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "update_required"
+        else -> "unavailable"
+    }
+
+    private val client by lazy { HealthConnectClient.getOrCreate(context) }
+
+    suspend fun hasPermissions(): Boolean =
+        client.permissionController.getGrantedPermissions().containsAll(permissions)
+
+    /** Runs and rides that ended after [since], as a JSON array. */
+    suspend fun read(since: Instant): String {
+        val sessions = mutableListOf<ExerciseSessionRecord>()
+        var page: String? = null
+        do {
+            val response = client.readRecords(
+                ReadRecordsRequest(
+                    ExerciseSessionRecord::class,
+                    TimeRangeFilter.after(since),
+                    pageToken = page,
+                )
+            )
+            sessions += response.records
+            page = response.pageToken
+        } while (page != null)
+
+        val out = JSONArray()
+        for (s in sessions) {
+            val sport = sports[s.exerciseType] ?: continue
+            out.put(describe(s, sport))
+        }
+        return out.toString()
+    }
+
+    private suspend fun describe(s: ExerciseSessionRecord, sport: String): JSONObject {
+        val range = TimeRangeFilter.between(s.startTime, s.endTime)
+        val origin = setOf(DataOrigin(s.metadata.dataOrigin.packageName))
+        val totals = client.aggregate(
+            AggregateRequest(
+                setOf(
+                    DistanceRecord.DISTANCE_TOTAL,
+                    ElevationGainedRecord.ELEVATION_GAINED_TOTAL,
+                    TotalCaloriesBurnedRecord.ENERGY_TOTAL,
+                    HeartRateRecord.BPM_AVG,
+                    HeartRateRecord.BPM_MAX,
+                    ExerciseSessionRecord.EXERCISE_DURATION_TOTAL,
+                ),
+                range,
+                origin,
+            )
+        )
+        val heartRate = JSONArray()
+        for (record in readAll(HeartRateRecord::class, range, origin)) {
+            for (sample in record.samples) {
+                val t = Duration.between(s.startTime, sample.time).seconds
+                if (t >= 0) heartRate.put(JSONArray().put(t).put(sample.beatsPerMinute))
+            }
+        }
+
+        var distance = totals[DistanceRecord.DISTANCE_TOTAL]?.inMeters
+        var estimated = false
+        if (distance == null) {
+            // Garmin sometimes leaves distance out but writes speed every few seconds.
+            distance = distanceFromSpeed(readAll(SpeedRecord::class, range, origin), s.endTime)
+            estimated = distance != null
+        }
+        val duration = totals[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]
+            ?: Duration.between(s.startTime, s.endTime)
+
+        return JSONObject()
+            .put("sport", sport)
+            .put("source_record_id", s.metadata.id)
+            .put("source_app", s.metadata.dataOrigin.packageName)
+            .put("external_id", s.metadata.clientRecordId ?: JSONObject.NULL)
+            .put("started_at", s.startTime.toString())
+            .put("ended_at", s.endTime.toString())
+            .put("utc_offset_s", s.startZoneOffset?.totalSeconds ?: JSONObject.NULL)
+            .put("duration_s", duration.seconds)
+            .put("distance_m", distance ?: JSONObject.NULL)
+            .put("distance_estimated", estimated)
+            .put(
+                "elevation_gain_m",
+                totals[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.inMeters ?: JSONObject.NULL,
+            )
+            .put(
+                "calories_kcal",
+                totals[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories?.toInt()
+                    ?: JSONObject.NULL,
+            )
+            .put("heart_rate_avg", totals[HeartRateRecord.BPM_AVG] ?: JSONObject.NULL)
+            .put("heart_rate_max", totals[HeartRateRecord.BPM_MAX] ?: JSONObject.NULL)
+            .put("heart_rate", if (heartRate.length() == 0) JSONObject.NULL else heartRate)
+    }
+
+    private suspend fun <T : androidx.health.connect.client.records.Record> readAll(
+        type: kotlin.reflect.KClass<T>,
+        range: TimeRangeFilter,
+        origin: Set<DataOrigin>,
+    ): List<T> {
+        val records = mutableListOf<T>()
+        var page: String? = null
+        do {
+            val response = client.readRecords(
+                ReadRecordsRequest(type, range, origin, pageToken = page)
+            )
+            records += response.records
+            page = response.pageToken
+        } while (page != null)
+        return records
+    }
+
+    /** Speed × time between readings, the last one held until [end]. */
+    private fun distanceFromSpeed(records: List<SpeedRecord>, end: Instant): Double? {
+        val samples = records.flatMap { it.samples }.sortedBy { it.time }
+        if (samples.size < 2) return null
+        var meters = 0.0
+        for ((i, sample) in samples.withIndex()) {
+            val next = samples.getOrNull(i + 1)?.time ?: end
+            val seconds = Duration.between(sample.time, next).toMillis() / 1000.0
+            if (seconds > 0) meters += sample.speed.inMetersPerSecond * seconds
+        }
+        return meters
+    }
+}

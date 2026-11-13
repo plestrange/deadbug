@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../activities/activity.dart';
+import '../activities/health_connect.dart';
+import '../api/api_client.dart';
+import '../providers.dart';
 import '../screens/common.dart';
 import '../theme.dart';
 import 'history.dart';
@@ -89,7 +93,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 Expanded(
                   child: calendar
                       ? _CalendarView(
-                          sessions: h.sessions,
+                          history: h,
                           today: _today,
                           month: _month,
                           day: _day,
@@ -97,7 +101,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           onMonth: (m) => setState(() => _month = m),
                           onDay: (d) => setState(() => _day = d),
                         )
-                      : _WeekList(sessions: h.sessions, today: _today),
+                      : _WeekList(history: h, today: _today),
                 ),
               ],
             ),
@@ -120,23 +124,48 @@ class _OfflineNotice extends StatelessWidget {
   );
 }
 
-Future<void> _refresh(WidgetRef ref) => ref.refresh(historyProvider.future);
+/// Imports any new runs first, so pulling down picks them up.
+Future<History> _refresh(WidgetRef ref) async {
+  await tryImportActivities(
+    ref.read(apiClientProvider),
+    ref.read(healthConnectProvider),
+  );
+  return ref.refresh(historyProvider.future);
+}
+
+/// Workouts and imported runs together, newest first.
+List<Object> _entries(History h) =>
+    <Object>[...h.sessions, ...h.activities]
+      ..sort((a, b) => _startOf(b).compareTo(_startOf(a)));
+
+DateTime _startOf(Object entry) => switch (entry) {
+  SessionSummary s => s.startedAt,
+  ActivitySummary a => a.startedAt,
+  _ => throw ArgumentError(entry),
+};
+
+Widget _tileFor(Object entry) => switch (entry) {
+  SessionSummary s => _SessionTile(s),
+  ActivitySummary a => _ActivityTile(a),
+  _ => throw ArgumentError(entry),
+};
 
 /// Newest first, under a heading per week.
 class _WeekList extends ConsumerWidget {
-  const _WeekList({required this.sessions, required this.today});
+  const _WeekList({required this.history, required this.today});
 
-  final List<SessionSummary> sessions;
+  final History history;
   final DateTime today;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = MaterialLocalizations.of(context);
-    final weeks = <DateTime, List<SessionSummary>>{};
-    for (final s in sessions) {
+    final entries = _entries(history);
+    final weeks = <DateTime, List<Object>>{};
+    for (final e in entries) {
       weeks
-          .putIfAbsent(weekOf(s.startedAt, l10n.firstDayOfWeekIndex), () => [])
-          .add(s);
+          .putIfAbsent(weekOf(_startOf(e), l10n.firstDayOfWeekIndex), () => [])
+          .add(e);
     }
     final thisWeek = weekOf(today, l10n.firstDayOfWeekIndex);
     final lastWeek = DateTime(thisWeek.year, thisWeek.month, thisWeek.day - 7);
@@ -150,7 +179,7 @@ class _WeekList extends ConsumerWidget {
 
     return RefreshIndicator(
       onRefresh: () => _refresh(ref),
-      child: sessions.isEmpty
+      child: entries.isEmpty
           ? ListView(
               padding: _belowButton,
               children: const [
@@ -167,7 +196,11 @@ class _WeekList extends ConsumerWidget {
           : ListView(
               padding: _belowButton,
               children: [
-                _WeekSummary(weeks[thisWeek] ?? const []),
+                _WeekSummary(
+                  weeks[thisWeek] ?? const [],
+                  // Once you've a run, the section stays, even at zero.
+                  running: history.activities.any((a) => a.running),
+                ),
                 for (final MapEntry(key: week, value: list)
                     in weeks.entries) ...[
                   Padding(
@@ -180,7 +213,7 @@ class _WeekList extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  for (final s in list) _SessionTile(s),
+                  for (final e in list) _tileFor(e),
                 ],
               ],
             ),
@@ -188,30 +221,56 @@ class _WeekList extends ConsumerWidget {
   }
 }
 
-/// This week's workouts and cardio time: no streaks, just what you did.
-class _WeekSummary extends StatelessWidget {
-  const _WeekSummary(this.sessions);
+/// This week's workouts and cardio time, and your running: no streaks, just
+/// what you did.
+class _WeekSummary extends ConsumerWidget {
+  const _WeekSummary(this.entries, {required this.running});
 
-  final List<SessionSummary> sessions;
+  final List<Object> entries;
+  final bool running;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final minutes = sessions.fold<int>(
-      0,
-      (n, s) => n + (s.cardio ? s.duration?.inMinutes ?? 0 : 0),
-    );
+    final unit = ref.watch(distanceUnitProvider).value ?? 'km';
+    var seconds = 0;
+    for (final e in entries) {
+      seconds += switch (e) {
+        SessionSummary s when s.cardio => s.duration?.inSeconds ?? 0,
+        ActivitySummary a => a.durationS,
+        _ => 0,
+      };
+    }
+    final minutes = seconds ~/ 60;
     final time = minutes == 0
         ? '–'
         : minutes < 60
         ? '$minutes min'
         : '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m';
-    Widget stat(String value, String label, {Color? color}) => Expanded(
+    final runs = [
+      for (final e in entries)
+        if (e is ActivitySummary && e.running) e,
+    ];
+    final measured = runs.where((r) => r.distanceM != null);
+    final meters = measured.fold<double>(0, (n, r) => n + r.distanceM!);
+    final paceSeconds = measured.fold<int>(0, (n, r) => n + r.durationS);
+
+    Widget stat(
+      String value,
+      String label, {
+      Color? color,
+      bool small = false,
+    }) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(value, style: text.headlineSmall?.copyWith(color: color)),
+          Text(
+            value,
+            style: small
+                ? text.titleLarge?.copyWith(fontWeight: FontWeight.w800)
+                : text.headlineSmall?.copyWith(color: color),
+          ),
           Text(
             label,
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
@@ -225,19 +284,204 @@ class _WeekSummary extends StatelessWidget {
         margin: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              stat(
-                '${sessions.length}',
-                'Workouts this week',
-                color: scheme.brightness == Brightness.light
-                    ? DeadBugColors.accentText
-                    : scheme.primary,
+              Row(
+                children: [
+                  stat(
+                    '${entries.length}',
+                    'Workouts this week',
+                    color: scheme.brightness == Brightness.light
+                        ? DeadBugColors.accentText
+                        : scheme.primary,
+                  ),
+                  stat(time, 'Cardio this week'),
+                ],
               ),
-              stat(time, 'Cardio this week'),
+              if (running) ...[
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    Icon(Icons.directions_run, size: 18, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Running',
+                      style: text.titleSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    stat(
+                      runs.isEmpty ? '–' : formatDistance(meters, unit),
+                      'Distance',
+                      small: true,
+                    ),
+                    stat('${runs.length}', 'Runs', small: true),
+                    stat(
+                      formatPace(paceSeconds, meters, unit),
+                      'Avg pace /$unit',
+                      small: true,
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A run or ride: big distance, time and pace beside the date.
+class _ActivityTile extends ConsumerWidget {
+  const _ActivityTile(this.activity);
+
+  final ActivitySummary activity;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final unit = ref.watch(distanceUnitProvider).value ?? 'km';
+    final a = activity;
+    final local = a.startedAt.toLocal();
+    Widget stat(String value, String label) => Padding(
+      padding: const EdgeInsets.only(right: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: text.titleMedium?.copyWith(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          Text(
+            label,
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.go('/history/activities/${a.id}'),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                _DateBadge(
+                  local,
+                  icon: a.running
+                      ? Icons.directions_run
+                      : Icons.directions_bike,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(a.name, style: text.titleMedium),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        children: [
+                          stat(
+                            a.distanceM == null
+                                ? '–'
+                                : formatDistance(a.distanceM!, unit),
+                            'Distance',
+                          ),
+                          stat(formatDuration(a.durationS), 'Time'),
+                          stat(
+                            formatPace(a.durationS, a.distanceM, unit),
+                            'Pace /$unit',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The day, filled in soft green, with the sport in a badge: no ring, since
+/// there's no plan to finish.
+class _DateBadge extends StatelessWidget {
+  const _DateBadge(this.local, {required this.icon});
+
+  final DateTime local;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox.square(
+      dimension: 52,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Container(
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    _SessionTile._weekdays[local.weekday - 1].toUpperCase(),
+                    style: text.labelSmall?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 10,
+                      height: 1.1,
+                    ),
+                  ),
+                  Text(
+                    '${local.day}',
+                    style: text.titleMedium?.copyWith(
+                      height: 1.1,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            right: -4,
+            bottom: -4,
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                shape: BoxShape.circle,
+                border: Border.all(color: scheme.surface, width: 2),
+              ),
+              child: Icon(icon, size: 13, color: scheme.onPrimary),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -423,7 +667,7 @@ class _PiePainter extends CustomPainter {
 /// workouts: beside the grid on a wide screen, below it otherwise.
 class _CalendarView extends ConsumerWidget {
   const _CalendarView({
-    required this.sessions,
+    required this.history,
     required this.today,
     required this.month,
     required this.day,
@@ -432,7 +676,7 @@ class _CalendarView extends ConsumerWidget {
     required this.onDay,
   });
 
-  final List<SessionSummary> sessions;
+  final History history;
   final DateTime today;
   final DateTime month;
   final DateTime day;
@@ -442,9 +686,9 @@ class _CalendarView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final byDay = <DateTime, List<SessionSummary>>{};
-    for (final s in sessions) {
-      byDay.putIfAbsent(dayOf(s.startedAt), () => []).add(s);
+    final byDay = <DateTime, List<Object>>{};
+    for (final e in _entries(history)) {
+      byDay.putIfAbsent(dayOf(_startOf(e)), () => []).add(e);
     }
     final onThisDay = (byDay[day] ?? []).reversed.toList(); // earliest first
     final grid = Card(
@@ -456,7 +700,9 @@ class _CalendarView extends ConsumerWidget {
           today: today,
           selected: day,
           done: byDay.map(
-            (d, list) => MapEntry(d, [for (final s in list) s.fractionDone]),
+            (d, list) => MapEntry(d, [
+              for (final e in list) e is SessionSummary ? e.fractionDone : 1.0,
+            ]),
           ),
           onMonth: onMonth,
           onDay: onDay,
@@ -477,7 +723,7 @@ class _CalendarView extends ConsumerWidget {
           children: [
             grid,
             if (onThisDay.isEmpty) none,
-            for (final s in onThisDay) _SessionTile(s),
+            for (final e in onThisDay) _tileFor(e),
           ],
         ),
       );
@@ -505,7 +751,8 @@ class _CalendarView extends ConsumerWidget {
                 ),
               ),
               if (onThisDay.isEmpty) none,
-              for (final s in onThisDay) PastSessionPane(id: s.id),
+              for (final e in onThisDay)
+                e is SessionSummary ? PastSessionPane(id: e.id) : _tileFor(e),
             ],
           ),
         ),

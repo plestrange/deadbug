@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../activities/activity.dart';
 import '../api/api_client.dart';
 import '../editor/draft.dart';
 import '../sessions/flow.dart' show SessionFlow;
@@ -110,10 +111,13 @@ class SessionSummary {
 }
 
 class History {
-  History(this.sessions, {this.offline = false});
+  History(this.sessions, {this.activities = const [], this.offline = false});
 
   /// Newest first.
   final List<SessionSummary> sessions;
+
+  /// Runs and rides imported from Health Connect, newest first.
+  final List<ActivitySummary> activities;
 
   /// No signal: only the sessions saved on this phone are listed.
   final bool offline;
@@ -124,15 +128,20 @@ Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
   final pending = await repo.pending();
   final local = await repo.finished();
   final byId = <String, SessionSummary>{};
+  final activities = <ActivitySummary>[];
   var offline = false;
   try {
-    final json = await api.get(
+    final sessions = await api.get(
       '/sessions',
       query: {'finished': 'true', 'limit': '500'},
     );
-    for (final s in json as List) {
+    for (final s in sessions as List) {
       byId[s['id']] = SessionSummary.fromJson(s);
     }
+    final imported = await api.get('/activities', query: {'limit': '1000'});
+    activities.addAll([
+      for (final a in imported as List) ActivitySummary.fromJson(a),
+    ]);
   } on ApiException catch (e) {
     if (e.statusCode != 0) rethrow;
     offline = true;
@@ -148,6 +157,7 @@ Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
   }
   return History(
     byId.values.toList()..sort((a, b) => b.startedAt.compareTo(a.startedAt)),
+    activities: activities,
     offline: offline,
   );
 }

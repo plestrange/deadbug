@@ -1,0 +1,129 @@
+"""Activities: runs imported from Health Connect, listed in History."""
+
+from typing import Any
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session as DbSession
+
+from deadbug_api.models import Activity
+from tests.factories import user
+
+
+def run(record: str = "hc-1", **kw: Any) -> dict[str, Any]:
+    """A short run as the phone sends it, like the ones Garmin writes."""
+    return {
+        "sport": "running",
+        "source_record_id": record,
+        "source_app": "com.garmin.android.apps.connectmobile",
+        "external_id": "25045740476",
+        "started_at": "2026-11-11T17:19:41Z",
+        "ended_at": "2026-11-11T17:26:06Z",
+        "utc_offset_s": -8 * 3600,
+        "duration_s": 385,
+        "distance_m": 970.4,
+        "distance_estimated": True,
+        "elevation_gain_m": 8.0,
+        "calories_kcal": 78,
+        "heart_rate_avg": 163,
+        "heart_rate_max": 174,
+        "heart_rate": [[0, 120], [6, 131], [12, 140]],
+        **kw,
+    }
+
+
+def test_import_then_list_and_get(client: TestClient) -> None:
+    imported = client.post("/activities/import", json=[run()]).json()
+    assert len(imported) == 1
+    assert imported[0]["distance_m"] == 970.4
+    assert imported[0]["feeling"] is None
+
+    listed = client.get("/activities").json()
+    assert [a["id"] for a in listed] == [imported[0]["id"]]
+
+    full = client.get(f"/activities/{imported[0]['id']}").json()
+    assert full["external_id"] == "25045740476"
+    assert full["heart_rate"] == [[0, 120], [6, 131], [12, 140]]
+    assert full["hidden"] is False
+
+
+def test_importing_again_updates_and_keeps_your_notes(client: TestClient) -> None:
+    [first] = client.post("/activities/import", json=[run()]).json()
+    client.patch(f"/activities/{first['id']}", json={"feeling": "tough", "notes": " Windy "})
+
+    # Garmin wrote the distance later.
+    [again] = client.post(
+        "/activities/import", json=[run(distance_m=995.9, distance_estimated=False)]
+    ).json()
+    assert again["id"] == first["id"]
+    full = client.get(f"/activities/{first['id']}").json()
+    assert full["distance_m"] == 995.9
+    assert full["distance_estimated"] is False
+    assert full["feeling"] == "tough"
+    assert full["notes"] == "Windy"
+    assert len(client.get("/activities").json()) == 1
+
+
+def test_hidden_activities_stay_hidden(client: TestClient) -> None:
+    [a] = client.post("/activities/import", json=[run()]).json()
+    assert client.patch(f"/activities/{a['id']}", json={"hidden": True}).json()["hidden"]
+    assert client.get("/activities").json() == []
+
+    # Importing it again doesn't bring it back.
+    assert client.post("/activities/import", json=[run()]).json() == []
+    assert client.get("/activities").json() == []
+
+    client.patch(f"/activities/{a['id']}", json={"hidden": False})
+    assert len(client.get("/activities").json()) == 1
+
+
+def test_clear_feeling_and_notes(client: TestClient) -> None:
+    [a] = client.post("/activities/import", json=[run()]).json()
+    client.patch(f"/activities/{a['id']}", json={"feeling": "great", "notes": "Easy"})
+    full = client.patch(f"/activities/{a['id']}", json={"notes": None}).json()
+    assert (full["feeling"], full["notes"]) == ("great", None)
+    full = client.patch(f"/activities/{a['id']}", json={"feeling": None}).json()
+    assert full["feeling"] is None
+
+
+def test_newest_first(client: TestClient) -> None:
+    client.post(
+        "/activities/import",
+        json=[
+            run("old", started_at="2026-11-08T18:17:20Z", ended_at="2026-11-08T18:23:44Z"),
+            run("new"),
+        ],
+    )
+    assert [a["started_at"] for a in client.get("/activities").json()] == [
+        "2026-11-11T17:19:41Z",
+        "2026-11-08T18:17:20Z",
+    ]
+
+
+def test_bad_imports_are_rejected(client: TestClient) -> None:
+    bad = [
+        run(ended_at="2026-11-11T17:00:00Z"),
+        run(sport="swimming"),
+        run(distance_m=-1),
+        run(source_record_id=""),
+    ]
+    for activity in bad:
+        assert client.post("/activities/import", json=[activity]).status_code == 422
+    assert (
+        client.patch(
+            f"/activities/{client.post('/activities/import', json=[run()]).json()[0]['id']}",
+            json={"feeling": "meh"},
+        ).status_code
+        == 422
+    )
+
+
+def test_other_peoples_activities_are_not_found(client: TestClient, db: DbSession) -> None:
+    [a] = client.post("/activities/import", json=[run()]).json()
+    other = user(db, "someone-else")
+    row = db.get(Activity, a["id"])
+    assert row is not None
+    row.user_id = other.id
+    db.commit()
+    assert client.get(f"/activities/{a['id']}").status_code == 404
+    assert client.patch(f"/activities/{a['id']}", json={"hidden": True}).status_code == 404
+    assert client.get("/activities").json() == []

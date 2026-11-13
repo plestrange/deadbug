@@ -465,3 +465,71 @@ class ExerciseProgress(ApiModel):
 
 class ExerciseProgressDetail(ExerciseProgress):
     points: list[ProgressPointDetail]
+
+
+# Activities: runs and rides recorded on a watch, imported from Health Connect.
+
+Sport = Literal["running", "cycling", "walking", "other"]
+Feeling = Literal["great", "ok", "tough", "pain"]
+
+
+class ActivityIn(ApiModel):
+    """One activity as read from Health Connect. Sending it again updates it."""
+
+    sport: Sport
+    source_record_id: str = Field(min_length=1, description="Health Connect's record ID")
+    source_app: str = Field(description="The app that recorded it, e.g. Garmin Connect")
+    external_id: str | None = Field(
+        None, description="That app's own ID; Garmin Connect's activity number"
+    )
+    started_at: datetime
+    ended_at: datetime
+    utc_offset_s: int | None = None
+    duration_s: NonNegative = Field(description="Moving time")
+    distance_m: float | None = Field(None, ge=0)
+    distance_estimated: bool = Field(False, description="Worked out from speed readings")
+    elevation_gain_m: float | None = Field(None, ge=0)
+    calories_kcal: NonNegative | None = None
+    heart_rate_avg: NonNegative | None = None
+    heart_rate_max: NonNegative | None = None
+    heart_rate: list[tuple[NonNegative, NonNegative]] | None = Field(
+        None, description="[seconds from the start, bpm] readings", max_length=20_000
+    )
+
+    @model_validator(mode="after")
+    def _ends_after_start(self) -> Self:
+        if self.ended_at < self.started_at:
+            raise ValueError("ended_at is before started_at")
+        return self
+
+
+class ActivitySummary(ApiModel):
+    id: uuid.UUID
+    sport: Sport
+    started_at: datetime
+    ended_at: datetime
+    utc_offset_s: int | None
+    duration_s: int
+    distance_m: float | None
+    distance_estimated: bool
+    heart_rate_avg: int | None
+    feeling: Feeling | None
+
+
+class Activity(ActivitySummary):
+    source_app: str
+    external_id: str | None
+    elevation_gain_m: float | None
+    calories_kcal: int | None
+    heart_rate_max: int | None
+    heart_rate: list[tuple[int, int]] | None
+    notes: str | None
+    hidden: bool
+
+
+class ActivityUpdate(ApiModel):
+    """Only the fields you send are changed; send null to clear feeling or notes."""
+
+    feeling: Feeling | None = None
+    notes: str | None = None
+    hidden: bool | None = None
