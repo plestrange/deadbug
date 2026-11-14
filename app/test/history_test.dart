@@ -442,9 +442,51 @@ void main() {
       expect(find.text('Avg pace /mi'), findsOneWidget);
     });
 
-    testWidgets('no running section before your first run', (tester) async {
+    testWidgets('rides show speed and get their own row', (tester) async {
+      tester.view.physicalSize = const Size(400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final start = DateTime(2026, 10, 21, 7);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            distanceUnitProvider.overrideWith((ref) => 'mi'),
+            historyProvider.overrideWith(
+              (ref) => History(
+                sessions,
+                activities: [
+                  ActivitySummary(
+                    id: 'b1',
+                    sport: 'cycling',
+                    startedAt: start,
+                    endedAt: start.add(const Duration(hours: 1)),
+                    durationS: 3600,
+                    distanceM: 24140.16, // 15 mi
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: MaterialApp(home: HistoryScreen(today: today)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The ride's tile and the week's riding both say 15 mph.
+      expect(find.text('Ride'), findsOneWidget);
+      expect(find.text('15.0'), findsNWidgets(2));
+      expect(find.text('mph'), findsOneWidget);
+      expect(find.text('Riding'), findsOneWidget);
+      expect(find.text('Rides'), findsOneWidget);
+      expect(find.text('Avg mph'), findsOneWidget);
+      // No runs yet, so no running row.
+      expect(find.text('Running'), findsNothing);
+    });
+
+    testWidgets('no running or riding before your first', (tester) async {
       await pump(tester, const Size(360, 740));
       expect(find.text('Running'), findsNothing);
+      expect(find.text('Riding'), findsNothing);
     });
   });
 

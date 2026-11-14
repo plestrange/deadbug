@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../activities/activity.dart';
 import '../activities/health_connect.dart';
 import '../api/api_client.dart';
+import '../cardio/cardio.dart' show formatTotalTime;
 import '../providers.dart';
 import '../screens/common.dart';
 import '../theme.dart';
@@ -198,8 +199,8 @@ class _WeekList extends ConsumerWidget {
               children: [
                 _WeekSummary(
                   weeks[thisWeek] ?? const [],
-                  // Once you've a run, the section stays, even at zero.
-                  running: history.activities.any((a) => a.running),
+                  // Once you've a run or ride, its row stays, even at zero.
+                  sports: {for (final a in history.activities) a.sport},
                 ),
                 for (final MapEntry(key: week, value: list)
                     in weeks.entries) ...[
@@ -221,13 +222,30 @@ class _WeekList extends ConsumerWidget {
   }
 }
 
-/// This week's workouts and cardio time, and your running: no streaks, just
-/// what you did.
+/// This week's workouts and cardio time, and your running and riding: no
+/// streaks, just what you did.
 class _WeekSummary extends ConsumerWidget {
-  const _WeekSummary(this.entries, {required this.running});
+  const _WeekSummary(this.entries, {required this.sports});
 
   final List<Object> entries;
-  final bool running;
+
+  /// Every sport you've ever imported; each of running and cycling gets a row.
+  final Set<String> sports;
+
+  static const _rows = [
+    (
+      sport: 'running',
+      title: 'Running',
+      count: 'Runs',
+      icon: Icons.directions_run,
+    ),
+    (
+      sport: 'cycling',
+      title: 'Riding',
+      count: 'Rides',
+      icon: Icons.directions_bike,
+    ),
+  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -242,20 +260,7 @@ class _WeekSummary extends ConsumerWidget {
         _ => 0,
       };
     }
-    final minutes = seconds ~/ 60;
-    final time = minutes == 0
-        ? '–'
-        : minutes < 60
-        ? '$minutes min'
-        : '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m';
-    final runs = [
-      for (final e in entries)
-        if (e is ActivitySummary && e.running) e,
-    ];
-    final measured = runs.where((r) => r.distanceM != null);
-    final meters = measured.fold<double>(0, (n, r) => n + r.distanceM!);
-    final paceSeconds = measured.fold<int>(0, (n, r) => n + r.durationS);
-
+    final time = formatTotalTime(seconds);
     Widget stat(
       String value,
       String label, {
@@ -299,37 +304,57 @@ class _WeekSummary extends ConsumerWidget {
                   stat(time, 'Cardio this week'),
                 ],
               ),
-              if (running) ...[
-                const Divider(height: 24),
-                Row(
-                  children: [
-                    Icon(Icons.directions_run, size: 18, color: scheme.primary),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Running',
-                      style: text.titleSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+              for (final row in _rows)
+                if (sports.contains(row.sport)) ...[
+                  const Divider(height: 24),
+                  Row(
+                    children: [
+                      Icon(row.icon, size: 18, color: scheme.primary),
+                      const SizedBox(width: 6),
+                      Text(
+                        row.title,
+                        style: text.titleSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    stat(
-                      runs.isEmpty ? '–' : formatDistance(meters, unit),
-                      'Distance',
-                      small: true,
-                    ),
-                    stat('${runs.length}', 'Runs', small: true),
-                    stat(
-                      formatPace(paceSeconds, meters, unit),
-                      'Avg pace /$unit',
-                      small: true,
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Builder(
+                    builder: (context) {
+                      final done = [
+                        for (final e in entries)
+                          if (e is ActivitySummary && e.sport == row.sport) e,
+                      ];
+                      final measured = done.where((a) => a.distanceM != null);
+                      final meters = measured.fold<double>(
+                        0,
+                        (n, a) => n + a.distanceM!,
+                      );
+                      final speed = rate(
+                        row.sport,
+                        measured.fold<int>(0, (n, a) => n + a.durationS),
+                        meters,
+                        unit,
+                      );
+                      return Row(
+                        children: [
+                          stat(
+                            done.isEmpty ? '–' : formatDistance(meters, unit),
+                            'Distance',
+                            small: true,
+                          ),
+                          stat('${done.length}', row.count, small: true),
+                          stat(
+                            speed.value,
+                            'Avg ${speed.label.toLowerCase()}',
+                            small: true,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
             ],
           ),
         ),
@@ -351,6 +376,7 @@ class _ActivityTile extends ConsumerWidget {
     final unit = ref.watch(distanceUnitProvider).value ?? 'km';
     final a = activity;
     final local = a.startedAt.toLocal();
+    final speed = rate(a.sport, a.durationS, a.distanceM, unit);
     Widget stat(String value, String label) => Padding(
       padding: const EdgeInsets.only(right: 16),
       child: Column(
@@ -403,10 +429,7 @@ class _ActivityTile extends ConsumerWidget {
                             'Distance',
                           ),
                           stat(formatDuration(a.durationS), 'Time'),
-                          stat(
-                            formatPace(a.durationS, a.distanceM, unit),
-                            'Pace /$unit',
-                          ),
+                          stat(speed.value, speed.label),
                         ],
                       ),
                     ],

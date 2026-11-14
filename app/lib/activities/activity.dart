@@ -76,6 +76,26 @@ String formatPace(int seconds, double? meters, String unit) {
   return formatDuration((seconds / (meters / _metersPer[unit]!)).round());
 }
 
+/// Miles or kilometres an hour, e.g. "14.2"; "–" without a distance.
+String formatSpeed(int seconds, double? meters, String unit) {
+  if (meters == null || meters < 1 || seconds <= 0) return '–';
+  return (meters / _metersPer[unit]! / (seconds / 3600)).toStringAsFixed(1);
+}
+
+/// How fast, the way the sport usually says it: speed for rides, pace for
+/// everything else. [label] is the bare label, e.g. "Pace /mi" or "mph".
+({String value, String label}) rate(
+  String sport,
+  int seconds,
+  double? meters,
+  String unit,
+) => sport == 'cycling'
+    ? (
+        value: formatSpeed(seconds, meters, unit),
+        label: unit == 'mi' ? 'mph' : 'km/h',
+      )
+    : (value: formatPace(seconds, meters, unit), label: 'Pace /$unit');
+
 /// One activity in full, for its page (the API's Activity).
 class Activity extends ActivitySummary {
   Activity({

@@ -16,6 +16,18 @@ void main() {
     expect(formatPace(385, null, 'km'), '–');
   });
 
+  test('rides give speed, runs give pace', () {
+    expect(formatSpeed(3600, 25000, 'km'), '25.0');
+    expect(formatSpeed(3600, 25000, 'mi'), '15.5');
+    expect(formatSpeed(3600, null, 'mi'), '–');
+    expect(rate('cycling', 3600, 25000, 'mi'), (value: '15.5', label: 'mph'));
+    expect(rate('cycling', 3600, 25000, 'km'), (value: '25.0', label: 'km/h'));
+    expect(rate('running', 385, 970.4, 'mi'), (
+      value: '10:38',
+      label: 'Pace /mi',
+    ));
+  });
+
   test('from the API', () {
     final a = ActivitySummary.fromJson({
       'id': 'a1',
