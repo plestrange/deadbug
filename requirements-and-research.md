@@ -24,7 +24,7 @@ Then a tidy-up (branch `feature/tidy-up`): Edit on a workout is a labelled butto
 
 Then **look it up** (branch `feature/look-it-up`): instead of images, an exercise's page has "Look it up on Google", a search for its name plus "exercise", for when the instructions aren't clear; you pick a source that looks reasonable from the results. Images were built (wger, copied into our own storage with credits) but are parked under the tag `archive/exercise-images` (restore with `git checkout -b feature/exercise-images archive/exercise-images`): wger's AI-generated flag is sometimes missing, so every image would need picking by hand, and the originals can be several MB.
 
-Ideas after that, not yet ordered: exercise images (the `archive/exercise-images` tag); Firebase's new major versions (firebase_auth 7, firebase_core 5).
+Ideas after that, not yet ordered: exercise images (the `archive/exercise-images` tag). Firebase's major versions (firebase_auth 7, firebase_core 5) are done (2026-11-14).
 
 ### Library defaults (confirmed 2026-10-09)
 | Area | Default |
