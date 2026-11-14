@@ -61,7 +61,7 @@ class ActivityScreen extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: Text('Hide this $what?'),
         content: Text(
-          'It leaves History and won\'t come back when runs and rides are '
+          'It leaves History and Cardio and won\'t come back when runs and rides are '
           'imported again. It stays in Health Connect and '
           '${a.sourceApp.contains('garmin') ? 'Garmin Connect' : 'the app that recorded it'}.',
         ),
@@ -79,12 +79,16 @@ class ActivityScreen extends ConsumerWidget {
     );
     if (ok != true || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+    // Back to the tab it was opened from: History or Cardio.
+    final back = GoRouterState.of(context).uri.path.startsWith('/cardio')
+        ? '/cardio'
+        : '/history';
     try {
       await ref.read(apiClientProvider).patch('/activities/${a.id}', {
         'hidden': true,
       });
       ref.invalidate(historyProvider);
-      if (context.mounted) context.go('/history');
+      if (context.mounted) context.go(back);
       messenger.showSnackBar(SnackBar(content: Text('Hid the $what')));
     } on ApiException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -102,6 +106,7 @@ class _ActivityDetails extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final unit = ref.watch(distanceUnitProvider).value ?? 'km';
+    final speed = rate(a.sport, a.durationS, a.distanceM, unit);
     final l10n = MaterialLocalizations.of(context);
     final local = a.startedAt.toLocal();
     final link = detailsLink(a);
@@ -160,10 +165,7 @@ class _ActivityDetails extends ConsumerWidget {
                     'Distance',
                   ),
                   _Stat(formatDuration(a.durationS), 'Time'),
-                  _Stat(
-                    formatPace(a.durationS, a.distanceM, unit),
-                    'Pace /$unit',
-                  ),
+                  _Stat(speed.value, speed.label),
                 ],
               ),
               if (a.distanceEstimated)
