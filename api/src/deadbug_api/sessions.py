@@ -28,7 +28,7 @@ from deadbug_api.models import (
     User,
     WorkoutBlock,
 )
-from deadbug_api.models.enums import SessionStatus
+from deadbug_api.models.enums import BlockFlow, SessionStatus
 from deadbug_api.units import from_kg, to_kg
 
 # Template
@@ -63,8 +63,12 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
                 "name": block.name,
                 "flow": block.flow,
                 "rounds": first_set(placement.rounds_override, block.rounds),
+                # Between rounds of a circuit, or between sets of one exercise.
                 "rest_between_rounds_s": first_set(
-                    block.rest_between_rounds_s_override, user.default_rest_between_rounds_s
+                    block.rest_between_rounds_s_override,
+                    user.default_rest_between_sets_s
+                    if block.flow == BlockFlow.straight_sets
+                    else user.default_rest_between_rounds_s,
                 ),
                 "rest_after_block_s": first_set(
                     placement.rest_after_block_s_override, user.default_rest_after_block_s

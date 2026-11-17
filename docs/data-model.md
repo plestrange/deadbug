@@ -97,7 +97,8 @@ One row per Firebase account, created the first time someone signs in with Googl
 | `default_lead_in_s` | int | Get-ready countdown before a timed hold, e.g. 5 |
 | `default_switch_sides_s` | int | Pause between left and right, e.g. 5 |
 | `default_rest_after_exercise_s` | int | e.g. 30 |
-| `default_rest_between_rounds_s` | int | e.g. 60 |
+| `default_rest_between_rounds_s` | int | e.g. 60. Circuits only |
+| `default_rest_between_sets_s` | int | Default 150. Straight sets' rest between sets of one exercise, where a block doesn't set its own (added 2026-11-14) |
 | `default_rest_after_block_s` | int | e.g. 90 |
 
 ## Exercise library
@@ -262,7 +263,7 @@ Copy of a block, made when the session starts. Blocks can be reordered for today
 | `name` | text | |
 | `flow` | `block_flow` | |
 | `rounds` | int | Resolved: `workout_blocks.rounds_override`, else `blocks.rounds` |
-| `rest_between_rounds_s` | int | Resolved: block override, else account default |
+| `rest_between_rounds_s` | int | Resolved: block override, else the account default: `default_rest_between_sets_s` for straight sets, `default_rest_between_rounds_s` for circuits |
 | `rest_after_block_s` | int | Resolved: `workout_blocks` override, else account default |
 
 CrossFit phase: the resolved block timing columns (`time_cap_s`, `interval_s`, `work_s`, `rest_s`), plus block-level scores `result_rounds`, `result_reps`, `result_time_s` (int, null) for AMRAP rounds + reps and For Time results.
@@ -389,4 +390,5 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 | 2026-10-12 | Indexes on every foreign key plus the plan-list and history screens |
 | 2026-10-12 | A workout save is one transaction that also saves blocks edited inside it and updates other workouts using them; a block can be forked instead |
 | 2026-10-13 | Weight columns brought forward from phase 2: target weight in plans, actual weight on set logs |
+| 2026-11-14 | Straight sets fall back to a separate `default_rest_between_sets_s` (2:30), since heavier lifts rest longer than a circuit's rounds |
 | 2026-10-12 | Built-in library imported from free-exercise-db as text only; its images have unknown origin and aren't used |

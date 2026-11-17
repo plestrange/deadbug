@@ -248,6 +248,7 @@ class Me(ApiModel):
     default_switch_sides_s: int
     default_rest_after_exercise_s: int
     default_rest_between_rounds_s: int
+    default_rest_between_sets_s: int
     default_rest_after_block_s: int
 
 
@@ -261,6 +262,7 @@ class MeUpdate(ApiModel):
     default_switch_sides_s: NonNegative | None = None
     default_rest_after_exercise_s: NonNegative | None = None
     default_rest_between_rounds_s: NonNegative | None = None
+    default_rest_between_sets_s: NonNegative | None = None
     default_rest_after_block_s: NonNegative | None = None
 
     @model_validator(mode="after")
