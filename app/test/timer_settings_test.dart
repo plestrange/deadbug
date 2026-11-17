@@ -77,4 +77,19 @@ void main() {
     expect(find.text('90 s'), findsOneWidget);
     expect(patches, isEmpty);
   });
+
+  testWidgets('rest between sets: 2 min 30 s until you change it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester); // an API without the setting yet
+    expect(find.text('Rest between sets'), findsOneWidget);
+    await choose(tester, '2 min 30 s', '3 min');
+    expect(patches, [
+      {'default_rest_between_sets_s': 180},
+    ]);
+    expect(find.text('3 min'), findsOneWidget);
+  });
 }

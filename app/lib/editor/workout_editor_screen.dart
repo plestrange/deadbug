@@ -241,6 +241,8 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
                               me?['default_rest_after_exercise_s'] as int?,
                           defaultRestBetweenRounds:
                               me?['default_rest_between_rounds_s'] as int?,
+                          defaultRestBetweenSets:
+                              me?['default_rest_between_sets_s'] as int? ?? 150,
                           onChanged: () => setState(() {}),
                           onMoveUp: i == 0 ? null : () => _move(i, i - 1),
                           onMoveDown: i == draft.placements.length - 1
@@ -280,6 +282,7 @@ class _BlockEditor extends StatefulWidget {
     required this.placement,
     required this.defaultRestAfterExercise,
     required this.defaultRestBetweenRounds,
+    required this.defaultRestBetweenSets,
     required this.onChanged,
     required this.onRemove,
     this.onMoveUp,
@@ -296,6 +299,9 @@ class _BlockEditor extends StatefulWidget {
   /// Your account's rests, once they're loaded.
   final int? defaultRestAfterExercise;
   final int? defaultRestBetweenRounds;
+
+  /// Straight sets' fallback, instead of the round rest.
+  final int? defaultRestBetweenSets;
   final VoidCallback onChanged;
   final VoidCallback onRemove;
   final VoidCallback? onMoveUp;
@@ -451,7 +457,9 @@ class _BlockEditorState extends State<_BlockEditor> {
                     ? 'Rest between rounds'
                     : 'Rest between sets',
                 block.restBetweenRoundsS,
-                widget.defaultRestBetweenRounds,
+                block.flow == 'circuit'
+                    ? widget.defaultRestBetweenRounds
+                    : widget.defaultRestBetweenSets,
                 (s) => block.restBetweenRoundsS = s,
               ),
             ReorderableListView.builder(
@@ -742,6 +750,8 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
                             me?['default_rest_after_exercise_s'] as int?,
                         defaultRestBetweenRounds:
                             me?['default_rest_between_rounds_s'] as int?,
+                        defaultRestBetweenSets:
+                            me?['default_rest_between_sets_s'] as int? ?? 150,
                         onChanged: () => setState(() {}),
                         onRemove: () {},
                       ),

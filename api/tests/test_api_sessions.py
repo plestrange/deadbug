@@ -134,6 +134,39 @@ def test_template_resolves_every_setting(client: TestClient, pt: dict[str, Any])
     assert (squat["target_weight"], squat["target_weight_unit"]) == (35.0, "lb")
 
 
+def test_straight_sets_rest_between_sets(client: TestClient, db: DbSession) -> None:
+    """Straight sets rest by the account's between-sets default; circuits keep the
+    round rest, and a block's own rest beats either."""
+    squat = builtin_exercise(db, "Barbell squat", ref="Barbell_Squat")
+    db.flush()
+    client.patch("/me", json={"default_rest_between_sets_s": 180})
+
+    def block(flow: str, **overrides: Any) -> dict[str, Any]:
+        return {
+            "block": {
+                "name": flow,
+                "flow": flow,
+                "rounds": 3,
+                "exercises": [{"exercise_id": str(squat.id), "target_reps": 5}],
+                **overrides,
+            }
+        }
+
+    w = client.post(
+        "/workouts",
+        json={
+            "name": "Lifting",
+            "blocks": [
+                block("straight_sets"),
+                block("circuit"),
+                block("straight_sets", rest_between_rounds_s_override=90),
+            ],
+        },
+    ).json()
+    rests = [b["rest_between_rounds_s"] for b in template(client, w)["blocks"]]
+    assert rests == [180, 60, 90]
+
+
 def test_template_brings_account_timer_defaults(client: TestClient, pt: dict[str, Any]) -> None:
     client.patch("/me", json={"default_switch_sides_s": 3, "default_rest_after_exercise_s": 20})
     t = template(client, pt)

@@ -19,6 +19,9 @@ class User(Timestamps, Base):
             " AND default_rest_after_block_s >= 0",
             name="default_times_not_negative",
         ),
+        CheckConstraint(
+            "default_rest_between_sets_s >= 0", name="default_rest_between_sets_not_negative"
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)  # Firebase user ID
@@ -30,4 +33,6 @@ class User(Timestamps, Base):
     default_switch_sides_s: Mapped[int] = mapped_column(server_default="5")
     default_rest_after_exercise_s: Mapped[int] = mapped_column(server_default="30")
     default_rest_between_rounds_s: Mapped[int] = mapped_column(server_default="60")
+    # Straight sets: heavier lifts rest longer than a circuit's rounds.
+    default_rest_between_sets_s: Mapped[int] = mapped_column(server_default="150")
     default_rest_after_block_s: Mapped[int] = mapped_column(server_default="90")

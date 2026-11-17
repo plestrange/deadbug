@@ -41,8 +41,14 @@ class _TimerSettingsScreenState extends ConsumerState<TimerSettingsScreen> {
     (
       'default_rest_between_rounds_s',
       'Rest between rounds',
-      'Instead of the exercise rest, at the end of a round',
+      'Circuits: instead of the exercise rest, at the end of a round',
       [0, 15, 30, 45, 60, 90, 120, 180],
+    ),
+    (
+      'default_rest_between_sets_s',
+      'Rest between sets',
+      'Straight sets: between sets of one exercise',
+      [0, 30, 45, 60, 90, 120, 150, 180, 240, 300],
     ),
     (
       'default_rest_after_block_s',
@@ -128,7 +134,8 @@ class _TimerSettingsScreenState extends ConsumerState<TimerSettingsScreen> {
     List<int> choices,
     Map<String, dynamic> me,
   ) {
-    final value = _pending[field] ?? me[field] as int;
+    // 2:30 between sets until the API has the setting.
+    final value = _pending[field] ?? (me[field] as int?) ?? 150;
     return ListTile(
       title: Text(title),
       subtitle: subtitle == null ? null : Text(subtitle),
