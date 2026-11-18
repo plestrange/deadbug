@@ -127,3 +127,60 @@ def test_other_peoples_activities_are_not_found(client: TestClient, db: DbSessio
     assert client.get(f"/activities/{a['id']}").status_code == 404
     assert client.patch(f"/activities/{a['id']}", json={"hidden": True}).status_code == 404
     assert client.get("/activities").json() == []
+
+
+def by_hand(**kw: Any) -> dict[str, Any]:
+    """A run added by hand: Sunday's, which Garmin never sent."""
+    return {
+        "sport": "running",
+        "started_at": "2026-11-15T16:30:00Z",
+        "utc_offset_s": -8 * 3600,
+        "duration_s": 1800,
+        "distance_m": 5000.0,
+        **kw,
+    }
+
+
+def test_add_by_hand(client: TestClient) -> None:
+    response = client.post("/activities", json=by_hand(feeling="great", notes=" No watch "))
+    assert response.status_code == 201
+    added = response.json()
+    assert added["source_app"] == "deadbug"
+    assert added["ended_at"].startswith("2026-11-15T17:00:00")
+    assert added["feeling"] == "great"
+    assert added["notes"] == "No watch"
+    assert added["heart_rate"] is None
+    assert [a["id"] for a in client.get("/activities").json()] == [added["id"]]
+
+
+def test_add_by_hand_needs_a_time(client: TestClient) -> None:
+    assert client.post("/activities", json=by_hand(duration_s=0)).status_code == 422
+    assert client.post("/activities", json=by_hand(sport="walking")).status_code == 422
+    assert client.post("/activities", json=by_hand(distance_m=-1)).status_code == 422
+
+
+def test_edit_one_added_by_hand(client: TestClient) -> None:
+    added = client.post("/activities", json=by_hand()).json()
+    edited = client.patch(
+        f"/activities/{added['id']}",
+        json={"sport": "cycling", "duration_s": 3600, "distance_m": None, "heart_rate_avg": 140},
+    ).json()
+    assert edited["sport"] == "cycling"
+    assert edited["ended_at"].startswith("2026-11-15T17:30:00")
+    assert edited["distance_m"] is None
+    assert edited["heart_rate_avg"] == 140
+    assert client.patch(f"/activities/{added['id']}", json={"duration_s": None}).status_code == 422
+
+
+def test_imported_ones_cant_be_edited_or_deleted(client: TestClient) -> None:
+    [imported] = client.post("/activities/import", json=[run()]).json()
+    assert client.patch(f"/activities/{imported['id']}", json={"duration_s": 60}).status_code == 422
+    assert client.delete(f"/activities/{imported['id']}").status_code == 422
+    assert client.get(f"/activities/{imported['id']}").json()["duration_s"] == 385
+
+
+def test_delete_one_added_by_hand(client: TestClient) -> None:
+    added = client.post("/activities", json=by_hand()).json()
+    assert client.delete(f"/activities/{added['id']}").status_code == 204
+    assert client.get("/activities").json() == []
+    assert client.get(f"/activities/{added['id']}").status_code == 404

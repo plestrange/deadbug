@@ -49,6 +49,11 @@ class _CardioScreenState extends ConsumerState<CardioScreen> {
     final l10n = MaterialLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Cardio')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.go('/cardio/activities/new'),
+        icon: const Icon(Icons.add),
+        label: const Text('Add run or ride'),
+      ),
       body: AsyncBody(
         value: history,
         onRetry: () => ref.invalidate(historyProvider),
@@ -63,7 +68,8 @@ class _CardioScreenState extends ConsumerState<CardioScreen> {
                     padding: EdgeInsets.all(24),
                     child: Text(
                       'Your runs and rides show here week by week. They come '
-                      'from Health Connect: connect it from the account menu.',
+                      'from Health Connect: connect it from the account menu. '
+                      'Or add one by hand.',
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -83,7 +89,8 @@ class _CardioScreenState extends ConsumerState<CardioScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 800),
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  // Room at the bottom for the add button.
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
                   children: [
                     _Controls(
                       sport: _sport,

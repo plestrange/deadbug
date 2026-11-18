@@ -155,7 +155,14 @@ class Activity extends ActivitySummary {
   final List<({int seconds, int bpm})> heartRate;
   final String? notes;
   final bool hidden;
+
+  /// Added by hand in deadbug rather than imported: it can be edited and
+  /// deleted.
+  bool get manual => sourceApp == manualApp;
 }
+
+/// source_app for runs and rides added by hand.
+const manualApp = 'deadbug';
 
 /// How it felt, as chips: the API's value and what it says.
 const feelings = [
