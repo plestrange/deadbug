@@ -38,6 +38,23 @@ void main() {
       initialLocation: '/cardio',
       routes: [
         GoRoute(
+          path: '/history',
+          builder: (context, state) => const Scaffold(body: Text('History')),
+          routes: [
+            GoRoute(
+              path: 'activities/new',
+              builder: (context, state) =>
+                  AddActivityScreen(now: DateTime(2026, 11, 18, 7, 42)),
+            ),
+            GoRoute(
+              path: 'activities/:id',
+              builder: (context, state) => Scaffold(
+                body: Text('History page ${state.pathParameters['id']}'),
+              ),
+            ),
+          ],
+        ),
+        GoRoute(
           path: '/cardio',
           builder: (context, state) => const Scaffold(body: Text('Cardio')),
           routes: [
@@ -141,6 +158,15 @@ void main() {
     // Its page, where you can say how it felt.
     expect(find.text('How did it feel?'), findsOneWidget);
     expect(find.text('Added by hand.'), findsOneWidget);
+  });
+
+  testWidgets('added from History, it opens in History', (tester) async {
+    stored = byHand();
+    await pump(tester, '/history/activities/new');
+    await tester.enterText(find.widgetWithText(TextField, 'Time'), '30:00');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('History page m1'), findsOneWidget);
   });
 
   testWidgets('a ride shows speed', (tester) async {

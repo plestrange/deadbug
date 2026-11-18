@@ -195,7 +195,11 @@ class _FormState extends ConsumerState<_Form> {
         final added = await api.post('/activities', body);
         ref.invalidate(historyProvider);
         if (mounted) {
-          context.pushReplacement('/cardio/activities/${added['id']}');
+          // Its page, in the tab it was added from: …/activities/new → …/<id>
+          final path = GoRouterState.of(context).uri.path;
+          context.pushReplacement(
+            path.replaceFirst(RegExp(r'new$'), '${added['id']}'),
+          );
         }
       } else {
         await api.patch('/activities/${original.id}', body);
