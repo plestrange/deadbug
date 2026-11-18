@@ -115,7 +115,12 @@ final router = GoRouter(
               path: '/history',
               builder: (context, state) => const HistoryScreen(),
               routes: [
-                // Before ':id', which would otherwise take "activities".
+                // Before ':id', which would otherwise take "activities", and
+                // ':activityId', which would take "new".
+                GoRoute(
+                  path: 'activities/new',
+                  builder: (context, state) => const AddActivityScreen(),
+                ),
                 GoRoute(
                   path: 'activities/:activityId',
                   builder: (context, state) =>

@@ -514,7 +514,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Log past workout'));
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Run or ride'), findsOneWidget);
+    await tester.tap(find.text('Past workout'));
     await tester.pumpAndSettle();
     expect(find.text('Tuesday, October 20, 2026'), findsOneWidget); // yesterday
     expect(find.text('6:30 PM'), findsOneWidget);

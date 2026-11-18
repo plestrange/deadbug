@@ -18,7 +18,7 @@ import 'past_session_screen.dart';
 /// Wide enough to show a day's workouts beside the calendar.
 const _wideWidth = 840.0;
 
-/// Room below a list so the Log past workout button doesn't cover its end.
+/// Room below a list so the Add button doesn't cover its end.
 const _belowButton = EdgeInsets.only(bottom: 88);
 
 /// Finished workouts, as a list by week (the phone default) or a month
@@ -39,6 +39,45 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   late final DateTime _today = dayOf(widget.today ?? DateTime.now());
   late DateTime _month = DateTime(_today.year, _today.month);
   late DateTime _day = _today;
+
+  /// Add something done in the past: a workout, or a run or ride.
+  Future<void> _add() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.fitness_center),
+              title: const Text('Past workout'),
+              subtitle: const Text(
+                'One of your workouts, every set at its target',
+              ),
+              onTap: () => Navigator.pop(context, 'workout'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.directions_run),
+              title: const Text('Run or ride'),
+              subtitle: const Text(
+                'Done without the watch, or missing from Health Connect',
+              ),
+              onTap: () => Navigator.pop(context, 'activity'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'workout':
+        await _logPast();
+      case 'activity':
+        context.go('/history/activities/new');
+    }
+  }
 
   Future<void> _logPast() async {
     final session = await logPastWorkout(context, now: widget.today);
@@ -81,9 +120,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             ],
           ),
           floatingActionButton: FloatingActionButton.extended(
-            onPressed: _logPast,
+            onPressed: _add,
             icon: const Icon(Icons.add),
-            label: const Text('Log past workout'),
+            label: const Text('Add'),
           ),
           body: AsyncBody(
             value: history,
