@@ -22,8 +22,9 @@ final activityProvider = FutureProvider.autoDispose.family<Activity, String>((
   );
 });
 
-/// A run or ride imported from Health Connect: its numbers, heart rate, how
-/// it felt, and a link to the rest in the app that recorded it.
+/// A run or ride, imported from Health Connect or added by hand: its numbers,
+/// heart rate, how it felt, and a link to the rest in the app that recorded
+/// it.
 class ActivityScreen extends ConsumerWidget {
   const ActivityScreen({super.key, required this.id});
 
@@ -39,10 +40,19 @@ class ActivityScreen extends ConsumerWidget {
           if (activity.value case final a?)
             PopupMenuButton<String>(
               tooltip: 'More',
-              onSelected: (_) => _hide(context, ref, a),
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'hide', child: Text('Hide')),
-              ],
+              onSelected: (choice) => switch (choice) {
+                'edit' => context.push(
+                  '${GoRouterState.of(context).uri.path}/edit',
+                ),
+                'delete' => _delete(context, ref, a),
+                _ => _hide(context, ref, a),
+              },
+              itemBuilder: (context) => a.manual
+                  ? const [
+                      PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    ]
+                  : const [PopupMenuItem(value: 'hide', child: Text('Hide'))],
             ),
         ],
       ),
@@ -53,6 +63,44 @@ class ActivityScreen extends ConsumerWidget {
       ),
     );
   }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref, Activity a) async {
+    final what = a.name.toLowerCase();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete this $what?'),
+        content: const Text('It leaves History and Cardio.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final back = _tab(context);
+    try {
+      await ref.read(apiClientProvider).delete('/activities/${a.id}');
+      ref.invalidate(historyProvider);
+      if (context.mounted) context.go(back);
+      messenger.showSnackBar(SnackBar(content: Text('Deleted the $what')));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  /// Back to the tab it was opened from: History or Cardio.
+  static String _tab(BuildContext context) =>
+      GoRouterState.of(context).uri.path.startsWith('/cardio')
+      ? '/cardio'
+      : '/history';
 
   Future<void> _hide(BuildContext context, WidgetRef ref, Activity a) async {
     final what = a.name.toLowerCase();
@@ -79,10 +127,7 @@ class ActivityScreen extends ConsumerWidget {
     );
     if (ok != true || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    // Back to the tab it was opened from: History or Cardio.
-    final back = GoRouterState.of(context).uri.path.startsWith('/cardio')
-        ? '/cardio'
-        : '/history';
+    final back = _tab(context);
     try {
       await ref.read(apiClientProvider).patch('/activities/${a.id}', {
         'hidden': true,
@@ -202,6 +247,12 @@ class _ActivityDetails extends ConsumerWidget {
           ),
         if (more.isNotEmpty) card('More', Row(children: more)),
         card('How did it feel?', _Feeling(a)),
+        if (a.manual)
+          Text(
+            'Added by hand.',
+            textAlign: TextAlign.center,
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
         if (link != null) ...[
           FilledButton.tonalIcon(
             onPressed: () => _open(context, link.url),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'activities/activity_screen.dart';
+import 'activities/add_activity_screen.dart';
 import 'auth/auth.dart';
 import 'auth/sign_in_screen.dart';
 import 'cardio/cardio_screen.dart';
@@ -119,6 +120,14 @@ final router = GoRouter(
                   path: 'activities/:activityId',
                   builder: (context, state) =>
                       ActivityScreen(id: state.pathParameters['activityId']!),
+                  routes: [
+                    GoRoute(
+                      path: 'edit',
+                      builder: (context, state) => AddActivityScreen(
+                        id: state.pathParameters['activityId']!,
+                      ),
+                    ),
+                  ],
                 ),
                 GoRoute(
                   path: ':id',
@@ -143,10 +152,23 @@ final router = GoRouter(
               path: '/cardio',
               builder: (context, state) => const CardioScreen(),
               routes: [
+                // Before ':activityId', which would otherwise take "new".
+                GoRoute(
+                  path: 'activities/new',
+                  builder: (context, state) => const AddActivityScreen(),
+                ),
                 GoRoute(
                   path: 'activities/:activityId',
                   builder: (context, state) =>
                       ActivityScreen(id: state.pathParameters['activityId']!),
+                  routes: [
+                    GoRoute(
+                      path: 'edit',
+                      builder: (context, state) => AddActivityScreen(
+                        id: state.pathParameters['activityId']!,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

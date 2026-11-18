@@ -505,6 +505,19 @@ class ActivityIn(ApiModel):
         return self
 
 
+class ActivityManualIn(ApiModel):
+    """A run or ride you add by hand: done without the watch, or one Garmin never sent."""
+
+    sport: Literal["running", "cycling"]
+    started_at: datetime
+    utc_offset_s: int | None = None
+    duration_s: int = Field(gt=0, le=7 * 24 * 3600, description="Moving time")
+    distance_m: float | None = Field(None, ge=0)
+    heart_rate_avg: int | None = Field(None, ge=20, le=250)
+    feeling: Feeling | None = None
+    notes: str | None = None
+
+
 class ActivitySummary(ApiModel):
     id: uuid.UUID
     sport: Sport
@@ -530,8 +543,16 @@ class Activity(ActivitySummary):
 
 
 class ActivityUpdate(ApiModel):
-    """Only the fields you send are changed; send null to clear feeling or notes."""
+    """Only the fields you send are changed; send null to clear feeling, notes,
+    distance or heart rate. What was measured can only be changed on activities
+    added by hand."""
 
     feeling: Feeling | None = None
     notes: str | None = None
     hidden: bool | None = None
+    sport: Literal["running", "cycling"] | None = None
+    started_at: datetime | None = None
+    utc_offset_s: int | None = None
+    duration_s: int | None = Field(None, gt=0, le=7 * 24 * 3600)
+    distance_m: float | None = Field(None, ge=0)
+    heart_rate_avg: int | None = Field(None, ge=20, le=250)

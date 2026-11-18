@@ -1,6 +1,7 @@
 """Runs and rides recorded on a watch, imported from Health Connect by the phone."""
 
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
@@ -29,6 +30,17 @@ MEASURED = (
     "heart_rate_max",
     "heart_rate",
 )
+
+
+# source_app for runs and rides added by hand in deadbug, not imported.
+MANUAL_APP = "deadbug"
+
+# What you can change on an activity you added by hand.
+EDITABLE = ("sport", "started_at", "utc_offset_s", "duration_s", "distance_m", "heart_rate_avg")
+
+
+def _notes(notes: str | None) -> str | None:
+    return notes.strip() or None if notes else None
 
 
 def _out(activity: Activity) -> schemas.Activity:
@@ -76,6 +88,30 @@ def import_activities(
     return [schemas.ActivitySummary.model_validate(a) for a in imported]
 
 
+@router.post("", status_code=status.HTTP_201_CREATED)
+def add_activity(db: Db, user: CurrentUser, body: schemas.ActivityManualIn) -> schemas.Activity:
+    """Add a run or ride by hand: one done without the watch, or one that never
+    reached Health Connect."""
+    activity = Activity(
+        user_id=user.id,
+        sport=body.sport,
+        source_record_id=f"{MANUAL_APP}:{uuid.uuid4()}",
+        source_app=MANUAL_APP,
+        started_at=body.started_at,
+        ended_at=body.started_at + timedelta(seconds=body.duration_s),
+        utc_offset_s=body.utc_offset_s,
+        duration_s=body.duration_s,
+        distance_m=body.distance_m,
+        heart_rate_avg=body.heart_rate_avg,
+        feeling=body.feeling,
+        notes=_notes(body.notes),
+    )
+    db.add(activity)
+    db.commit()
+    db.refresh(activity)
+    return _out(activity)
+
+
 @router.get("")
 def list_activities(db: Db, user: CurrentUser, limit: int = 200) -> list[schemas.ActivitySummary]:
     """Your activities, newest first, leaving out hidden ones."""
@@ -103,15 +139,42 @@ def get_activity(db: Db, user: CurrentUser, activity_id: uuid.UUID) -> schemas.A
 def update_activity(
     db: Db, user: CurrentUser, activity_id: uuid.UUID, body: schemas.ActivityUpdate
 ) -> schemas.Activity:
-    """Set how it felt, notes, or hide it from History (it won't be imported again)."""
+    """Set how it felt, notes, or hide it from History (it won't be imported again).
+    Activities added by hand can also have what was measured changed."""
     activity = _get(db, user, activity_id)
     sent = body.model_fields_set
+    measured = sent.intersection(EDITABLE)
+    if measured and activity.source_app != MANUAL_APP:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Only activities added by hand can be changed; imported ones come from the watch",
+        )
+    for field in measured:
+        value = getattr(body, field)
+        if value is None and field in ("sport", "started_at", "duration_s"):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{field} can't be empty")
+        setattr(activity, field, value)
+    if measured:
+        activity.ended_at = activity.started_at + timedelta(seconds=activity.duration_s)
     if "feeling" in sent:
         activity.feeling = body.feeling
     if "notes" in sent:
-        activity.notes = body.notes.strip() or None if body.notes else None
+        activity.notes = _notes(body.notes)
     if body.hidden is not None:
         activity.hidden_at = func.now() if body.hidden else None
     db.commit()
     db.refresh(activity)
     return _out(activity)
+
+
+@router.delete("/{activity_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_activity(db: Db, user: CurrentUser, activity_id: uuid.UUID) -> None:
+    """Delete an activity added by hand. Imported ones are hidden instead, so they
+    aren't imported again."""
+    activity = _get(db, user, activity_id)
+    if activity.source_app != MANUAL_APP:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Imported activities are hidden, not deleted"
+        )
+    activity.deleted_at = func.now()
+    db.commit()

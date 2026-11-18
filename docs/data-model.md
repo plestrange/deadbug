@@ -391,4 +391,5 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 | 2026-10-12 | A workout save is one transaction that also saves blocks edited inside it and updates other workouts using them; a block can be forked instead |
 | 2026-10-13 | Weight columns brought forward from phase 2: target weight in plans, actual weight on set logs |
 | 2026-11-14 | Straight sets fall back to a separate `default_rest_between_sets_s` (2:30), since heavier lifts rest longer than a circuit's rounds |
+| 2026-11-18 | Runs and rides can be added by hand (POST /activities), for ones done without the watch or that Garmin never wrote to Health Connect. They're `activities` rows with `source_app` = `deadbug` and a generated `source_record_id`; only these can have their measurements edited or be deleted, while imported ones are hidden |
 | 2026-10-12 | Built-in library imported from free-exercise-db as text only; its images have unknown origin and aren't used |
