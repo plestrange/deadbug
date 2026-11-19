@@ -880,6 +880,8 @@ class _StepView extends StatelessWidget {
                     unit: values.weightUnit,
                     value: values.weight,
                     step: weightStep,
+                    // Odd kettlebells and dumbbells: 1 lb or kg at a time.
+                    smallStep: 1,
                     decimals: true,
                     format: (v) => formatWeight(v, '').trim(),
                     onChanged: (v) {
