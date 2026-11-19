@@ -120,25 +120,28 @@ extension SessionFlow on Session {
     resumeSide = step?.side;
   }
 
-  /// What Done should log: the plan's target, else what you logged earlier
-  /// in this session, else what you did last time.
+  /// What Done should log. Reps and weight carry on from what you logged
+  /// earlier in this session, so a change in one round flows to the next;
+  /// before that, the plan's target, else what you did last time. A hold's
+  /// time always starts at its target: stopping one short isn't a new plan.
   Values prefill(WorkoutStep step) {
     final e = step.exercise;
     final earlier = ([
       ...e.sets,
     ]..sort((a, b) => a.completedAt.compareTo(b.completedAt))).lastOrNull;
     final last = e.last;
+    final earlierWeight = earlier?.weight;
     return Values(
-      reps: e.tracksReps ? e.targetReps ?? earlier?.reps ?? last?.reps : null,
+      reps: e.tracksReps ? earlier?.reps ?? e.targetReps ?? last?.reps : null,
       durationS: e.tracksDuration
           ? e.targetDurationS ?? earlier?.durationS ?? last?.durationS
           : null,
       weight: e.tracksWeight
-          ? e.targetWeight ?? earlier?.weight ?? last?.weight
+          ? earlierWeight ?? e.targetWeight ?? last?.weight
           : null,
       weightUnit: e.tracksWeight
-          ? (e.targetWeight != null ? e.targetWeightUnit : null) ??
-                earlier?.weightUnit ??
+          ? (earlierWeight != null ? earlier!.weightUnit : null) ??
+                (e.targetWeight != null ? e.targetWeightUnit : null) ??
                 last?.weightUnit ??
                 defaultWeightUnit
           : null,

@@ -139,9 +139,17 @@ void main() {
     expect(find.text('Goblet squat'), findsOneWidget);
     expect(find.text('35'), findsOneWidget); // target weight, in lb
 
-    await tester.tap(find.byIcon(Icons.add).last); // +5 lb
+    await tester.tap(find.byTooltip('More').last); // +5 lb
     await tester.pumpAndSettle();
     expect(find.text('40'), findsOneWidget);
+    await tester.tap(find.byTooltip('A little more')); // +1 lb
+    await tester.pump();
+    await tester.tap(find.byTooltip('A little more'));
+    await tester.pumpAndSettle();
+    expect(find.text('42'), findsOneWidget);
+    await tester.tap(find.byTooltip('A little less'));
+    await tester.pumpAndSettle();
+    expect(find.text('41'), findsOneWidget);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
 
@@ -152,8 +160,24 @@ void main() {
         squat.sets.single.weight,
         squat.sets.single.weightUnit,
       ],
-      [10, 40.0, 'lb'],
+      [10, 41.0, 'lb'],
     );
+  });
+
+  testWidgets('a change carries on to the next round', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Done')); // Clamshell, round 1
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('A little more')); // squat 36 lb
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mobility · Round 2 of 2'), findsOneWidget);
+    await tester.tap(find.text('Done')); // Clamshell, round 2
+    await tester.pumpAndSettle();
+    expect(find.text('Goblet squat'), findsOneWidget);
+    expect(find.text('36'), findsOneWidget); // not back to the 35 target
   });
 
   testWidgets('the count goes up by one exercise, not by side', (tester) async {

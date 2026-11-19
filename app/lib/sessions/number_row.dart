@@ -108,7 +108,8 @@ Future<void> typeNumber(
 /// The workout screen's number: a card with a big value between round − and
 /// + buttons, a hint such as "Target 10–12 · last time 12", and an optional
 /// control beside the label (the weight's lb/kg switch). Tap the number to
-/// type it.
+/// type it. With [smallStep], smaller −1/+1 buttons sit inside the big ones,
+/// which then say how much they change it (−5/+5).
 class NumberCard extends StatelessWidget {
   const NumberCard({
     super.key,
@@ -121,11 +122,13 @@ class NumberCard extends StatelessWidget {
     this.unit,
     this.trailing,
     this.decimals = false,
+    this.smallStep,
   });
 
   final String label;
   final double? value;
   final double step;
+  final double? smallStep;
   final String Function(double) format;
   final ValueChanged<double?> onChanged;
   final String? hint;
@@ -144,6 +147,34 @@ class NumberCard extends StatelessWidget {
       backgroundColor: scheme.surface,
       foregroundColor: scheme.onSurface,
       side: BorderSide(color: scheme.outlineVariant),
+    );
+    final small = smallStep;
+    String amount(double n) => format(n);
+    void add(double by) => onChanged(((value ?? 0) + by).clamp(0, 99999));
+    final canLower = value != null && value! > 0;
+    Widget button({
+      required String tooltip,
+      required double by,
+      required IconData icon,
+      bool big = true,
+    }) => IconButton.filledTonal(
+      tooltip: tooltip,
+      iconSize: 28,
+      style: big
+          ? buttonStyle
+          : buttonStyle.copyWith(
+              fixedSize: const WidgetStatePropertyAll(Size(48, 48)),
+              minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+            ),
+      onPressed: by < 0 && !canLower ? null : () => add(by),
+      icon: small == null
+          ? Icon(icon)
+          : Text(
+              '${by < 0 ? '−' : '+'}${amount(by.abs())}',
+              style: (big ? text.titleMedium : text.titleSmall)?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
     );
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -175,59 +206,67 @@ class NumberCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton.filledTonal(
-                  tooltip: 'Less',
-                  iconSize: 28,
-                  style: buttonStyle,
-                  onPressed: value == null || value! <= 0
-                      ? null
-                      : () => onChanged((value! - step).clamp(0, 99999)),
-                  icon: const Icon(Icons.remove),
-                ),
-                InkWell(
-                  onTap: () => typeNumber(
-                    context,
-                    label: label,
-                    value: value,
-                    format: format,
-                    decimals: decimals,
-                    onChanged: onChanged,
+                button(tooltip: 'Less', by: -step, icon: Icons.remove),
+                if (small != null)
+                  button(
+                    tooltip: 'A little less',
+                    by: -small,
+                    icon: Icons.remove,
+                    big: false,
                   ),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(
-                          value == null ? '–' : format(value!),
-                          style: text.displayMedium?.copyWith(
-                            color: scheme.onSurface,
-                          ),
-                        ),
-                        if (unit != null)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: Text(
-                              unit!,
-                              style: text.titleLarge?.copyWith(
-                                color: scheme.onSurfaceVariant,
+                Flexible(
+                  child: InkWell(
+                    onTap: () => typeNumber(
+                      context,
+                      label: label,
+                      value: value,
+                      format: format,
+                      decimals: decimals,
+                      onChanged: onChanged,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: small == null ? 12 : 6,
+                      ),
+                      // Shrinks to fit beside four buttons: "102.5 lb".
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              value == null ? '–' : format(value!),
+                              style: text.displayMedium?.copyWith(
+                                color: scheme.onSurface,
                               ),
                             ),
-                          ),
-                      ],
+                            if (unit != null)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: Text(
+                                  unit!,
+                                  style: text.titleLarge?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                IconButton.filledTonal(
-                  tooltip: 'More',
-                  iconSize: 28,
-                  style: buttonStyle,
-                  onPressed: () => onChanged((value ?? 0) + step),
-                  icon: const Icon(Icons.add),
-                ),
+                if (small != null)
+                  button(
+                    tooltip: 'A little more',
+                    by: small,
+                    icon: Icons.add,
+                    big: false,
+                  ),
+                button(tooltip: 'More', by: step, icon: Icons.add),
               ],
             ),
           ],
