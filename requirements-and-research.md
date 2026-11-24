@@ -1,6 +1,6 @@
 # Workout Tracker — Requirements & Research
 
-_Last updated: 2026-10-27_
+_Last updated: 2026-11-24_
 
 ## Status
 
@@ -15,16 +15,18 @@ _Last updated: 2026-10-27_
 - **Laptop (decided 2026-10-09):** Flutter web build in the browser, hosted on Firebase Hosting.
 - **Deploy setup (2026-10-20):** a dedicated GCP project with billing attached and a $5/month budget alert (emails at 50%, 90% and 100%; nothing is capped). Regions: Oregon for both, Cloud Run `us-west1` and Neon `aws-us-west-2`, to keep the API's database round trips short. The Neon API key lives outside the repo (`~/.config/deadbug/neon_api_key`, readable only by its owner); account and project IDs go in an untracked Terraform variables file, not in the code. Neon's API needs the organization ID on each call.
 
-### Next up (2026-10-27)
-Done since the last plan: the direction D theme, and **adding an exercise during a workout** (branch `feature/add-during-workout`). "Add exercise" at the end of each block in the workout overview picks an exercise, then asks for its target; a timed hold must have its seconds, since the timer counts them down. Its get-ready, switch-sides and rest times are the account defaults, which the session template now carries so this works offline. In a circuit it joins the round you're on (`session_exercises.first_round`); added to a circuit already finished, it's one more pass in the last round. Today only; the plan doesn't change.
+### Next up (2026-11-24)
+Done since the last plan (all merged to main): Firebase upgrade; cardio (runs and rides imported from Health Connect, a Riding row in History, a Cardio tab with weekly totals); runs and rides **added by hand** (from Cardio or History's Add) for ones done without the watch or that Garmin never wrote to Health Connect; **rest between sets** (an account default, 2:30, for straight-sets blocks); weight **±1 buttons** during a workout and reps/weight **carrying on to later rounds**; outlined on-screen buttons and a red End.
 
-Then **timer settings** (branch `feature/timer-settings`): Timer settings in the account menu sets the account's get-ready, switch-sides and rest defaults, each saved as you change it (needs signal). Workouts started afterwards use them; one already started keeps its times.
+Parked 2026-11-24, to pick up next (1–2 are the first heavier-lifting release):
+1. **Lifting progress:** an estimated 1RM line on a lift's Progress page (one point per workout, labelled "estimated"); a **rep-max table** below it (every rep count you've done, from logged sets plus manual entries with a date; a heavier set at more reps raises the rows for fewer reps you already have, never adds new ones; "+ Add a max"); a **Rep maxes** screen reached from Progress listing every lift with a max, most recent first, maxes as chips, tap for the lift's page; session volume. Bodyweight lifts use the added or assisted amount (less assistance is better).
+2. **Plate and weight helpers:** a plate calculator with a configurable gym set (bars 45 lb by default and 35 lb; plates 45, 25, 15, 10, 5, 2.5, 1, 0.5 lb); dumbbell steps of 2.5 lb at the light end and 5 lb above, with the switch point a setting (suggest 25 lb); bodyweight lifts as added (BW + 25) or assisted (BW − 40).
+3. **Band colour:** a way to mark which colour resistance band you used for a band exercise (e.g. monster walk), like a weight but a colour; set per exercise in a workout and logged per set, so last time's band shows next time. Requested 2026-11-24.
+4. **Folders for workouts and blocks:** group workouts, and blocks, into folders (e.g. PT, Strength) so the Workouts and Blocks lists stay manageable as they grow. Requested 2026-11-24.
+5. **Plan upcoming days:** put workouts and runs on future dates (e.g. PT + Legs, PT + Hinge, PT + Upper body once a week each, plus runs), see what's coming up, and start today's plan easily. A planned item counts as done when its workout finishes or a matching run comes in from Garmin. This reverses the 2026-11-11 cardio decision of "history only, no planned runs". Requested 2026-11-24; discovery not started.
+6. **More UI adjustments**, as they come up.
 
-Then a tidy-up (branch `feature/tidy-up`): Edit on a workout is a labelled button, and the small package updates (`flutter pub upgrade`).
-
-Then **look it up** (branch `feature/look-it-up`): instead of images, an exercise's page has "Look it up on Google", a search for its name plus "exercise", for when the instructions aren't clear; you pick a source that looks reasonable from the results. Images were built (wger, copied into our own storage with credits) but are parked under the tag `archive/exercise-images` (restore with `git checkout -b feature/exercise-images archive/exercise-images`): wger's AI-generated flag is sometimes missing, so every image would need picking by hand, and the originals can be several MB.
-
-Ideas after that, not yet ordered: exercise images (the `archive/exercise-images` tag). Firebase's major versions (firebase_auth 7, firebase_core 5) are done (2026-11-14).
+Not now: suggested next weight and progression rules (no program chosen yet); tracking warm-up sets. Ideas, not ordered: exercise images (parked under the tag `archive/exercise-images`; restore with `git checkout -b feature/exercise-images archive/exercise-images`).
 
 ### Library defaults (confirmed 2026-10-09)
 | Area | Default |
