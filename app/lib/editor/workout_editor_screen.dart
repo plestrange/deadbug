@@ -437,7 +437,7 @@ class _BlockEditorState extends State<_BlockEditor> {
                       '${override == 1 ? 'round' : 'rounds'} of it.',
                     ),
                   ),
-                  TextButton(
+                  OutlinedButton(
                     onPressed: () =>
                         _changed(() => widget.placement.roundsOverride = null),
                     child: Text('Use ${block.rounds}'),
@@ -492,7 +492,7 @@ class _BlockEditorState extends State<_BlockEditor> {
                 );
               },
             ),
-            TextButton.icon(
+            OutlinedButton.icon(
               onPressed: _addExercise,
               icon: const Icon(Icons.add),
               label: const Text('Add exercise'),
@@ -564,7 +564,7 @@ class _BlockEditorState extends State<_BlockEditor> {
             ),
           ),
           if (!widget.standalone)
-            TextButton(
+            OutlinedButton(
               onPressed: () => _changed(() => block.fork = !block.fork),
               child: Text(block.fork ? 'Undo' : 'Make a separate copy'),
             ),

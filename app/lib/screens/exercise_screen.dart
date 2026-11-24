@@ -77,7 +77,7 @@ class ExerciseScreen extends ConsumerWidget {
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: () => context.go('/exercises/${ex.id}/edit'),
               ),
-            TextButton.icon(
+            OutlinedButton.icon(
               onPressed: () => _copy(context, ref, ex),
               icon: const Icon(Icons.copy_outlined),
               label: const Text('Duplicate'),
@@ -104,7 +104,7 @@ class ExerciseScreen extends ConsumerWidget {
             if (!ex.custom)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: OutlinedButton.icon(
                   onPressed: () => _openSource(context),
                   icon: const Icon(Icons.open_in_new, size: 18),
                   iconAlignment: IconAlignment.end,
@@ -138,7 +138,7 @@ class ExerciseScreen extends ConsumerWidget {
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: OutlinedButton.icon(
                 onPressed: () => _lookUp(context, ex),
                 icon: const Icon(Icons.search),
                 label: const Text('Look it up on Google'),

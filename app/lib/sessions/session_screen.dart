@@ -367,10 +367,29 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         actions: [
           // Ending early; once everything's done, Finish workout takes over.
           if (step != null)
-            TextButton(
-              onPressed: _finish,
-              style: TextButton.styleFrom(foregroundColor: fg),
-              child: const Text('End'),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              // Red, and outlined so it reads as a button. On a coloured
+              // screen, solid red: red text wouldn't show on it.
+              child: screen == null
+                  ? OutlinedButton(
+                      onPressed: _finish,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(64, 40),
+                        foregroundColor: scheme.error,
+                        side: BorderSide(color: scheme.error),
+                      ),
+                      child: const Text('End'),
+                    )
+                  : FilledButton(
+                      onPressed: _finish,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(64, 40),
+                        backgroundColor: scheme.error,
+                        foregroundColor: scheme.onError,
+                      ),
+                      child: const Text('End'),
+                    ),
             ),
           IconButton(
             tooltip: _cues.muted ? 'Turn sounds on' : 'Mute sounds',
@@ -915,9 +934,14 @@ class _StepView extends StatelessWidget {
           if (lastLogged != null)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: OutlinedButton.icon(
                 onPressed: onUndo,
-                style: TextButton.styleFrom(foregroundColor: fgMuted),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: fgMuted,
+                  // See-through, so it sits on the coloured screens too.
+                  backgroundColor: Colors.transparent,
+                  side: BorderSide(color: fgMuted.withValues(alpha: 0.5)),
+                ),
                 icon: const Icon(Icons.undo),
                 label: Text(
                   'Undo $lastLogged',
@@ -1653,7 +1677,7 @@ class _AllDone extends StatelessWidget {
           if (lastLogged != null)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: OutlinedButton.icon(
                 onPressed: onUndo,
                 icon: const Icon(Icons.undo),
                 label: Text(
@@ -1770,7 +1794,7 @@ class _OverviewState extends State<_Overview> {
               padding: const EdgeInsets.only(left: 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: OutlinedButton.icon(
                   onPressed: () => widget.onAdd(block),
                   icon: const Icon(Icons.add),
                   label: const Text('Add exercise'),
