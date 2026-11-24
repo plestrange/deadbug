@@ -298,7 +298,7 @@ class _EditorState extends ConsumerState<_Editor> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
+                      child: OutlinedButton.icon(
                         onPressed: () => _add(block),
                         icon: const Icon(Icons.add),
                         label: const Text('Add exercise'),
@@ -428,7 +428,7 @@ class _ExerciseCard extends StatelessWidget {
             if (!skipped)
               Padding(
                 padding: const EdgeInsets.only(left: 8),
-                child: TextButton.icon(
+                child: OutlinedButton.icon(
                   onPressed: onAddSet,
                   icon: const Icon(Icons.add, size: 18),
                   label: const Text('Add a set'),
