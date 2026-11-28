@@ -1,5 +1,5 @@
 # Tests the app on every push and pull request that touches it; on main, then publishes the
-# laptop (web) app to Firebase Hosting. The phone app is still installed by hand.
+# laptop (web) app to Firebase Hosting and sends the phone app to Firebase App Distribution.
 name: App
 
 on:
@@ -56,3 +56,43 @@ jobs:
       - run: ./tool/deploy_web.sh
         env:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+
+  phone:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    concurrency: distribute-phone
+    permissions:
+      contents: read
+      id-token: write # to sign in to Google Cloud (Workload Identity Federation)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.47.7
+          cache: true
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - run: npm install --global firebase-tools@15.34.0
+      - run: printf '%s' "$PROD_CONFIG" > prod.json
+        env:
+          PROD_CONFIG: ${{ vars.PROD_CONFIG }}
+      # The signing key, where Gradle looks for it (android/app/build.gradle.kts).
+      - run: |
+          umask 077
+          mkdir -p ~/.config/deadbug
+          for s in key password; do
+            gcloud secrets versions access latest --secret "android-upload-$s" \
+              --project "$GCP_PROJECT" --out-file ~/.config/deadbug/android-upload.${s/key/p12}
+          done
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      - run: ./tool/distribute_phone.sh
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          # Version codes must go up; start past the hand-installed builds (version code 1).
+          BUILD_NUMBER: ${{ github.run_number }}
+          RELEASE_NOTES: ${{ github.event.head_commit.message }}

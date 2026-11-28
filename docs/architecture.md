@@ -129,9 +129,10 @@ Terraform).
 |---|---|---|
 | Database connection string (with password) | Secret Manager `database-url`; given to Cloud Run as `DEADBUG_DATABASE_URL` | No. It's also in Terraform's state, in the private bucket |
 | Neon API key (for Terraform) | `~/.config/deadbug/neon_api_key`, readable only by its owner | No |
+| Phone app signing key and its password | `~/.config/deadbug/android-upload.*` on the laptop; Secret Manager `android-upload-key` and `android-upload-password` for GitHub Actions | No. Keep a backup: losing it means uninstalling the app once to switch keys |
 | GCP project, Neon organization, Android fingerprints | `infra/terraform.tfvars` | No (`terraform.tfvars.example` is) |
 | Terraform state bucket name | `infra/backend.hcl` | No (`backend.hcl.example` is) |
-| Deploy settings for GitHub Actions (project, registry, deployer, `prod.json`) | GitHub repository variables | No. None is a credential; deploys sign in through Workload Identity Federation |
+| Deploy settings for GitHub Actions (project, registry, deployer, `prod.json`) | GitHub repository variables | No. None is a credential; deploys sign in through Workload Identity Federation, and the signing key comes from Secret Manager |
 | Local dev key and database URL | `api/.env`, `app/dev.json`, `app/dev-phone.json` | No (`dev.example.json` is) |
 | API settings (all `DEADBUG_*`) | Environment variables; defaults in `api/src/deadbug_api/config.py` | Defaults only |
 | App settings (`API_BASE_URL`, …) | Compiled in at build time with `--dart-define-from-file` | Example only |
@@ -147,14 +148,15 @@ Pushing to `main` is the usual way. GitHub Actions runs a workflow for each part
 flowchart LR
     push["push to main"] --> api{"api/ changed?"} & app{"app/ changed?"}
     api -- yes --> at["ruff + pytest<br/>(with Postgres)"] --> ad["api/deploy.sh"]
-    app -- yes --> pt["flutter analyze<br/>+ flutter test"] --> pd["app/tool/deploy_web.sh"]
+    app -- yes --> pt["flutter analyze<br/>+ flutter test"] --> pd["app/tool/deploy_web.sh"] & pp["app/tool/distribute_phone.sh"]
 ```
 
 Pull requests get the tests only. A deploy signs in to Google Cloud as the `deadbug-deployer`
 service account through Workload Identity Federation: GitHub's short-lived token for the run is
 exchanged for a Google one, so no key is stored, and only this repository's `main` branch is
 accepted. The deployer can push images, read `database-url` (for migrations), deploy the
-Cloud Run service and publish to Hosting, and nothing else (`infra/ci.tf`). The workflows get
+Cloud Run service, publish to Hosting, and read the phone signing key and send builds to App
+Distribution, and nothing else (`infra/ci.tf`, `infra/phone.tf`). The workflows get
 the project, registry, API address and `prod.json` from repository variables, which
 `infra/set_github_variables.sh` sets from Terraform's outputs.
 
@@ -192,3 +194,17 @@ registered for Google sign-in; a release signing key would need its own fingerpr
 About $0/month at one person's use: Cloud Run scales to zero and bills only while handling
 requests, and Neon's free plan, Secret Manager, Artifact Registry (5 images) and Firebase
 Authentication all stay inside their free tiers. The project has a $5/month budget alert.
+
+### The phone app
+
+Every push to `main` that changes the app also builds a release APK, signed with the upload key,
+and sends it to Firebase App Distribution's `phone` group. The Firebase App Tester app on the phone
+shows the new build; tapping Update installs it over the old one, keeping the app's data. The
+release notes are the commit message. The version code is the workflow's run number, so each
+build is newer than the last.
+
+Debug builds from the laptop (`flutter run`, `flutter build apk --debug`) are signed with the
+debug key, so Android won't install them over an App Distribution build without uninstalling
+first, which loses anything not yet synced. Use them on an emulator, or wait for the push to main.
+A laptop release build (`app/tool/distribute_phone.sh`, with `BUILD_NUMBER` above the last run
+number) uses the same upload key, so it can stand in when GitHub Actions can't.
