@@ -113,6 +113,29 @@ void main() {
     expect(find.text('Edit exercise'), findsNothing); // back on the exercise
   });
 
+  testWidgets('pick the muscles your exercise works', (tester) async {
+    patches.clear();
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app('/exercises/mine/edit'));
+    await tester.pumpAndSettle();
+
+    // Scroll the chips clear of the pinned Save button.
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    for (final m in ['Triceps', 'Chest', 'Shoulders', 'Triceps']) {
+      await tester.tap(find.text(m)); // the last one changes your mind
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    // Lowercase, as the library stores them, in head-to-toe order.
+    expect(patches.single['muscles'], ['shoulders', 'chest']);
+  });
+
   testWidgets('built-in exercises offer a duplicate instead of editing', (
     tester,
   ) async {
