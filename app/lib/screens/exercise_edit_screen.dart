@@ -53,7 +53,39 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
   late bool _duration = widget.exercise.tracksDuration;
   late bool _weight = widget.exercise.tracksWeight;
   late bool _distance = widget.exercise.tracksDistance;
+  late final Set<String> _muscles = {...widget.exercise.muscles};
   bool _saving = false;
+
+  /// The library's muscle names, head to toe, so the Exercises filters
+  /// match. Anything else already on the exercise is kept and offered too.
+  static const _libraryMuscles = [
+    'neck',
+    'traps',
+    'shoulders',
+    'chest',
+    'biceps',
+    'triceps',
+    'forearms',
+    'lats',
+    'middle back',
+    'lower back',
+    'abdominals',
+    'glutes',
+    'abductors',
+    'adductors',
+    'quadriceps',
+    'hamstrings',
+    'calves',
+  ];
+
+  late final List<String> _muscleChoices = [
+    ..._libraryMuscles,
+    for (final m in widget.exercise.muscles)
+      if (!_libraryMuscles.contains(m)) m,
+  ];
+
+  static String _capitalize(String s) =>
+      s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
   static String? _blankToNull(String text) =>
       text.trim().isEmpty ? null : text.trim();
@@ -75,6 +107,11 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         'tracks_distance': _distance,
         'equipment': _blankToNull(_equipment.text),
         'instructions': _blankToNull(_instructions.text),
+        // In the order offered, so the exercise page lists them the same way.
+        'muscles': [
+          for (final m in _muscleChoices)
+            if (_muscles.contains(m)) m,
+        ],
       });
       ref.invalidate(exerciseProvider(id));
       ref.invalidate(fetchedExercisesProvider);
@@ -129,6 +166,22 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         _metric('Time', _duration, (v) => _duration = v),
         _metric('Weight', _weight, (v) => _weight = v),
         _metric('Distance', _distance, (v) => _distance = v),
+        const SizedBox(height: 24),
+        Text('Muscles', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final m in _muscleChoices)
+              FilterChip(
+                label: Text(_capitalize(m)),
+                selected: _muscles.contains(m),
+                onSelected: (on) =>
+                    setState(() => on ? _muscles.add(m) : _muscles.remove(m)),
+              ),
+          ],
+        ),
         const SizedBox(height: 8),
         TextField(
           controller: _equipment,
