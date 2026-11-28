@@ -1,15 +1,28 @@
 import '../editor/draft.dart' show showWeight;
+import 'folder.dart';
 
 /// A workout plan version, with its blocks and exercises.
 class WorkoutSummary {
-  WorkoutSummary({required this.id, required this.name, this.notes});
+  WorkoutSummary({
+    required this.id,
+    required this.name,
+    this.notes,
+    this.folder,
+  });
 
-  factory WorkoutSummary.fromJson(Map<String, dynamic> json) =>
-      WorkoutSummary(id: json['id'], name: json['name'], notes: json['notes']);
+  factory WorkoutSummary.fromJson(Map<String, dynamic> json) => WorkoutSummary(
+    id: json['id'],
+    name: json['name'],
+    notes: json['notes'],
+    folder: Folder.maybe(json['folder']),
+  );
 
   final String id;
   final String name;
   final String? notes;
+
+  /// Where it's listed; null for no folder.
+  final Folder? folder;
 }
 
 class Workout {
@@ -66,6 +79,7 @@ class Block {
     required this.rounds,
     required this.usedIn,
     required this.exercises,
+    this.folder,
   });
 
   factory Block.fromJson(Map<String, dynamic> json) => Block(
@@ -73,12 +87,15 @@ class Block {
     name: json['name'],
     flow: json['flow'],
     rounds: json['rounds'],
+    folder: Folder.maybe(json['folder']),
     usedIn: [for (final w in json['used_in'] as List) w['name'] as String],
     exercises: [
       for (final e in json['exercises'] as List) BlockExercise.fromJson(e),
     ],
   );
 
+  /// Where it's listed; null for no folder.
+  final Folder? folder;
   final String id;
   final String name;
   final String flow;

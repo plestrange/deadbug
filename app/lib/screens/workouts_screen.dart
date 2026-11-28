@@ -6,6 +6,7 @@ import '../api/api_client.dart';
 import '../auth/auth.dart';
 import '../activities/health_connect.dart';
 import '../editor/workout_editor_screen.dart' show deleteBlock;
+import '../folders/folders.dart';
 import '../history/history.dart' show historyProvider;
 import '../models/workout.dart';
 import '../progress/progress.dart';
@@ -146,8 +147,11 @@ class _WorkoutList extends ConsumerWidget {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _ResumeCard(session),
                 ),
-              for (final w in list)
-                Padding(
+              FolderSections<WorkoutSummary>(
+                list: 'workouts',
+                items: list,
+                folderOf: (w) => w.folder,
+                itemBuilder: (w) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: _WorkoutCard(
                     workout: w,
@@ -156,6 +160,7 @@ class _WorkoutList extends ConsumerWidget {
                     lastDone: lastDone(w),
                   ),
                 ),
+              ),
               const _ArchivedSection(),
             ],
           ),
@@ -191,11 +196,15 @@ class _BlockList extends ConsumerWidget {
                   textAlign: TextAlign.center,
                 ),
               ),
-            for (final json in list)
-              Padding(
+            FolderSections<Block>(
+              list: 'blocks',
+              items: [for (final json in list) Block.fromJson(json)],
+              folderOf: (b) => b.folder,
+              itemBuilder: (b) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: _BlockCard(Block.fromJson(json), unit: unit),
+                child: _BlockCard(b, unit: unit),
               ),
+            ),
           ],
         ),
       ),
@@ -221,14 +230,9 @@ class _BlockCard extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => context.go('/workouts/blocks/${block.id}/edit'),
-        // Like a workout card: long press to delete.
-        onLongPress: () => deleteBlock(
-          context,
-          ref,
-          id: block.id,
-          name: block.name,
-          usedIn: block.usedIn,
-        ),
+        // Like a workout card: long press to move or delete.
+        onLongPress: () => _blockActions(context, ref, block),
+        onSecondaryTap: () => _blockActions(context, ref, block),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           child: Column(
@@ -355,7 +359,9 @@ class _WorkoutCard extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => context.go('/workouts/${workout.id}'),
+        // Long press on a phone, right-click on a laptop.
         onLongPress: () => _showActions(context, ref, workout),
+        onSecondaryTap: () => _showActions(context, ref, workout),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 14, 10),
           child: Column(
@@ -472,6 +478,12 @@ Future<void> _showActions(
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
+            if (!archived)
+              ListTile(
+                leading: const Icon(Icons.drive_file_move_outline),
+                title: const Text('Move to folder'),
+                onTap: () => Navigator.pop(context, 'move'),
+              ),
             ListTile(
               leading: Icon(
                 archived ? Icons.unarchive_outlined : Icons.archive_outlined,
@@ -491,7 +503,97 @@ Future<void> _showActions(
     },
   );
   if (action == null || !context.mounted) return;
+  if (action == 'move') {
+    return _move(
+      context,
+      ref,
+      path: '/workouts/${workout.id}/folder',
+      current: workout.folder,
+    );
+  }
   await changeWorkout(context, ref, workout.id, workout.name, action);
+}
+
+/// What a long press on a block offers: move it, or delete it.
+Future<void> _blockActions(
+  BuildContext context,
+  WidgetRef ref,
+  Block block,
+) async {
+  final action = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) {
+      final error = Theme.of(context).colorScheme.error;
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                block.name,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_outline),
+              title: const Text('Move to folder'),
+              onTap: () => Navigator.pop(context, 'move'),
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: error),
+              title: Text('Delete', style: TextStyle(color: error)),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+  if (action == null || !context.mounted) return;
+  if (action == 'move') {
+    return _move(
+      context,
+      ref,
+      path: '/blocks/${block.id}/folder',
+      current: block.folder,
+    );
+  }
+  await deleteBlock(
+    context,
+    ref,
+    id: block.id,
+    name: block.name,
+    usedIn: block.usedIn,
+  );
+}
+
+/// Ask for a folder, then file a workout or block in it.
+Future<void> _move(
+  BuildContext context,
+  WidgetRef ref, {
+  required String path,
+  required Folder? current,
+}) async {
+  final choice = await pickFolder(context, ref, currentId: current?.id);
+  if (choice == null || choice.folder?.id == current?.id || !context.mounted) {
+    return;
+  }
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await ref.read(apiClientProvider).put(path, {
+      'folder_id': choice.folder?.id,
+    });
+    refreshFolders(ref);
+  } on ApiException catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(e.statusCode == 0 ? 'No signal: not moved.' : e.message),
+      ),
+    );
+  }
 }
 
 /// Archived workouts, folded away at the end of the list. Nothing shows

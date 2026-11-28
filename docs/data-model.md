@@ -167,6 +167,7 @@ One version of a named plan, e.g. "PT routine".
 | `superseded_by` | uuid, null | FK → `workouts`. The next version. Null on the latest |
 | `is_current` | boolean, generated | `= superseded_by IS NULL`. Lists filter on this |
 | `archived_at` | timestamptz, null | Hides a plan you're done with. Separate from versioning |
+| `folder_id` | uuid, null → `folders` | Where it's listed. Not part of the plan: moving changes it in place, and new versions carry it (added 2026-11-27) |
 
 ### `workout_blocks`
 
@@ -200,8 +201,18 @@ One version of a reusable block: a circuit repeated for N rounds, or straight se
 | `is_current` | boolean, generated | `= superseded_by IS NULL` |
 | `based_on_block_id` | uuid, null | FK → `blocks`. Set when you fork a shared block into an independent one |
 | `archived_at` | timestamptz, null | |
+| `folder_id` | uuid, null → `folders` | As on `workouts` (added 2026-11-27) |
 
 CrossFit phase (added by migration then): `time_cap_s`, `interval_s`, `work_s`, `rest_s` (int, null) for AMRAP length or For Time cap, EMOM interval, and Tabata work/rest.
+
+### `folders`
+
+Groups workouts and blocks in their lists (added 2026-11-27). One set of folders serves both lists; each workout or block is in one folder or none. A folder is removed when the last current workout or block in it moves out or is deleted; deleting a folder leaves what was in it in no folder.
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | text → `users` | |
+| `name` | text | Unique per user, ignoring case, among live folders |
 
 ### `block_exercises`
 
@@ -392,4 +403,5 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 | 2026-10-13 | Weight columns brought forward from phase 2: target weight in plans, actual weight on set logs |
 | 2026-11-14 | Straight sets fall back to a separate `default_rest_between_sets_s` (2:30), since heavier lifts rest longer than a circuit's rounds |
 | 2026-11-18 | Runs and rides can be added by hand (POST /activities), for ones done without the watch or that Garmin never wrote to Health Connect. They're `activities` rows with `source_app` = `deadbug` and a generated `source_record_id`; only these can have their measurements edited or be deleted, while imported ones are hidden |
+| 2026-11-27 | Folders group workouts and blocks in their lists: one shared set, one folder per item, collapsible headings A–Z. `folder_id` sits on each version but isn't plan content, so a move needs no new version |
 | 2026-10-12 | Built-in library imported from free-exercise-db as text only; its images have unknown origin and aren't used |

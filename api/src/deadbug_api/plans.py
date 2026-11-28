@@ -8,6 +8,7 @@ See docs/data-model.md, "Conventions" and "Constraints and indexes".
 """
 
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -15,7 +16,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from deadbug_api import schemas
-from deadbug_api.models import Block, BlockExercise, Exercise, User, Workout, WorkoutBlock
+from deadbug_api.models import Block, BlockExercise, Exercise, Folder, User, Workout, WorkoutBlock
 from deadbug_api.units import from_kg, to_kg
 
 BLOCK_FIELDS = (
@@ -54,6 +55,62 @@ class StaleVersion(HTTPException):
         )
 
 
+# Folders
+
+
+def check_folder(db: Session, user: User, folder_id: uuid.UUID | None) -> uuid.UUID | None:
+    """The folder to file something in: one of yours, or None. 422 otherwise."""
+    if folder_id is None:
+        return None
+    folder = db.scalar(
+        select(Folder).where(
+            Folder.id == folder_id, Folder.user_id == user.id, Folder.deleted_at.is_(None)
+        )
+    )
+    if folder is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown folder")
+    return folder.id
+
+
+def drop_empty_folders(db: Session, user: User, left: Iterable[uuid.UUID | None]) -> None:
+    """Delete any of the folders something just [left] (moved out of, or was deleted from)
+    that no current workout or block is in any more. A folder only shows as a heading over
+    what's in it, so an empty one would be invisible. A folder that was never used is
+    left alone: it was just made, for something about to go in it."""
+    ids = {f for f in left if f is not None}
+    if not ids:
+        return
+    db.flush()
+    in_use = (
+        select(Workout.folder_id)
+        .where(
+            Workout.user_id == user.id,
+            Workout.is_current,
+            Workout.deleted_at.is_(None),
+            Workout.folder_id.in_(ids),
+        )
+        .union(
+            select(Block.folder_id).where(
+                Block.user_id == user.id,
+                Block.is_current,
+                Block.deleted_at.is_(None),
+                Block.folder_id.in_(ids),
+            )
+        )
+    )
+    db.execute(
+        update(Folder)
+        .where(
+            Folder.user_id == user.id,
+            Folder.deleted_at.is_(None),
+            Folder.id.in_(ids),
+            Folder.id.not_in(in_use),
+        )
+        .values(deleted_at=func.now(), updated_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+
+
 # Loading
 
 
@@ -90,6 +147,7 @@ def workout_out(db: Session, workout: Workout) -> schemas.WorkoutOut:
     return schemas.WorkoutOut.model_validate(
         {
             **_columns(workout, Workout),
+            "folder": workout.folder,
             "blocks": [
                 {**_columns(p, WorkoutBlock), "block": blocks[p.block_id]} for p in placements
             ],
@@ -107,6 +165,7 @@ def block_out(db: Session, block: Block) -> schemas.BlockOut:
     return schemas.BlockOut.model_validate(
         {
             **_columns(block, Block),
+            "folder": block.folder,
             "used_in": [{"id": w.id, "name": w.name} for w in workouts_using(db, [block.id])],
             "exercises": [
                 {
@@ -171,6 +230,11 @@ def _save_workout(
         user_id=user.id,
         name=body.name,
         notes=body.notes,
+        folder_id=check_folder(db, user, body.folder_id)
+        if "folder_id" in body.model_fields_set
+        else replaces.folder_id
+        if replaces
+        else None,
         archived_at=replaces.archived_at if replaces else None,
     )
     db.add(new)
@@ -188,6 +252,7 @@ def _save_workout(
     if replaces is not None:
         _supersede(db, Workout, replaces.id, new.id, "workout")
     saver.finish(skip_workout_ids={new.id})
+    drop_empty_folders(db, user, [replaces.folder_id if replaces else None, *saver.left])
     db.commit()
     return new
 
@@ -201,6 +266,7 @@ def save_block(db: Session, user: User, body: schemas.BlockIn) -> Block:
         saver = _Saver(db, user)
         block_id = saver.resolve_block(body)
         saver.finish()
+        drop_empty_folders(db, user, saver.left)
         db.commit()
     except Exception:
         db.rollback()
@@ -216,17 +282,25 @@ class _Saver:
         self.user = user
         self.replaced: dict[uuid.UUID, uuid.UUID] = {}  # old block version -> new version
         self.seen: dict[uuid.UUID, tuple] = {}  # block id -> the content it was saved with
+        self.left: set[uuid.UUID | None] = set()  # folders blocks were moved out of
 
     def resolve_block(self, body: schemas.BlockIn) -> uuid.UUID:
         """Return the block version to pin for this content, creating one if needed."""
         exercises = [self._resolve_exercise(e) for e in body.exercises]
         content = self._content(body, exercises)
+        # Moving folders isn't a change to the block, so it never makes a new version.
+        move = "folder_id" in body.model_fields_set
+        folder_id = check_folder(self.db, self.user, body.folder_id) if move else None
         if body.id is None:
-            return self._create_block(body, exercises).id
+            return self._create_block(body, exercises, folder_id=folder_id).id
 
         block = get_block(self.db, self.user, body.id)
+        if move and not body.fork:
+            self.left.add(block.folder_id)
         if body.fork:
-            return self._create_block(body, exercises, based_on=block).id
+            return self._create_block(
+                body, exercises, based_on=block, folder_id=folder_id if move else block.folder_id
+            ).id
         if not block.is_current:
             raise StaleVersion("block")
         if body.id in self.seen:
@@ -238,8 +312,16 @@ class _Saver:
             return self.replaced.get(body.id, body.id)
         self.seen[body.id] = content
         if self._content_of(block) == content:
+            if move:
+                block.folder_id = folder_id
             return block.id
-        new = self._create_block(body, exercises, based_on=None, carry_from=block)
+        new = self._create_block(
+            body,
+            exercises,
+            based_on=None,
+            carry_from=block,
+            folder_id=folder_id if move else block.folder_id,
+        )
         self.replaced[block.id] = new.id
         return new.id
 
@@ -256,7 +338,11 @@ class _Saver:
 
     def _repin(self, old: Workout) -> None:
         new = Workout(
-            user_id=old.user_id, name=old.name, notes=old.notes, archived_at=old.archived_at
+            user_id=old.user_id,
+            name=old.name,
+            notes=old.notes,
+            folder_id=old.folder_id,
+            archived_at=old.archived_at,
         )
         self.db.add(new)
         self.db.flush()
@@ -309,9 +395,11 @@ class _Saver:
         exercises: list[dict[str, Any]],
         based_on: Block | None = None,
         carry_from: Block | None = None,
+        folder_id: uuid.UUID | None = None,
     ) -> Block:
         block = Block(
             user_id=self.user.id,
+            folder_id=folder_id,
             based_on_block_id=based_on.id if based_on else None,
             archived_at=carry_from.archived_at if carry_from else None,
             **{f: getattr(body, f) for f in BLOCK_FIELDS},

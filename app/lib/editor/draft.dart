@@ -5,6 +5,8 @@
 /// plans.py for how the server decides which blocks get new versions.
 library;
 
+import '../models/folder.dart';
+
 int _nextKey = 0;
 
 /// A stable identity for list items, so widgets keep their state when reordered.
@@ -15,6 +17,7 @@ class WorkoutDraft {
     this.id,
     this.name = '',
     this.notes,
+    this.folder,
     List<PlacementDraft>? placements,
   }) : placements = placements ?? [];
 
@@ -22,6 +25,7 @@ class WorkoutDraft {
     id: json['id'],
     name: json['name'],
     notes: json['notes'],
+    folder: Folder.maybe(json['folder']),
     placements: [
       for (final p in json['blocks'] as List)
         PlacementDraft.fromJson(p, workoutId: json['id']),
@@ -32,11 +36,15 @@ class WorkoutDraft {
   final String? id;
   String name;
   String? notes;
+
+  /// Where it's listed; null for no folder.
+  Folder? folder;
   final List<PlacementDraft> placements;
 
   Map<String, dynamic> toJson() => {
     'name': name.trim(),
     'notes': (notes?.trim().isEmpty ?? true) ? null : notes!.trim(),
+    'folder_id': folder?.id,
     'blocks': [for (final p in placements) p.toJson()],
   };
 }
@@ -77,6 +85,7 @@ class BlockDraft {
     this.flow = 'circuit',
     this.rounds = 1,
     this.otherWorkouts = const [],
+    this.folder,
     List<EntryDraft>? entries,
     Map<String, int?>? timerOverrides,
   }) : entries = entries ?? [],
@@ -89,6 +98,7 @@ class BlockDraft {
         name: json['name'],
         flow: json['flow'],
         rounds: json['rounds'],
+        folder: Folder.maybe(json['folder']),
         otherWorkouts: [
           for (final w in json['used_in'] as List)
             if (w['id'] != workoutId) w['name'] as String,
@@ -117,6 +127,17 @@ class BlockDraft {
 
   /// Names of other current workouts that use this block.
   final List<String> otherWorkouts;
+
+  /// Where it's listed; null for no folder. Sent only once [moveTo] changes
+  /// it, so saving a workout never moves the blocks in it.
+  Folder? folder;
+  bool _moved = false;
+
+  void moveTo(Folder? f) {
+    folder = f;
+    _moved = true;
+  }
+
   final List<EntryDraft> entries;
 
   /// Kept as loaded; the editor shows only the rests.
@@ -145,6 +166,7 @@ class BlockDraft {
     'flow': flow,
     'rounds': rounds,
     ...timerOverrides,
+    if (_moved) 'folder_id': folder?.id,
     'exercises': [for (final e in entries) e.toJson()],
   };
 }

@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from deadbug_api.models.enums import (
     BlockFlow,
@@ -128,6 +128,32 @@ class BlockExerciseIn(ApiModel):
         return self
 
 
+# Folders
+
+
+class FolderIn(ApiModel):
+    name: str = Field(min_length=1, max_length=60)
+
+    @field_validator("name")
+    @classmethod
+    def _trimmed(cls, name: str) -> str:
+        name = " ".join(name.split())
+        if not name:
+            raise ValueError("A folder needs a name")
+        return name
+
+
+class FolderOut(ApiModel):
+    id: uuid.UUID
+    name: str
+
+
+class FolderMove(ApiModel):
+    """Which folder to list it in; null for none."""
+
+    folder_id: uuid.UUID | None
+
+
 class BlockIn(ApiModel):
     """A block's full contents.
 
@@ -146,6 +172,9 @@ class BlockIn(ApiModel):
     switch_sides_s_override: NonNegative | None = None
     rest_after_exercise_s_override: NonNegative | None = None
     rest_between_rounds_s_override: NonNegative | None = None
+    folder_id: uuid.UUID | None = Field(
+        None, description="Leave out to keep the block's folder; null for none"
+    )
     exercises: list[BlockExerciseIn] = []
 
     @model_validator(mode="after")
@@ -165,6 +194,9 @@ class WorkoutIn(ApiModel):
     id: uuid.UUID | None = Field(None, description="For a new workout: generated on the device")
     name: str = Field(min_length=1)
     notes: str | None = None
+    folder_id: uuid.UUID | None = Field(
+        None, description="Leave out to keep the workout's folder; null for none"
+    )
     blocks: list[PlacementIn] = []
 
 
@@ -205,6 +237,7 @@ class BlockOut(ApiModel):
     rest_between_rounds_s_override: int | None
     is_current: bool
     based_on_block_id: uuid.UUID | None
+    folder: FolderOut | None
     used_in: list[WorkoutRef] = Field(description="Current workouts that use this version")
     exercises: list[BlockExerciseOut]
 
@@ -224,6 +257,7 @@ class WorkoutOut(ApiModel):
     superseded_by: uuid.UUID | None
     archived_at: datetime | None
     created_at: datetime
+    folder: FolderOut | None
     blocks: list[PlacementOut]
 
 
@@ -233,6 +267,7 @@ class WorkoutSummary(ApiModel):
     notes: str | None
     archived_at: datetime | None
     created_at: datetime
+    folder: FolderOut | None
 
 
 # Account
