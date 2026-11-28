@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
+import '../folders/folders.dart';
 import '../models/exercise.dart';
 import '../providers.dart';
 import 'draft.dart';
@@ -95,6 +96,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
       ref.invalidate(fetchedWorkoutsProvider);
       ref.invalidate(workoutProvider);
       ref.invalidate(blocksProvider);
+      ref.invalidate(foldersProvider);
       _saved = jsonEncode(draft.toJson());
       if (mounted) context.go('/workouts/${json['id']}');
     } on ApiException catch (e) {
@@ -232,7 +234,11 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
                         maxLines: null,
                         onChanged: (v) => setState(() => draft.notes = v),
                       ),
-                      const SizedBox(height: 16),
+                      FolderField(
+                        folder: draft.folder,
+                        onChanged: (f) => setState(() => draft.folder = f),
+                      ),
+                      const SizedBox(height: 8),
                       for (final (i, p) in draft.placements.indexed)
                         _BlockEditor(
                           key: ValueKey(p.key),
@@ -646,6 +652,7 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
         await api.put('/blocks/${block.id}', block.toJson());
       }
       ref.invalidate(blocksProvider);
+      ref.invalidate(foldersProvider);
       // Workouts that use it get new versions.
       ref.invalidate(fetchedWorkoutsProvider);
       ref.invalidate(workoutProvider);
@@ -743,6 +750,11 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      FolderField(
+                        folder: draft.block.folder,
+                        onChanged: (f) => setState(() => draft.block.moveTo(f)),
+                      ),
+                      const SizedBox(height: 8),
                       _BlockEditor(
                         placement: draft,
                         standalone: true,
@@ -827,6 +839,7 @@ Future<bool> deleteBlock(
     return false;
   }
   ref.invalidate(blocksProvider);
+  ref.invalidate(foldersProvider);
   messenger.showSnackBar(SnackBar(content: Text('Deleted $name')));
   return true;
 }

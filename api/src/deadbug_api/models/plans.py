@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import CheckConstraint, Computed, DateTime, ForeignKey, Index, Numeric, Text, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from deadbug_api.models.base import LIVE, Base, Timestamps, UUIDPk
 from deadbug_api.models.enums import BlockFlow, Sides, WeightUnit, block_flow, sides, weight_unit
@@ -21,6 +21,25 @@ def _version_rules(table: str) -> tuple:
     )
 
 
+class Folder(UUIDPk, Timestamps, Base):
+    """A folder that groups workouts and blocks in their lists. One set of folders serves
+    both lists; each workout or block is in one folder or none."""
+
+    __tablename__ = "folders"
+    __table_args__ = (
+        Index(
+            "uq_folders_user_id_name",
+            "user_id",
+            text("lower(name)"),
+            unique=True,
+            postgresql_where=LIVE,
+        ),
+    )
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+
+
 class Workout(UUIDPk, Timestamps, Base):
     """One version of a named plan. A version never changes; saving makes a new one."""
 
@@ -30,6 +49,9 @@ class Workout(UUIDPk, Timestamps, Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     name: Mapped[str] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
+    # Where it's listed; not part of the plan, so a move changes it in place.
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("folders.id"), index=True)
+    folder: Mapped[Folder | None] = relationship()
     superseded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("workouts.id"))
     is_current: Mapped[bool] = mapped_column(Computed("superseded_by IS NULL", persisted=True))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -57,6 +79,9 @@ class Block(UUIDPk, Timestamps, Base):
     switch_sides_s_override: Mapped[int | None]
     rest_after_exercise_s_override: Mapped[int | None]
     rest_between_rounds_s_override: Mapped[int | None]
+    # Where it's listed; not part of the plan, so a move changes it in place.
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("folders.id"), index=True)
+    folder: Mapped[Folder | None] = relationship()
     superseded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("blocks.id"))
     is_current: Mapped[bool] = mapped_column(Computed("superseded_by IS NULL", persisted=True))
     based_on_block_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("blocks.id"), index=True)

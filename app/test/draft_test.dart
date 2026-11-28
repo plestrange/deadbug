@@ -54,6 +54,7 @@ void main() {
     expect(body, {
       'name': 'PT routine',
       'notes': null,
+      'folder_id': null,
       'blocks': [
         {
           'rounds_override': 1,
@@ -105,12 +106,33 @@ void main() {
 
   test('blank names and notes are trimmed or dropped', () {
     final draft = WorkoutDraft(name: '  PT  ', notes: '   ');
-    expect(draft.toJson(), {'name': 'PT', 'notes': null, 'blocks': []});
+    expect(draft.toJson(), {
+      'name': 'PT',
+      'notes': null,
+      'folder_id': null,
+      'blocks': [],
+    });
   });
 
   test('weights show as entered', () {
     expect(formatWeight(45, 'lb'), '45 lb');
     expect(formatWeight(137.5, 'lb'), '137.5 lb');
     expect(formatWeight(20.25, 'kg'), '20.25 kg');
+  });
+
+  test('a workout always says its folder; a block only once moved', () {
+    final json = {
+      ...apiWorkout(),
+      'folder': {'id': 'f1', 'name': 'PT'},
+    };
+    final draft = WorkoutDraft.fromJson(json);
+    expect(draft.folder?.name, 'PT');
+    expect(draft.toJson()['folder_id'], 'f1');
+
+    final block = draft.placements.first.block;
+    expect(block.toJson().containsKey('folder_id'), isFalse);
+    block.moveTo(null);
+    expect(block.toJson()['folder_id'], isNull);
+    expect(block.toJson().containsKey('folder_id'), isTrue);
   });
 }

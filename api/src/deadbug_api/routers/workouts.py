@@ -1,16 +1,18 @@
-"""Workout plans and the blocks they're built from. Both are versioned; see plans.py."""
+"""Workout plans, the blocks they're built from, and the folders that group both in
+their lists. Workouts and blocks are versioned; see plans.py."""
 
 import uuid
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true, update
 
 from deadbug_api import plans, schemas
 from deadbug_api.deps import CurrentUser, Db
-from deadbug_api.models import Block, Workout
+from deadbug_api.models import Block, Folder, Workout
 
 workouts = APIRouter(prefix="/workouts", tags=["workouts"])
 blocks = APIRouter(prefix="/blocks", tags=["blocks"])
+folders = APIRouter(prefix="/folders", tags=["folders"])
 
 
 def _current_workout(db: Db, user: CurrentUser, workout_id: uuid.UUID) -> Workout:
@@ -74,11 +76,26 @@ def unarchive_workout(db: Db, user: CurrentUser, workout_id: uuid.UUID) -> schem
     return plans.workout_out(db, workout)
 
 
+@workouts.put("/{workout_id}/folder")
+def move_workout(
+    db: Db, user: CurrentUser, workout_id: uuid.UUID, body: schemas.FolderMove
+) -> schemas.WorkoutOut:
+    """List it in another folder, or none. Not a change to the plan: no new version."""
+    workout = _current_workout(db, user, workout_id)
+    left = workout.folder_id
+    workout.folder_id = plans.check_folder(db, user, body.folder_id)
+    plans.drop_empty_folders(db, user, [left])
+    db.commit()
+    db.refresh(workout)
+    return plans.workout_out(db, workout)
+
+
 @workouts.delete("/{workout_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_workout(db: Db, user: CurrentUser, workout_id: uuid.UUID) -> Response:
     """Soft delete. Past sessions keep the versions they used."""
     workout = _current_workout(db, user, workout_id)
     workout.deleted_at = func.now()
+    plans.drop_empty_folders(db, user, [workout.folder_id])
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -122,6 +139,22 @@ def save_block(
     return plans.block_out(db, plans.save_block(db, user, body))
 
 
+@blocks.put("/{block_id}/folder")
+def move_block(
+    db: Db, user: CurrentUser, block_id: uuid.UUID, body: schemas.FolderMove
+) -> schemas.BlockOut:
+    """List it in another folder, or none. Not a change to the block: no new version."""
+    block = plans.get_block(db, user, block_id)
+    if not block.is_current:
+        raise plans.StaleVersion("block")
+    left = block.folder_id
+    block.folder_id = plans.check_folder(db, user, body.folder_id)
+    plans.drop_empty_folders(db, user, [left])
+    db.commit()
+    db.refresh(block)
+    return plans.block_out(db, block)
+
+
 @blocks.delete("/{block_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_block(db: Db, user: CurrentUser, block_id: uuid.UUID) -> Response:
     """Soft delete a block no workout uses. Past sessions keep their own copies.
@@ -143,5 +176,80 @@ def delete_block(db: Db, user: CurrentUser, block_id: uuid.UUID) -> Response:
             f"{'that workout' if len(using) == 1 else 'those workouts'} first.",
         )
     block.deleted_at = func.now()
+    plans.drop_empty_folders(db, user, [block.folder_id])
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# Folders
+
+
+def _folder(db: Db, user: CurrentUser, folder_id: uuid.UUID) -> Folder:
+    folder = db.get(Folder, folder_id)
+    if folder is None or folder.user_id != user.id or folder.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Folder not found")
+    return folder
+
+
+def _name_free(db: Db, user: CurrentUser, name: str, other_than: uuid.UUID | None = None) -> None:
+    taken = db.scalar(
+        select(Folder.id).where(
+            Folder.user_id == user.id,
+            Folder.deleted_at.is_(None),
+            func.lower(Folder.name) == name.lower(),
+            Folder.id != other_than if other_than else true(),
+        )
+    )
+    if taken is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"You already have a folder called {name}")
+
+
+@folders.get("")
+def list_folders(db: Db, user: CurrentUser) -> list[schemas.FolderOut]:
+    """Your folders, A to Z."""
+    return [
+        schemas.FolderOut.model_validate(f)
+        for f in db.scalars(
+            select(Folder)
+            .where(Folder.user_id == user.id, Folder.deleted_at.is_(None))
+            .order_by(func.lower(Folder.name), Folder.id)
+        )
+    ]
+
+
+@folders.post("", status_code=status.HTTP_201_CREATED)
+def create_folder(db: Db, user: CurrentUser, body: schemas.FolderIn) -> schemas.FolderOut:
+    """A new folder, to put something in. A folder is removed when the last thing in it
+    moves out or is deleted."""
+    _name_free(db, user, body.name)
+    folder = Folder(user_id=user.id, name=body.name)
+    db.add(folder)
+    db.commit()
+    return schemas.FolderOut.model_validate(folder)
+
+
+@folders.patch("/{folder_id}")
+def rename_folder(
+    db: Db, user: CurrentUser, folder_id: uuid.UUID, body: schemas.FolderIn
+) -> schemas.FolderOut:
+    folder = _folder(db, user, folder_id)
+    _name_free(db, user, body.name, other_than=folder.id)
+    folder.name = body.name
+    db.commit()
+    return schemas.FolderOut.model_validate(folder)
+
+
+@folders.delete("/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_folder(db: Db, user: CurrentUser, folder_id: uuid.UUID) -> Response:
+    """Delete the folder only: what was in it is listed under no folder."""
+    folder = _folder(db, user, folder_id)
+    for model in (Workout, Block):
+        db.execute(
+            update(model)
+            .where(model.folder_id == folder.id)
+            .values(folder_id=None)
+            .execution_options(synchronize_session=False)
+        )
+    folder.deleted_at = func.now()
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
