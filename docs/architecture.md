@@ -129,7 +129,7 @@ Terraform).
 |---|---|---|
 | Database connection string (with password) | Secret Manager `database-url`; given to Cloud Run as `DEADBUG_DATABASE_URL` | No. It's also in Terraform's state, in the private bucket |
 | Neon API key (for Terraform) | `~/.config/deadbug/neon_api_key`, readable only by its owner | No |
-| Phone app signing key and its password | `~/.config/deadbug/android-upload.*` on the laptop; Secret Manager `android-upload-key` and `android-upload-password` for GitHub Actions | No. Keep a backup: losing it means uninstalling the app once to switch keys |
+| Phone app signing key and its password | `~/.config/deadbug/android-upload.*` on the laptop; Secret Manager `android-upload-key` and `android-upload-password` for GitHub Actions | No. Secret Manager is the backup; losing both means uninstalling the app once to switch keys |
 | GCP project, Neon organization, Android fingerprints | `infra/terraform.tfvars` | No (`terraform.tfvars.example` is) |
 | Terraform state bucket name | `infra/backend.hcl` | No (`backend.hcl.example` is) |
 | Deploy settings for GitHub Actions (project, registry, deployer, `prod.json`) | GitHub repository variables | No. None is a credential; deploys sign in through Workload Identity Federation, and the signing key comes from Secret Manager |
@@ -208,3 +208,13 @@ debug key, so Android won't install them over an App Distribution build without 
 first, which loses anything not yet synced. Use them on an emulator, or wait for the push to main.
 A laptop release build (`app/tool/distribute_phone.sh`, with `BUILD_NUMBER` above the last run
 number) uses the same upload key, so it can stand in when GitHub Actions can't.
+
+To set up the signing key on another laptop, copy it back from Secret Manager:
+
+```sh
+for s in key password; do
+  gcloud secrets versions access latest --secret "android-upload-$s" \
+    --project <project> --out-file ~/.config/deadbug/android-upload.${s/key/p12}
+done
+chmod 600 ~/.config/deadbug/android-upload.*
+```
