@@ -30,11 +30,28 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release builds are signed with the upload key in ~/.config/deadbug/ (CI fetches it
+    // from Secret Manager into the same place; see infra/phone.tf). Without it, they fall
+    // back to the debug key, so `flutter run --release` still works on another machine.
+    val keyDir = file("${System.getProperty("user.home")}/.config/deadbug")
+    val uploadKey = keyDir.resolve("android-upload.p12")
+    val uploadPassword = keyDir.resolve("android-upload.password")
+    signingConfigs {
+        if (uploadKey.exists() && uploadPassword.exists()) {
+            create("upload") {
+                storeFile = uploadKey
+                storeType = "PKCS12"
+                storePassword = uploadPassword.readText().trim()
+                keyAlias = "upload"
+                keyPassword = storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("upload")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }
