@@ -12,6 +12,8 @@ cd "$(dirname "$0")/.."
 [[ -f prod.json ]] || ./tool/make_prod_config.sh
 project=${GCP_PROJECT:-$(terraform -chdir=../infra output -raw image_repository | cut -d/ -f2)}
 android_app=$(python3 -c 'import json; print(json.load(open("prod.json"))["FIREBASE_ANDROID_APP_ID"])')
+# App Distribution refuses personal (laptop) credentials without a quota project.
+export GOOGLE_CLOUD_QUOTA_PROJECT=${GOOGLE_CLOUD_QUOTA_PROJECT:-$project}
 notes=${RELEASE_NOTES:-$(git log -1 --format=%s)}
 
 # arm64 only (every recent phone), a third the size of the all-in-one APK.
