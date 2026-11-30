@@ -213,6 +213,24 @@ void main() {
       expect(s.steps, hasLength(4));
     });
 
+    test('un-skipping goes to the missed sets now, then carries on', () {
+      final s = session([
+        block('Legs', 'straight', 2, [exercise('Squat'), exercise('Lunge')]),
+        block('Core', 'circuit', 1, [exercise('Plank')]),
+      ]);
+      final squat = s.blocks.first.exercises.first;
+      s.skip(squat); // by accident
+      s.log(s.current!, s.prefill(s.current!)); // Lunge r1
+      s.unskip(squat);
+      final order = <String>[];
+      while (!s.allDone) {
+        order.add('${s.current}');
+        doAll(s, 1);
+      }
+      // Not after Plank, at the end of the workout.
+      expect(order, ['Squat r1', 'Squat r2', 'Lunge r2', 'Plank r1']);
+    });
+
     test('swap puts the replacement in its place and keeps logged sets', () {
       final s = session([
         block('Mobility', 'circuit', 2, [

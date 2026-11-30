@@ -45,7 +45,12 @@ void main() {
       httpClient: MockClient((request) async {
         final body = switch (request.url.path) {
           '/exercises' => [
-            exercise('e1', 'Dead bug', sides: 'alternating', muscles: ['abdominals']),
+            exercise(
+              'e1',
+              'Dead bug',
+              sides: 'alternating',
+              muscles: ['abdominals'],
+            ),
             exercise(
               'e2',
               'Side plank',

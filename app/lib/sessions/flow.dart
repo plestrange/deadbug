@@ -220,9 +220,12 @@ extension SessionFlow on Session {
     if (here?.exercise.id == e.id) _resumeAt(nextAfter(here!));
   }
 
+  /// Bring a skipped exercise back, and go to its first set still to do,
+  /// so the ones you missed come now rather than after everything else.
   void unskip(SessionExercise e) {
     e.status = 'pending';
     _updateStatus(e);
+    jumpTo(e);
   }
 
   /// Do [replacement] instead of [original] today. The replacement takes the

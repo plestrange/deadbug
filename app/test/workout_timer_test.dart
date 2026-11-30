@@ -255,9 +255,6 @@ void main() {
     expect(h.timer.banner?.doneLabel, 'Warm-up done');
     h.wait(5);
     expect(h.phase, 'hold Plank r1');
-    expect(h.said, [
-      'blockEnd: Warm-up done. Next, Core. Plank',
-      'go: Plank',
-    ]);
+    expect(h.said, ['blockEnd: Warm-up done. Next, Core. Plank', 'go: Plank']);
   });
 }
