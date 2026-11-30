@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'activities/health_connect.dart';
 import 'api/api_client.dart';
 import 'auth/auth.dart';
+import 'config.dart';
 import 'history/history.dart' show historyProvider;
 import 'router.dart';
 import 'theme.dart';
@@ -23,6 +25,26 @@ Future<void> main() async {
       child: const DeadBugApp(),
     ),
   );
+}
+
+/// The import every 15 minutes with the app closed: ImportWorker.kt runs
+/// this on a Flutter engine of its own, and waits for "done".
+@pragma('vm:entry-point')
+Future<void> backgroundImport() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await initAuth(background: true);
+    if (signedIn) {
+      await tryImportActivities(
+        ApiClient(idToken: Config.usesFirebase ? idToken : null),
+        const HealthConnect(),
+      );
+    }
+  } catch (e) {
+    debugPrint('Background import failed: $e');
+  } finally {
+    await const MethodChannel('deadbug/background').invokeMethod('done');
+  }
 }
 
 class DeadBugApp extends ConsumerStatefulWidget {
@@ -48,12 +70,18 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
     super.dispose();
   }
 
-  /// New runs and rides from Health Connect, whenever the app opens.
+  /// New runs and rides from Health Connect, whenever the app opens. Also
+  /// where a tapped "Run imported" notification goes.
   Future<void> _import() async {
-    final n = await tryImportActivities(
-      ref.read(apiClientProvider),
-      ref.read(healthConnectProvider),
-    );
+    final hc = ref.read(healthConnectProvider);
+    try {
+      final route = await hc.takeRoute();
+      if (route != null) router.go(route);
+      await hc.scheduleBackground(); // keeps it going after an update
+    } catch (e) {
+      debugPrint('Health Connect unavailable: $e');
+    }
+    final n = await tryImportActivities(ref.read(apiClientProvider), hc);
     if (n > 0 && mounted) ref.invalidate(historyProvider);
   }
 

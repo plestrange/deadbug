@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.health.READ_SPEED"/>
     <uses-permission android:name="android.permission.health.READ_ELEVATION_GAINED"/>
     <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED"/>
+    <!-- Checking for new runs every 15 minutes with the app closed, to say when one
+         arrives (ImportWorker.kt). -->
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"/>
     <application
         android:label="Dead Bug"
         android:name="${applicationName}"

@@ -2,6 +2,7 @@ package com.plestrange.deadbug
 
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ElevationGainedRecord
@@ -33,6 +34,9 @@ class HealthConnectReader(private val context: Context) {
             HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
         )
 
+        /** Reading while the app isn't open: for the import every 15 minutes. */
+        const val backgroundPermission = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+
         private val sports = mapOf(
             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING to "running",
             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL to "running",
@@ -52,6 +56,24 @@ class HealthConnectReader(private val context: Context) {
 
     suspend fun hasPermissions(): Boolean =
         client.permissionController.getGrantedPermissions().containsAll(permissions)
+
+    /** Whether this phone's Health Connect lets apps read in the background at all. */
+    fun backgroundAvailable(): Boolean =
+        status() == "available" &&
+            client.features.getFeatureStatus(
+                HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND
+            ) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+
+    /** "on", "off" (could be allowed) or "unavailable". */
+    suspend fun backgroundStatus(): String = when {
+        !backgroundAvailable() -> "unavailable"
+        backgroundPermission in client.permissionController.getGrantedPermissions() -> "on"
+        else -> "off"
+    }
+
+    /** Everything to ask for: the background read too, where there is one. */
+    fun permissionsToRequest(): Set<String> =
+        if (backgroundAvailable()) permissions + backgroundPermission else permissions
 
     /** Runs and rides that ended after [since], as a JSON array. */
     suspend fun read(since: Instant): String {

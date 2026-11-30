@@ -14,11 +14,12 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../config.dart';
 
 /// Set up sign-in before the app starts, and wait until Firebase knows whether someone is
-/// already signed in, so the first screen is the right one.
-Future<void> initAuth() async {
+/// already signed in, so the first screen is the right one. In [background] (the import
+/// with the app closed) there's no signing in, only the token of whoever already is.
+Future<void> initAuth({bool background = false}) async {
   if (!Config.usesFirebase) return;
   await Firebase.initializeApp(options: Config.firebaseOptions);
-  if (!kIsWeb) {
+  if (!kIsWeb && !background) {
     await GoogleSignIn.instance.initialize(
       serverClientId: Config.googleServerClientId,
     );
