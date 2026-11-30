@@ -212,7 +212,9 @@ Future<bool> _confirmDelete(BuildContext context, String name) async =>
     ) ??
     false;
 
-Future<void> startWorkout(
+/// Start a workout and open it. Returns false, having said why, if it
+/// couldn't start.
+Future<bool> startWorkout(
   BuildContext context,
   WidgetRef ref,
   String workoutId,
@@ -221,11 +223,13 @@ Future<void> startWorkout(
     final session = await ref.read(sessionRepositoryProvider).start(workoutId);
     ref.invalidate(unfinishedSessionsProvider);
     if (context.mounted) context.go('/session/${session.id}');
+    return true;
   } on CantStart catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.message)));
     }
+    return false;
   }
 }
 

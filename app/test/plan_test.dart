@@ -455,4 +455,62 @@ void main() {
     expect(s.itemsOn(mon).single.planned.workout!.id, 'legs-2');
     expect(s.itemsOn(tue).single.planned.label('km'), 'Run · 40 min');
   });
+
+  group('after a workout', () {
+    final twoToday = Schedule(
+      slots: [
+        ...weekly.slots,
+        slot(
+          's-knee',
+          0,
+          const Planned.workout(
+            PlannedWorkout(
+              id: 'knee',
+              name: "Runner's knee",
+              versionIds: ['knee'],
+            ),
+          ),
+          position: 1,
+        ),
+      ],
+      days: const {},
+    );
+
+    test('offers the next workout planned today', () {
+      expect(plannedOn(twoToday, mon, 'legs-1'), isTrue);
+      expect(plannedOn(twoToday, mon, 'hinge-1'), isFalse);
+      expect(
+        nextWorkoutToday(
+          twoToday,
+          history(),
+          today: mon,
+          justDone: 'legs-2',
+        )?.name,
+        "Runner's knee",
+      );
+      expect(
+        nextWorkoutToday(
+          twoToday,
+          history(),
+          today: mon,
+          justDone: 'knee',
+        )?.name,
+        'PT + Legs',
+      );
+    });
+
+    test('not one already finished, or anything on a day without more', () {
+      final done = history(
+        sessions: [session('knee', mon.add(const Duration(hours: 7)))],
+      );
+      expect(
+        nextWorkoutToday(twoToday, done, today: mon, justDone: 'legs-2'),
+        isNull,
+      );
+      expect(
+        nextWorkoutToday(weekly, history(), today: tue, justDone: null),
+        isNull,
+      );
+    });
+  });
 }

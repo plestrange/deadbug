@@ -7,6 +7,7 @@ import '../history/history.dart';
 import '../providers.dart';
 import '../screens/common.dart';
 import '../screens/workout_screen.dart' show startWorkout;
+import '../sessions/session_repository.dart' show unfinishedSessionsProvider;
 import '../theme.dart';
 import 'plan.dart';
 import 'plan_pickers.dart';
@@ -528,6 +529,14 @@ class _ItemTile extends ConsumerWidget {
       PlanKind.cycling => Icons.directions_bike,
     };
     final done = entry.state == ItemState.done;
+    // A paused one carries on rather than starting again.
+    final paused = _canStart
+        ? ref
+              .watch(unfinishedSessionsProvider)
+              .value
+              ?.where((u) => planned.workout!.matches(u.workoutId))
+              .firstOrNull
+        : null;
     return Opacity(
       opacity: inactive ? 0.55 : 1,
       child: Padding(
@@ -603,10 +612,11 @@ class _ItemTile extends ConsumerWidget {
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: FilledButton.icon(
-                          onPressed: () =>
-                              startWorkout(context, ref, planned.workout!.id),
+                          onPressed: () => paused != null
+                              ? context.go('/session/${paused.id}')
+                              : startWorkout(context, ref, planned.workout!.id),
                           icon: const Icon(Icons.play_arrow),
-                          label: const Text('Start'),
+                          label: Text(paused != null ? 'Resume' : 'Start'),
                         ),
                       )
                     else

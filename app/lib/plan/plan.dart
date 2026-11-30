@@ -701,3 +701,30 @@ List<TemplateEntry> currentTemplate(Schedule schedule, DateTime today) => [
   for (final s in schedule.templateOn(dayOf(today)))
     TemplateEntry(s.weekday, s.planned),
 ];
+
+// After a workout
+
+/// Whether [workoutId] (any version) is planned on [day].
+bool plannedOn(Schedule schedule, DateTime day, String? workoutId) => schedule
+    .itemsOn(day)
+    .any((i) => i.active && (i.planned.workout?.matches(workoutId) ?? false));
+
+/// The next workout still to do on [today], other than [justDone]: what to
+/// offer once a workout finishes.
+PlannedWorkout? nextWorkoutToday(
+  Schedule schedule,
+  History history, {
+  required DateTime today,
+  required String? justDone,
+}) {
+  for (final e in planDay(schedule, history, today, today: today).entries) {
+    final w = e.item.planned.workout;
+    if (w != null &&
+        !w.archived &&
+        !w.matches(justDone) &&
+        (e.state == ItemState.planned || e.state == ItemState.partial)) {
+      return w;
+    }
+  }
+  return null;
+}
