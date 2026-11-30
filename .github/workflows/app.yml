@@ -47,6 +47,15 @@ jobs:
       - run: >-
           flutter build apk --release --dart-define-from-file=prod.json
           --target-platform android-x64
+      # The emulator image needs several GB: keep the APK, drop the build and tools not
+      # used here.
+      - name: Free disk space
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/"
+          rm -rf build ~/.gradle/caches
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules
+          df -h /
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -58,7 +67,7 @@ jobs:
           target: google_apis
           arch: x86_64
           working-directory: app
-          script: ./tool/launch_check.sh build/app/outputs/flutter-apk/app-release.apk
+          script: ./tool/launch_check.sh $RUNNER_TEMP/app-release.apk
 
   deploy:
     needs: test
