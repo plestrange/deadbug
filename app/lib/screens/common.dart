@@ -1,3 +1,5 @@
+import 'dart:math' show pi;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -111,4 +113,39 @@ class _KeyboardOnlyWhileTypingState extends State<KeyboardOnlyWhileTyping> {
           removeBottom: true,
           child: widget.child,
         );
+}
+
+/// How much of a workout was done, as a ring that fills clockwise from the
+/// top: full for a finished one.
+class RingPainter extends CustomPainter {
+  RingPainter(this.fraction, {required this.color, required this.track});
+
+  final double fraction;
+  final Color color;
+  final Color track;
+
+  static const _width = 3.5;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(_width / 2);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _width
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(rect, 0, 2 * pi, false, stroke..color = track);
+    if (fraction > 0) {
+      canvas.drawArc(
+        rect,
+        -pi / 2,
+        2 * pi * fraction,
+        false,
+        stroke..color = color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(RingPainter old) =>
+      old.fraction != fraction || old.color != color || old.track != track;
 }

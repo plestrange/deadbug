@@ -16,7 +16,7 @@ class WorkoutScreen extends ConsumerWidget {
   final String id;
 
   Future<void> _start(BuildContext context, WidgetRef ref) =>
-      _startWorkout(context, ref, id);
+      startWorkout(context, ref, id);
 
   /// Archive or delete, then back to the list; or unarchive.
   Future<void> _change(
@@ -212,7 +212,7 @@ Future<bool> _confirmDelete(BuildContext context, String name) async =>
     ) ??
     false;
 
-Future<void> _startWorkout(
+Future<void> startWorkout(
   BuildContext context,
   WidgetRef ref,
   String workoutId,

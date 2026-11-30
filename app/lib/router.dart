@@ -10,6 +10,8 @@ import 'editor/workout_editor_screen.dart';
 import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
+import 'plan/plan_screen.dart';
+import 'plan/template_screen.dart';
 import 'progress/exercise_progress_screen.dart';
 import 'progress/progress_screen.dart';
 import 'screens/common.dart';
@@ -22,12 +24,12 @@ import 'screens/timer_settings_screen.dart';
 import 'screens/workouts_screen.dart';
 
 final router = GoRouter(
-  initialLocation: '/workouts',
+  initialLocation: '/plan',
   refreshListenable: authChanges,
   redirect: (context, state) {
     final atSignIn = state.matchedLocation == '/sign-in';
     if (!signedIn) return atSignIn ? null : '/sign-in';
-    return atSignIn ? '/workouts' : null;
+    return atSignIn ? '/plan' : null;
   },
   routes: [
     GoRoute(
@@ -42,6 +44,20 @@ final router = GoRouter(
     StatefulShellRoute.indexedStack(
       builder: (context, state, shell) => _TabsScaffold(shell: shell),
       branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/plan',
+              builder: (context, state) => const PlanScreen(),
+              routes: [
+                GoRoute(
+                  path: 'template',
+                  builder: (context, state) => const TemplateScreen(),
+                ),
+              ],
+            ),
+          ],
+        ),
         StatefulShellBranch(
           routes: [
             GoRoute(
@@ -201,7 +217,7 @@ final router = GoRouter(
   ],
 );
 
-/// Bottom tabs: Workouts, Exercises, History, Cardio and Progress.
+/// Bottom tabs: Plan, Workouts, Exercises, History, Cardio and Progress.
 class _TabsScaffold extends StatelessWidget {
   const _TabsScaffold({required this.shell});
 
@@ -216,6 +232,11 @@ class _TabsScaffold extends StatelessWidget {
         onDestinationSelected: (i) =>
             shell.goBranch(i, initialLocation: i == shell.currentIndex),
         destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.today_outlined),
+            selectedIcon: Icon(Icons.today),
+            label: 'Plan',
+          ),
           NavigationDestination(
             icon: Icon(Icons.list_alt_outlined),
             selectedIcon: Icon(Icons.list_alt),

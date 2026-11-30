@@ -18,6 +18,7 @@ class LocalStore {
   static const _outboxKey = 'outbox';
   static const _workoutsKey = 'workouts';
   static const _exercisesKey = 'exercises';
+  static const _scheduleKey = 'schedule';
 
   Future<Map<String, dynamic>?> _read(String key) async {
     final text = await _prefs.getString(key);
@@ -72,6 +73,13 @@ class LocalStore {
 
   Future<void> saveExercises(List<dynamic> exercises) =>
       _write(_exercisesKey, exercises);
+
+  // The plan (template and changed days), for the Plan tab without signal
+
+  Future<Map<String, dynamic>?> schedule() => _read(_scheduleKey);
+
+  Future<void> saveSchedule(Map<String, dynamic> schedule) =>
+      _write(_scheduleKey, schedule);
 
   // Outbox: session id -> the revision waiting to upload, and any error
 

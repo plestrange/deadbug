@@ -587,7 +587,7 @@ class _SessionTile extends StatelessWidget {
                     child: SizedBox.square(
                       dimension: 52,
                       child: CustomPaint(
-                        painter: _RingPainter(
+                        painter: RingPainter(
                           session.fractionDone,
                           color: session.finishedAll ? scheme.primary : early,
                           track: scheme.outlineVariant,
@@ -656,41 +656,6 @@ class _SessionTile extends StatelessWidget {
       ),
     );
   }
-}
-
-/// How much of a workout was done, as a ring that fills clockwise from the
-/// top: full for a finished one.
-class _RingPainter extends CustomPainter {
-  _RingPainter(this.fraction, {required this.color, required this.track});
-
-  final double fraction;
-  final Color color;
-  final Color track;
-
-  static const _width = 3.5;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).deflate(_width / 2);
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _width
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(rect, 0, 2 * pi, false, stroke..color = track);
-    if (fraction > 0) {
-      canvas.drawArc(
-        rect,
-        -pi / 2,
-        2 * pi * fraction,
-        false,
-        stroke..color = color,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.fraction != fraction || old.color != color || old.track != track;
 }
 
 /// A calendar dot: solid for a finished workout, filled like a pie for one
