@@ -300,6 +300,18 @@ void main() {
     expect((await repo.pending()).keys, [session.id]); // waiting for signal
   });
 
+  testWidgets('undo a skip', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Skip exercise'));
+    await tester.pumpAndSettle();
+    expect(find.text('Goblet squat'), findsOneWidget);
+    await tester.tap(find.textContaining('Undo skip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clamshell'), findsOneWidget);
+    expect(find.textContaining('Undo'), findsNothing);
+    expect((await stored()).blocks.first.exercises.first.status, 'pending');
+  });
+
   testWidgets('End finishes early, after asking', (tester) async {
     await open(tester);
     await tester.tap(find.text('Done')); // Clamshell, both sides

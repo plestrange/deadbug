@@ -59,9 +59,8 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
     } on ApiException catch (e) {
       setState(() => _creating = false);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     }
   }

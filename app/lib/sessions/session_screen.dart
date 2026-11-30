@@ -39,8 +39,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Values? _values;
   WorkoutStep? _valuesFor;
 
-  /// The last thing logged, and how to describe it, for Undo.
-  (List<SetLog>, String)? _lastLogged;
+  /// The last thing logged or skipped: how to describe it, and how to take
+  /// it back, for Undo.
+  (String, void Function(Session))? _lastLogged;
 
   WorkoutTimer? _timer;
   Timer? _ticker;
@@ -93,7 +94,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         final step = session.steps.firstWhere(
           (s) => s.exercise.sets.contains(log),
         );
-        _lastLogged = ([log], _describe(step, log));
+        _lastLogged = (_describe(step, log), (s) => s.undo(log));
         _valuesFor = null;
         _change((_) {});
       },
@@ -179,26 +180,50 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _valuesFor = null;
     setState(
       () => _lastLogged = (
-        logged,
         _describe(step, logged.first, bothSides: logged.length > 1),
+        (s) {
+          for (final log in logged.reversed) {
+            s.undo(log);
+          }
+        },
       ),
     );
     HapticFeedback.mediumImpact();
     _timer?.stepLogged(step);
   }
 
-  /// Take back the last log. Shown on screen rather than in a snackbar, which
-  /// would cover the Done button.
+  /// Take back the last log or skip. Shown on screen rather than in a
+  /// snackbar, which would cover the Done button.
   Future<void> _undo() async {
-    final (logged, _) = _lastLogged!;
+    final (_, revert) = _lastLogged!;
     _valuesFor = null;
     _lastLogged = null;
     _timer?.cancel();
-    await _change((s) {
-      for (final log in logged.reversed) {
-        s.undo(log);
-      }
-    });
+    await _change(revert);
+  }
+
+  /// Skip the exercise on screen, and offer Undo, which puts you back on
+  /// the same step.
+  Future<void> _skip(SessionExercise e) async {
+    final status = e.status;
+    final (id, round, side) = (
+      _session!.resumeSessionExerciseId,
+      _session!.resumeRound,
+      _session!.resumeSide,
+    );
+    _valuesFor = null;
+    _timer?.cancel();
+    _lastLogged = (
+      'skip · ${e.exerciseName}',
+      (s) {
+        e.status = status;
+        s
+          ..resumeSessionExerciseId = id
+          ..resumeRound = round
+          ..resumeSide = side;
+      },
+    );
+    await _change((s) => s.skip(e));
   }
 
   static String _describe(
@@ -321,7 +346,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         _timer?.cancel();
         return _change((s) => s.skip(e));
       },
-      onUnskip: (e) => _change((s) => s.unskip(e)),
+      onUnskip: (e) {
+        // Straight to its first missed set.
+        Navigator.pop(context);
+        _valuesFor = null;
+        _timer?.cancel();
+        return _change((s) => s.unskip(e));
+      },
       onSwap: (e) {
         Navigator.pop(context);
         _swap(e);
@@ -427,7 +458,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ? _AllDone(
                 session: session,
                 onFinish: _finish,
-                lastLogged: _lastLogged?.$2,
+                lastLogged: _lastLogged?.$1,
                 onUndo: _undo,
               )
             : _StepView(
@@ -439,14 +470,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 phases: phases,
                 onChanged: () => setState(() {}),
                 onDone: () => _done(step),
-                onSkip: () {
-                  _valuesFor = null;
-                  _timer?.cancel();
-                  _change((s) => s.skip(step.exercise));
-                },
+                onSkip: () => _skip(step.exercise),
                 onSwap: () => _swap(step.exercise),
                 onPauseForLater: _pause,
-                lastLogged: _lastLogged?.$2,
+                lastLogged: _lastLogged?.$1,
                 onUndo: _undo,
               ),
       ),
