@@ -100,6 +100,9 @@ jobs:
     needs: [test, launch]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    # Usually about 14 minutes. On 2026-11-30 it hung in distribute_phone.sh and had to be
+    # force-cancelled; this fails it instead of waiting out GitHub's 6 hours.
+    timeout-minutes: 30
     concurrency: distribute-phone
     permissions:
       contents: read
