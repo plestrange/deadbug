@@ -615,6 +615,8 @@ class _StepView extends StatelessWidget {
     final bothSides = !hold && step.sidesLeft.length > 1;
     // During a pause, this step is the one coming up.
     final upNext = phase != null && phase.isPause;
+    // Before a new block: the whole block, not just its first exercise.
+    final blockRest = phase?.kind == PhaseKind.blockRest;
     // Getting ready for, or doing, a hold.
     final working = phase != null && !phase.isPause;
     final timerPaused = timer.isPaused;
@@ -730,17 +732,27 @@ class _StepView extends StatelessWidget {
                           child: _BoundaryBanner(banner),
                         ),
                 ),
-                if (upNext) ...[
+                if (upNext)
                   _PausePanel(
                     timer: timer,
                     phase: phase,
                     color: phases.restPanel,
-                    nextBlockExercises: {
-                      for (final s in all)
-                        if (identical(s.block, step.block))
-                          s.exercise.exerciseName,
-                    }.toList(),
                   ),
+                if (blockRest) ...[
+                  const SizedBox(height: 22),
+                  _NextBlock(
+                    block: step.block,
+                    // This round's exercises, as they'll come.
+                    exercises: {
+                      for (final s in all)
+                        if (identical(s.block, step.block) &&
+                            s.round == step.round)
+                          s.exercise,
+                    }.toList(),
+                    upNext: e,
+                  ),
+                ],
+                if (upNext && !blockRest) ...[
                   const SizedBox(height: 22),
                   Text(
                     'Up next',
@@ -770,172 +782,175 @@ class _StepView extends StatelessWidget {
                       ),
                     ),
                   ),
-                Text(
-                  e.exerciseName,
-                  style: (upNext ? text.headlineLarge : text.displaySmall)
-                      ?.copyWith(color: fg),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (step.side != null || e.sides == 'alternating')
-                      _Pill(
-                        switch (step.side) {
-                          _ when bothSides => 'Each side',
-                          'left' => 'Left side',
-                          'right' => 'Right side',
-                          _ => sidesLabel(e.sides),
-                        },
-                        dark: dark,
-                        strong: true,
-                      ),
-                    if (hold) _Pill('${e.targetDurationS} s hold', dark: dark),
-                  ],
-                ),
-                if (e.notes != null && !working)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.sticky_note_2_outlined,
-                          size: 20,
-                          color: fgMuted,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            e.notes!,
-                            style: text.bodyLarge?.copyWith(color: fg),
-                          ),
-                        ),
-                      ],
-                    ),
+                if (!blockRest) ...[
+                  Text(
+                    e.exerciseName,
+                    style: (upNext ? text.headlineLarge : text.displaySmall)
+                        ?.copyWith(color: fg),
                   ),
-                if (working && phase.kind == PhaseKind.hold) ...[
-                  const SizedBox(height: 20),
-                  Center(
-                    child: _HoldRing(timer: timer, phase: phase, color: fg),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (step.side != null || e.sides == 'alternating')
+                        _Pill(
+                          switch (step.side) {
+                            _ when bothSides => 'Each side',
+                            'left' => 'Left side',
+                            'right' => 'Right side',
+                            _ => sidesLabel(e.sides),
+                          },
+                          dark: dark,
+                          strong: true,
+                        ),
+                      if (hold)
+                        _Pill('${e.targetDurationS} s hold', dark: dark),
+                    ],
                   ),
-                  if (then != null)
+                  if (e.notes != null && !working)
                     Padding(
-                      padding: const EdgeInsets.only(top: 14),
-                      child: Text(
-                        then,
-                        textAlign: TextAlign.center,
-                        style: text.titleSmall?.copyWith(color: fg),
-                      ),
-                    ),
-                ],
-                if (working && phase.kind == PhaseKind.getReady)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Column(
-                      children: [
-                        Text(
-                          '${(timer.remaining.inMilliseconds / 1000).ceil()}',
-                          style: text.displayLarge?.copyWith(
-                            fontSize: 200,
-                            height: 1,
-                            color: fg,
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.sticky_note_2_outlined,
+                            size: 20,
+                            color: fgMuted,
                           ),
-                        ),
-                        Text(
-                          'Get into position',
-                          style: text.titleMedium?.copyWith(color: fg),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (phase == null && hold)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Text(
-                      'Start counts you in.',
-                      style: text.titleMedium?.copyWith(color: fgMuted),
-                    ),
-                  ),
-                const SizedBox(height: 20),
-                if (showNumbers && !hold && e.tracksReps)
-                  NumberCard(
-                    label: 'Reps',
-                    hint: _hint(
-                      e.targetReps == null
-                          ? null
-                          : e.targetRepsMax != null
-                          ? '${e.targetReps}–${e.targetRepsMax}'
-                          : '${e.targetReps}',
-                      e.last?.reps?.toString(),
-                    ),
-                    value: values.reps?.toDouble(),
-                    step: 1,
-                    format: (v) => '${v.toInt()}',
-                    onChanged: (v) {
-                      values.reps = v?.toInt();
-                      onChanged();
-                    },
-                  ),
-                if (showNumbers && !hold && e.tracksDuration)
-                  NumberCard(
-                    label: 'Seconds',
-                    hint: _hint(
-                      e.targetDurationS == null
-                          ? null
-                          : '${e.targetDurationS} s',
-                      e.last?.durationS == null
-                          ? null
-                          : '${e.last!.durationS} s',
-                    ),
-                    value: values.durationS?.toDouble(),
-                    step: 5,
-                    format: (v) => '${v.toInt()}',
-                    onChanged: (v) {
-                      values.durationS = v?.toInt();
-                      onChanged();
-                    },
-                  ),
-                if (showNumbers && e.tracksWeight)
-                  NumberCard(
-                    label: 'Weight',
-                    hint: e.last?.weight == null
-                        ? null
-                        : 'Last ${showWeight(e.last!.weight!, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}'
-                              .trim(),
-                    unit: values.weightUnit,
-                    value: values.weight,
-                    step: weightStep,
-                    // Odd kettlebells and dumbbells: 1 lb or kg at a time.
-                    smallStep: 1,
-                    decimals: true,
-                    format: (v) => formatWeight(v, '').trim(),
-                    onChanged: (v) {
-                      values.weight = v;
-                      onChanged();
-                    },
-                    trailing: SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'lb', label: Text('lb')),
-                        ButtonSegment(value: 'kg', label: Text('kg')),
-                      ],
-                      selected: {
-                        if (values.weightUnit != null) values.weightUnit!,
-                      },
-                      emptySelectionAllowed: true,
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              e.notes!,
+                              style: text.bodyLarge?.copyWith(color: fg),
+                            ),
+                          ),
+                        ],
                       ),
-                      onSelectionChanged: (picked) {
-                        if (picked.isEmpty) return;
-                        values.weightUnit = picked.first;
+                    ),
+                  if (working && phase.kind == PhaseKind.hold) ...[
+                    const SizedBox(height: 20),
+                    Center(
+                      child: _HoldRing(timer: timer, phase: phase, color: fg),
+                    ),
+                    if (then != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: Text(
+                          then,
+                          textAlign: TextAlign.center,
+                          style: text.titleSmall?.copyWith(color: fg),
+                        ),
+                      ),
+                  ],
+                  if (working && phase.kind == PhaseKind.getReady)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Column(
+                        children: [
+                          Text(
+                            '${(timer.remaining.inMilliseconds / 1000).ceil()}',
+                            style: text.displayLarge?.copyWith(
+                              fontSize: 200,
+                              height: 1,
+                              color: fg,
+                            ),
+                          ),
+                          Text(
+                            'Get into position',
+                            style: text.titleMedium?.copyWith(color: fg),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (phase == null && hold)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Text(
+                        'Start counts you in.',
+                        style: text.titleMedium?.copyWith(color: fgMuted),
+                      ),
+                    ),
+                  const SizedBox(height: 20),
+                  if (showNumbers && !hold && e.tracksReps)
+                    NumberCard(
+                      label: 'Reps',
+                      hint: _hint(
+                        e.targetReps == null
+                            ? null
+                            : e.targetRepsMax != null
+                            ? '${e.targetReps}–${e.targetRepsMax}'
+                            : '${e.targetReps}',
+                        e.last?.reps?.toString(),
+                      ),
+                      value: values.reps?.toDouble(),
+                      step: 1,
+                      format: (v) => '${v.toInt()}',
+                      onChanged: (v) {
+                        values.reps = v?.toInt();
                         onChanged();
                       },
                     ),
-                  ),
+                  if (showNumbers && !hold && e.tracksDuration)
+                    NumberCard(
+                      label: 'Seconds',
+                      hint: _hint(
+                        e.targetDurationS == null
+                            ? null
+                            : '${e.targetDurationS} s',
+                        e.last?.durationS == null
+                            ? null
+                            : '${e.last!.durationS} s',
+                      ),
+                      value: values.durationS?.toDouble(),
+                      step: 5,
+                      format: (v) => '${v.toInt()}',
+                      onChanged: (v) {
+                        values.durationS = v?.toInt();
+                        onChanged();
+                      },
+                    ),
+                  if (showNumbers && e.tracksWeight)
+                    NumberCard(
+                      label: 'Weight',
+                      hint: e.last?.weight == null
+                          ? null
+                          : 'Last ${showWeight(e.last!.weight!, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}'
+                                .trim(),
+                      unit: values.weightUnit,
+                      value: values.weight,
+                      step: weightStep,
+                      // Odd kettlebells and dumbbells: 1 lb or kg at a time.
+                      smallStep: 1,
+                      decimals: true,
+                      format: (v) => formatWeight(v, '').trim(),
+                      onChanged: (v) {
+                        values.weight = v;
+                        onChanged();
+                      },
+                      trailing: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'lb', label: Text('lb')),
+                          ButtonSegment(value: 'kg', label: Text('kg')),
+                        ],
+                        selected: {
+                          if (values.weightUnit != null) values.weightUnit!,
+                        },
+                        emptySelectionAllowed: true,
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onSelectionChanged: (picked) {
+                          if (picked.isEmpty) return;
+                          values.weightUnit = picked.first;
+                          onChanged();
+                        },
+                      ),
+                    ),
+                ],
               ],
             ),
           ),
@@ -1330,15 +1345,11 @@ class _PausePanel extends StatelessWidget {
     required this.timer,
     required this.phase,
     required this.color,
-    required this.nextBlockExercises,
   });
 
   final WorkoutTimer timer;
   final Phase phase;
   final Color color;
-
-  /// The exercises in the block coming up, for a rest between blocks.
-  final List<String> nextBlockExercises;
 
   @override
   Widget build(BuildContext context) {
@@ -1346,92 +1357,242 @@ class _PausePanel extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final left = timer.remaining;
     final b = phase.boundary;
+    // Before a new block the card stays one row, leaving the screen to the
+    // block that's coming (_NextBlock).
+    final slim = b != null && b.isBlock;
+    final pauseButton = IconButton.filled(
+      tooltip: timer.isPaused ? 'Resume' : 'Pause',
+      onPressed: timer.isPaused ? timer.resume : timer.pause,
+      iconSize: slim ? 22 : 26,
+      style: IconButton.styleFrom(
+        fixedSize: Size.square(slim ? 44 : 52),
+        backgroundColor: scheme.surfaceContainerLowest,
+        foregroundColor: scheme.onSurface,
+      ),
+      icon: Icon(
+        timer.isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+      ),
+    );
+    final progress = Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: LinearProgressIndicator(
+        value: phase.totalS == 0
+            ? 0
+            : 1 - left.inMilliseconds / (phase.totalS * 1000),
+        minHeight: slim ? 6 : 8,
+        borderRadius: BorderRadius.circular(4),
+        backgroundColor: scheme.surfaceContainerLowest,
+      ),
+    );
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 14, 12, 20),
+      padding: slim
+          ? const EdgeInsets.fromLTRB(20, 10, 12, 14)
+          : const EdgeInsets.fromLTRB(20, 14, 12, 20),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(slim ? 20 : 26),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: b == null
-                    ? Text(_phaseLabel(phase.kind), style: text.titleLarge)
-                    : Column(
+        children: slim
+            ? [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             b.doneLabel,
-                            style: text.headlineMedium?.copyWith(
+                            style: text.titleLarge?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
                           ),
-                          const SizedBox(height: 2),
                           Text(
-                            'Rest · ${b.nextLabel}',
-                            style: text.titleMedium?.copyWith(
+                            'Rest',
+                            style: text.titleSmall?.copyWith(
                               color: scheme.onSurfaceVariant,
                             ),
                           ),
                         ],
                       ),
-              ),
-              IconButton.filled(
-                tooltip: timer.isPaused ? 'Resume' : 'Pause',
-                onPressed: timer.isPaused ? timer.resume : timer.pause,
-                iconSize: 26,
-                style: IconButton.styleFrom(
-                  fixedSize: const Size(52, 52),
-                  backgroundColor: scheme.surfaceContainerLowest,
-                  foregroundColor: scheme.onSurface,
+                    ),
+                    Text(
+                      _clock(left),
+                      style: text.displaySmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    pauseButton,
+                  ],
                 ),
-                icon: Icon(
-                  timer.isPaused
-                      ? Icons.play_arrow_rounded
-                      : Icons.pause_rounded,
+                const SizedBox(height: 10),
+                progress,
+              ]
+            : [
+                Row(
+                  children: [
+                    Expanded(
+                      child: b == null
+                          ? Text(
+                              _phaseLabel(phase.kind),
+                              style: text.titleLarge,
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  b.doneLabel,
+                                  style: text.headlineMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Rest · ${b.nextLabel}',
+                                  style: text.titleMedium?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                    pauseButton,
+                  ],
                 ),
-              ),
-            ],
+                Text(
+                  _clock(left),
+                  style: text.displayLarge?.copyWith(
+                    fontSize: 96,
+                    height: 1.05,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                progress,
+                if (b != null) ...[
+                  const SizedBox(height: 16),
+                  _RoundDots(rounds: b.next.block.rounds, next: b.next.round),
+                ],
+              ],
+      ),
+    );
+  }
+}
+
+/// The deep green labels need the lighter primary to show in dark mode.
+Color _labelColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.light
+    ? DeadBugColors.accentText
+    : Theme.of(context).colorScheme.primary;
+
+/// The block coming up, during the rest before it: each exercise with its
+/// target, the first one marked.
+class _NextBlock extends StatelessWidget {
+  const _NextBlock({
+    required this.block,
+    required this.exercises,
+    required this.upNext,
+  });
+
+  final SessionBlock block;
+  final List<SessionExercise> exercises;
+  final SessionExercise upNext;
+
+  static String _target(SessionExercise e) => [
+    if (e.tracksReps && e.targetReps != null)
+      e.targetRepsMax != null
+          ? '${e.targetReps}–${e.targetRepsMax} reps'
+          : '${e.targetReps} reps',
+    if (e.tracksDuration && e.targetDurationS != null)
+      '${e.targetDurationS} s hold',
+    if (e.sides != 'both_together') sidesLabel(e.sides).toLowerCase(),
+    if (e.tracksWeight && e.targetWeight != null)
+      formatWeight(e.targetWeight!, e.targetWeightUnit ?? ''),
+  ].join(' · ');
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final roundWord = block.flow == 'circuit' ? 'round' : 'set';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Next block',
+          style: text.labelLarge?.copyWith(
+            color: _labelColor(context),
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.6,
           ),
+        ),
+        const SizedBox(height: 4),
+        Text(block.name, style: text.headlineMedium),
+        if (block.rounds > 1)
           Text(
-            _clock(left),
-            style: text.displayLarge?.copyWith(fontSize: 96, height: 1.05),
+            '${block.rounds} ${roundWord}s',
+            style: text.titleMedium?.copyWith(color: scheme.onSurfaceVariant),
           ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: LinearProgressIndicator(
-              value: phase.totalS == 0
-                  ? 0
-                  : 1 - left.inMilliseconds / (phase.totalS * 1000),
-              minHeight: 8,
-              borderRadius: BorderRadius.circular(4),
-              backgroundColor: scheme.surfaceContainerLowest,
-            ),
+        const SizedBox(height: 12),
+        for (final e in exercises)
+          _NextBlockRow(
+            name: e.exerciseName,
+            target: _target(e),
+            first: identical(e, upNext),
           ),
-          if (b != null && !b.isBlock) ...[
-            const SizedBox(height: 16),
-            _RoundDots(rounds: b.next.block.rounds, next: b.next.round),
-          ],
-          if (b != null && b.isBlock && nextBlockExercises.isNotEmpty) ...[
-            const SizedBox(height: 16),
+      ],
+    );
+  }
+}
+
+class _NextBlockRow extends StatelessWidget {
+  const _NextBlockRow({
+    required this.name,
+    required this.target,
+    required this.first,
+  });
+
+  final String name;
+  final String target;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: first ? scheme.primary : scheme.outlineVariant,
+          width: first ? 2 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (first)
             Text(
-              b.next.block.rounds > 1
-                  ? '${b.next.block.name} · ${b.next.block.rounds} '
-                        '${b.roundWordAfter.toLowerCase()}s'
-                  : b.next.block.name,
-              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            for (final name in nextBlockExercises)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text('·  $name', style: text.bodyLarge),
+              'Up next',
+              style: text.labelMedium?.copyWith(
+                color: _labelColor(context),
+                fontWeight: FontWeight.w800,
               ),
-          ],
+            ),
+          Text(
+            name,
+            style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if (target.isNotEmpty)
+            Text(
+              target,
+              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
         ],
       ),
     );

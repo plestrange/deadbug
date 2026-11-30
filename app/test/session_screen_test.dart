@@ -28,6 +28,7 @@ void main() {
     WidgetTester tester, {
     bool rests = false,
     List<Exercise> library = const [],
+    List<Map<String, dynamic>>? blocks,
   }) async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
@@ -44,18 +45,20 @@ void main() {
       'workout_id': 'w1',
       'name': 'PT routine',
       'default_weight_unit': 'lb',
-      'blocks': [
-        block('Mobility', 'circuit', 2, [
-          exercise('Clamshell', sides: 'each_side', targetReps: 12),
-          exercise(
-            'Goblet squat',
-            weight: true,
-            targetReps: 10,
-            targetWeight: 35,
-            targetWeightUnit: 'lb',
-          ),
-        ]),
-      ],
+      'blocks':
+          blocks ??
+          [
+            block('Mobility', 'circuit', 2, [
+              exercise('Clamshell', sides: 'each_side', targetReps: 12),
+              exercise(
+                'Goblet squat',
+                weight: true,
+                targetReps: 10,
+                targetWeight: 35,
+                targetWeightUnit: 'lb',
+              ),
+            ]),
+          ],
     });
     if (!rests) {
       // Most tests are about logging; rests have their own test.
@@ -351,6 +354,45 @@ void main() {
     expect(find.text('Rest'), findsNothing);
     expect(find.text('Done'), findsOneWidget); // reps wait for you
     expect(find.text('Goblet squat'), findsOneWidget);
+  });
+
+  testWidgets('the rest before a new block shows the whole block', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      rests: true,
+      blocks: [
+        block('Warm-up', 'circuit', 1, [exercise('Clamshell', targetReps: 12)]),
+        block('Upper body', 'circuit', 3, [
+          exercise('Kneeling push-up', targetReps: 10),
+          exercise(
+            'Dumbbell row',
+            sides: 'each_side',
+            weight: true,
+            targetReps: 10,
+            targetWeight: 25,
+            targetWeightUnit: 'lb',
+          ),
+        ]),
+      ],
+    );
+    await tester.tap(find.text('Done'));
+    await tester.pump();
+
+    expect(find.text('Warm-up done'), findsOneWidget);
+    expect(find.text('Next block'), findsOneWidget);
+    expect(find.text('Upper body'), findsOneWidget);
+    expect(find.text('3 rounds'), findsOneWidget);
+    expect(find.text('Kneeling push-up'), findsOneWidget);
+    expect(find.text('Dumbbell row'), findsOneWidget);
+    expect(find.text('10 reps · each side · 25 lb'), findsOneWidget);
+    expect(find.text('Reps'), findsNothing); // numbers wait for the exercise
+
+    await tester.tap(find.text('Skip rest'));
+    await tester.pump();
+    expect(find.text('Next block'), findsNothing);
+    expect(find.text('Reps'), findsOneWidget);
   });
 
   testWidgets('mute turns the cues off and is remembered', (tester) async {
