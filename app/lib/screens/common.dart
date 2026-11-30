@@ -64,3 +64,51 @@ class SourceBadge extends StatelessWidget {
     );
   }
 }
+
+/// Passes on the keyboard's height only while a text box has focus.
+///
+/// Android sometimes reports a keyboard that isn't there, or never reports it
+/// closing, and every page then shrinks to make room for it, leaving a blank
+/// band at the bottom (seen 2026-11-18 on Workouts). A keyboard can only be
+/// up while you're typing, so with nothing focused the report is ignored.
+class KeyboardOnlyWhileTyping extends StatefulWidget {
+  const KeyboardOnlyWhileTyping({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<KeyboardOnlyWhileTyping> createState() =>
+      _KeyboardOnlyWhileTypingState();
+}
+
+class _KeyboardOnlyWhileTypingState extends State<KeyboardOnlyWhileTyping> {
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_focusChanged);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_focusChanged);
+    super.dispose();
+  }
+
+  void _focusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  static bool get _typing =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
+
+  @override
+  Widget build(BuildContext context) => _typing
+      ? widget.child
+      : MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: true,
+          child: widget.child,
+        );
+}

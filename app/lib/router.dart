@@ -12,6 +12,7 @@ import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
 import 'progress/exercise_progress_screen.dart';
 import 'progress/progress_screen.dart';
+import 'screens/common.dart';
 import 'screens/exercise_edit_screen.dart';
 import 'screens/exercise_screen.dart';
 import 'sessions/session_screen.dart';
@@ -207,31 +208,36 @@ class _TabsScaffold extends StatelessWidget {
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: shell,
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: shell.currentIndex,
-      onDestinationSelected: (i) =>
-          shell.goBranch(i, initialLocation: i == shell.currentIndex),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.list_alt_outlined),
-          selectedIcon: Icon(Icons.list_alt),
-          label: 'Workouts',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.fitness_center_outlined),
-          selectedIcon: Icon(Icons.fitness_center),
-          label: 'Exercises',
-        ),
-        NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-        NavigationDestination(
-          icon: Icon(Icons.directions_run_outlined),
-          selectedIcon: Icon(Icons.directions_run),
-          label: 'Cardio',
-        ),
-        NavigationDestination(icon: Icon(Icons.show_chart), label: 'Progress'),
-      ],
+  Widget build(BuildContext context) => KeyboardOnlyWhileTyping(
+    child: Scaffold(
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.list_alt_outlined),
+            selectedIcon: Icon(Icons.list_alt),
+            label: 'Workouts',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.fitness_center_outlined),
+            selectedIcon: Icon(Icons.fitness_center),
+            label: 'Exercises',
+          ),
+          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
+          NavigationDestination(
+            icon: Icon(Icons.directions_run_outlined),
+            selectedIcon: Icon(Icons.directions_run),
+            label: 'Cardio',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.show_chart),
+            label: 'Progress',
+          ),
+        ],
+      ),
     ),
   );
 }
