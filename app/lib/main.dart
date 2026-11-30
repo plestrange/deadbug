@@ -32,19 +32,15 @@ Future<void> main() async {
 @pragma('vm:entry-point')
 Future<void> backgroundImport() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await initAuth(background: true);
-    if (signedIn) {
-      await tryImportActivities(
-        ApiClient(idToken: Config.usesFirebase ? idToken : null),
-        const HealthConnect(),
-      );
-    }
-  } catch (e) {
-    debugPrint('Background import failed: $e');
-  } finally {
-    await const MethodChannel('deadbug/background').invokeMethod('done');
-  }
+  await backgroundImportWith(
+    signIn: () => initAuth(background: true),
+    signedIn: () => signedIn,
+    import: () => tryImportActivities(
+      ApiClient(idToken: Config.usesFirebase ? idToken : null),
+      const HealthConnect(),
+    ),
+    done: () => const MethodChannel('deadbug/background').invokeMethod('done'),
+  );
 }
 
 class DeadBugApp extends ConsumerStatefulWidget {
@@ -75,8 +71,7 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
   Future<void> _import() async {
     final hc = ref.read(healthConnectProvider);
     try {
-      final route = await hc.takeRoute();
-      if (route != null) router.go(route);
+      await followNotification(hc, router.go);
       await hc.scheduleBackground(); // keeps it going after an update
     } catch (e) {
       debugPrint('Health Connect unavailable: $e');

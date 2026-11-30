@@ -52,6 +52,14 @@ class HealthConnect {
   Future<void> notifyImported(List<Map<String, String>> items) =>
       _channel.invokeMethod('notifyImported', items);
 
+  /// Android's "allow notifications" prompt, if not allowed yet.
+  Future<void> requestNotifications() async {
+    if (await FlutterForegroundTask.checkNotificationPermission() !=
+        NotificationPermission.granted) {
+      await FlutterForegroundTask.requestNotificationPermission();
+    }
+  }
+
   /// Where a tapped notification wants to go, once; null if nowhere.
   Future<String?> takeRoute() async =>
       supported ? await _channel.invokeMethod<String>('takeRoute') : null;
@@ -220,9 +228,34 @@ Future<void> connectHealthConnect(BuildContext context, WidgetRef ref) async {
 
 /// The import every 15 minutes, and permission to say what it found.
 Future<void> _startNotifying(HealthConnect hc) async {
-  if (await FlutterForegroundTask.checkNotificationPermission() !=
-      NotificationPermission.granted) {
-    await FlutterForegroundTask.requestNotificationPermission();
-  }
+  await hc.requestNotifications();
   await hc.scheduleBackground();
+}
+
+/// Go where a tapped "Run imported" notification points, if anywhere.
+Future<void> followNotification(
+  HealthConnect hc,
+  void Function(String route) go,
+) async {
+  final route = await hc.takeRoute();
+  if (route != null) go(route);
+}
+
+/// The background import, with what it needs passed in: [signIn] restores
+/// whoever is signed in. Always ends with [done], or ImportWorker.kt waits
+/// out its 5 minutes.
+Future<void> backgroundImportWith({
+  required Future<void> Function() signIn,
+  required bool Function() signedIn,
+  required Future<void> Function() import,
+  required Future<void> Function() done,
+}) async {
+  try {
+    await signIn();
+    if (signedIn()) await import();
+  } catch (e) {
+    debugPrint('Background import failed: $e');
+  } finally {
+    await done();
+  }
 }

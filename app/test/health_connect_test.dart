@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:deadbug/activities/activity.dart';
 import 'package:deadbug/activities/health_connect.dart';
 import 'package:deadbug/api/api_client.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -17,8 +20,45 @@ class FakeHealthConnect extends HealthConnect {
   final records = <String>[];
   final notified = <Map<String, String>>[];
 
+  /// What backgroundStatus says before and after the permission prompt.
+  String background = 'off';
+  String backgroundIfAsked = 'on';
+  bool asked = false;
+  bool askedNotifications = false;
+  bool scheduled = false;
+  String? route;
+
+  @override
+  bool get supported => true;
+
+  @override
+  Future<String> status() async => 'available';
+
   @override
   Future<bool> hasPermissions() async => true;
+
+  @override
+  Future<bool> requestPermissions() async {
+    asked = true;
+    background = backgroundIfAsked;
+    return true;
+  }
+
+  @override
+  Future<String> backgroundStatus() async => background;
+
+  @override
+  Future<void> requestNotifications() async => askedNotifications = true;
+
+  @override
+  Future<void> scheduleBackground() async => scheduled = true;
+
+  @override
+  Future<String?> takeRoute() async {
+    final r = route;
+    route = null;
+    return r;
+  }
 
   @override
   Future<List<Map<String, dynamic>>> read(DateTime since) async => [
@@ -45,11 +85,13 @@ Map<String, dynamic> summary(String id) => {
 
 void main() {
   late FakeHealthConnect hc;
+  var offline = false;
   // The API sends back each record as an activity with the same id.
   final api = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
     httpClient: MockClient((request) async {
+      if (offline) return http.Response('Service unavailable', 503);
       final sent = jsonDecode(request.body) as List;
       return http.Response(
         jsonEncode([for (final a in sent) summary(a['source_record_id'])]),
@@ -62,6 +104,7 @@ void main() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     hc = FakeHealthConnect();
+    offline = false;
   });
 
   test('one notification per new activity, none for old ones', () async {
@@ -84,6 +127,137 @@ void main() {
       'title': 'Run imported',
       'text': '3.23 mi in 28:14',
       'route': '/history/activities/r1',
+    });
+  });
+
+  test('a failed upload still notifies on the next try', () async {
+    await importActivities(api, hc); // nothing yet: the first import
+    hc.records.add('a');
+    offline = true;
+    expect(await tryImportActivities(api, hc), 0);
+    expect(hc.notified, isEmpty);
+    offline = false;
+    await importActivities(api, hc);
+    expect([for (final n in hc.notified) n['id']], ['a']);
+  });
+
+  test('remembers at most 500, newest first', () async {
+    hc.records.addAll([for (var i = 0; i < 600; i++) 'old$i']);
+    await importActivities(api, hc);
+    hc.records
+      ..clear()
+      ..add('new');
+    await importActivities(api, hc);
+    expect([for (final n in hc.notified) n['id']], ['new']);
+    final seen = await SharedPreferencesAsync().getStringList(
+      'health_connect_seen',
+    );
+    expect(seen, hasLength(500));
+    expect(seen!.first, 'new');
+  });
+
+  test('without a distance, just the time', () {
+    final ride = ActivitySummary.fromJson({
+      ...summary('r2'),
+      'sport': 'cycling',
+      'distance_m': null,
+    });
+    expect(importNotice(ride, 'km')['title'], 'Ride imported');
+    expect(importNotice(ride, 'km')['text'], '28:14');
+  });
+
+  test('a tapped notification opens its activity, once', () async {
+    final went = <String>[];
+    hc.route = '/history/activities/r1';
+    await followNotification(hc, went.add);
+    await followNotification(hc, went.add); // e.g. coming back to the app
+    expect(went, ['/history/activities/r1']);
+  });
+
+  group('the background import', () {
+    test('skips the import when no one is signed in', () async {
+      final calls = <String>[];
+      await backgroundImportWith(
+        signIn: () async => calls.add('sign in'),
+        signedIn: () => false,
+        import: () async => calls.add('import'),
+        done: () async => calls.add('done'),
+      );
+      expect(calls, ['sign in', 'done']);
+    });
+
+    test('says done even when something fails', () async {
+      final calls = <String>[];
+      await backgroundImportWith(
+        signIn: () async => calls.add('sign in'),
+        signedIn: () => true,
+        import: () async => throw Exception('no signal'),
+        done: () async => calls.add('done'),
+      );
+      expect(calls, ['sign in', 'done']);
+    });
+  });
+
+  group('tapping "Health Connect connected"', () {
+    Future<void> tapConnected(WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            healthConnectProvider.overrideWithValue(hc),
+            healthConnectConnectedProvider.overrideWith((ref) async => true),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) => TextButton(
+                  onPressed: () => connectHealthConnect(context, ref),
+                  child: const Text('Connect'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('asks for background access, then notifications', (
+      tester,
+    ) async {
+      await tapConnected(tester);
+      expect(hc.asked, isTrue);
+      expect(hc.askedNotifications, isTrue);
+      expect(hc.scheduled, isTrue);
+      expect(find.textContaining('get a notification'), findsOneWidget);
+    });
+
+    testWidgets('says what turning it down means', (tester) async {
+      hc.backgroundIfAsked = 'off';
+      await tapConnected(tester);
+      expect(hc.askedNotifications, isFalse);
+      expect(hc.scheduled, isFalse);
+      expect(find.textContaining('Without background access'), findsOneWidget);
+    });
+
+    testWidgets('already on: nothing to ask', (tester) async {
+      hc.background = 'on';
+      await tapConnected(tester);
+      expect(hc.asked, isFalse);
+      expect(find.textContaining('get a notification'), findsOneWidget);
+    });
+
+    testWidgets('a phone that can\'t check in the background says so', (
+      tester,
+    ) async {
+      hc.background = 'unavailable';
+      await tapConnected(tester);
+      expect(hc.asked, isFalse);
+      expect(hc.scheduled, isFalse);
+      expect(
+        find.textContaining('can\'t check in the background'),
+        findsOneWidget,
+      );
     });
   });
 }
