@@ -2,49 +2,51 @@ package com.plestrange.deadbug
 
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import androidx.health.connect.client.PermissionController
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 class MainActivity : FlutterActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val healthConnect by lazy { HealthConnectReader(this) }
+    private lateinit var channel: HealthConnectChannel
 
     /** Waiting for the Health Connect permission prompt to answer. */
     private var asking: MethodChannel.Result? = null
 
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "deadbug/health_connect")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "status" -> result.success(healthConnect.status())
-                    "hasPermissions" -> run(result) { healthConnect.hasPermissions() }
-                    "requestPermissions" -> requestPermissions(result)
-                    "read" -> run(result) {
-                        val since = call.argument<Number>("since")!!.toLong()
-                        healthConnect.read(Instant.ofEpochMilli(since))
-                    }
-                    else -> result.notImplemented()
-                }
-            }
+    /** Where a tapped notification wants to go, until Dart takes it. */
+    private var route: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) route = intent.getStringExtra(ImportNotifications.ROUTE)
     }
 
-    private fun run(result: MethodChannel.Result, block: suspend () -> Any) {
-        scope.launch {
-            try {
-                result.success(block())
-            } catch (e: Exception) {
-                result.error("health_connect", e.toString(), null)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(ImportNotifications.ROUTE)?.let { route = it }
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        channel = HealthConnectChannel(this, scope) { call, result ->
+            when (call.method) {
+                "requestPermissions" -> requestPermissions(result)
+                "takeRoute" -> {
+                    result.success(route)
+                    route = null
+                }
+                else -> return@HealthConnectChannel false
             }
+            true
         }
+        channel.register(flutterEngine)
     }
 
     private fun requestPermissions(result: MethodChannel.Result) {
@@ -53,7 +55,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         asking = result
-        val permissions = HealthConnectReader.permissions
+        val permissions = healthConnect.permissionsToRequest()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             // Android 14+: health permissions are ordinary runtime permissions.
             requestPermissions(permissions.toTypedArray(), REQUEST_HEALTH)
@@ -83,7 +85,7 @@ class MainActivity : FlutterActivity() {
     private fun answer() {
         val result = asking ?: return
         asking = null
-        run(result) { healthConnect.hasPermissions() }
+        channel.run(result) { healthConnect.hasPermissions() }
     }
 
     override fun onDestroy() {

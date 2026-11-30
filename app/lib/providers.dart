@@ -156,7 +156,7 @@ final weightUnitProvider = FutureProvider<String>((ref) async {
   }
 });
 
-const _distanceUnitKey = 'distance_unit';
+const distanceUnitKey = 'distance_unit';
 
 /// The unit you see distances in, "mi" or "km": like [weightUnitProvider].
 final distanceUnitProvider = FutureProvider<String>((ref) async {
@@ -165,14 +165,14 @@ final distanceUnitProvider = FutureProvider<String>((ref) async {
     final me = await ref.watch(meProvider.future);
     final unit = me['default_distance_unit'] == 'mi' ? 'mi' : 'km';
     try {
-      await prefs.setString(_distanceUnitKey, unit);
+      await prefs.setString(distanceUnitKey, unit);
     } catch (_) {
       // Not remembered; still right while the app is open.
     }
     return unit;
   } catch (_) {
     try {
-      return await prefs.getString(_distanceUnitKey) ?? 'km';
+      return await prefs.getString(distanceUnitKey) ?? 'km';
     } catch (_) {
       return 'km';
     }

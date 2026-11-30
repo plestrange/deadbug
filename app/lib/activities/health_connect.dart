@@ -7,11 +7,14 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
 import '../history/history.dart' show historyProvider;
+import '../providers.dart' show distanceUnitKey;
+import 'activity.dart';
 
 /// The phone's Health Connect, through MainActivity.kt.
 class HealthConnect {
@@ -33,6 +36,25 @@ class HealthConnect {
   /// Shows Health Connect's prompt; true if everything was allowed.
   Future<bool> requestPermissions() async =>
       await _channel.invokeMethod<bool>('requestPermissions') ?? false;
+
+  /// Whether it can read with the app closed: "on", "off" (could be
+  /// allowed) or "unavailable" on this phone.
+  Future<String> backgroundStatus() async => supported
+      ? await _channel.invokeMethod<String>('backgroundStatus') ?? ''
+      : 'unavailable';
+
+  /// Start the import every 15 minutes if it's allowed, else stop it.
+  Future<void> scheduleBackground() async {
+    if (supported) await _channel.invokeMethod('scheduleBackground');
+  }
+
+  /// One notification per item: id, title, text and route.
+  Future<void> notifyImported(List<Map<String, String>> items) =>
+      _channel.invokeMethod('notifyImported', items);
+
+  /// Where a tapped notification wants to go, once; null if nowhere.
+  Future<String?> takeRoute() async =>
+      supported ? await _channel.invokeMethod<String>('takeRoute') : null;
 
   /// Runs and rides that ended after [since], as the API's ActivityIn.
   Future<List<Map<String, dynamic>>> read(DateTime since) async {
@@ -57,6 +79,10 @@ final healthConnectConnectedProvider = FutureProvider<bool>((ref) async {
 
 const _importedUntilKey = 'health_connect_imported_until';
 
+/// The activities you've been told about, or that were there before, so
+/// each new one gets one notification.
+const _seenKey = 'health_connect_seen';
+
 /// How far back the first import looks.
 const firstImport = Duration(days: 30);
 
@@ -65,6 +91,7 @@ const _overlap = Duration(days: 7);
 
 /// Sends activities from Health Connect to the API: everything since the last
 /// import, with some overlap, since sending one again only updates it.
+/// Anything the API hadn't sent back before gets a notification.
 /// Returns how many were sent; 0 if Health Connect isn't connected.
 Future<int> importActivities(ApiClient api, HealthConnect hc) async {
   if (!await hc.hasPermissions()) return 0;
@@ -75,15 +102,55 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
       ? now.subtract(firstImport)
       : DateTime.fromMillisecondsSinceEpoch(last).subtract(_overlap);
   final activities = await hc.read(since);
+  final imported = <ActivitySummary>[];
   for (var i = 0; i < activities.length; i += 100) {
-    await api.post(
+    final saved = await api.post(
       '/activities/import',
       activities.sublist(i, (i + 100).clamp(0, activities.length)),
     );
+    imported.addAll([
+      for (final a in saved as List) ActivitySummary.fromJson(a),
+    ]);
   }
   await prefs.setInt(_importedUntilKey, now.millisecondsSinceEpoch);
+  await _tell(prefs, hc, imported);
   return activities.length;
 }
+
+/// Notify about the ones not seen before. The first time, everything
+/// already there counts as seen: no flood of old runs.
+Future<void> _tell(
+  SharedPreferencesAsync prefs,
+  HealthConnect hc,
+  List<ActivitySummary> imported,
+) async {
+  final seen = await prefs.getStringList(_seenKey);
+  final fresh = seen == null
+      ? const <ActivitySummary>[]
+      : [
+          for (final a in imported)
+            if (!seen.contains(a.id)) a,
+        ];
+  // Only the last few weeks come back each time, so a few hundred is plenty.
+  await prefs.setStringList(
+    _seenKey,
+    {for (final a in imported) a.id, ...?seen}.take(500).toList(),
+  );
+  if (fresh.isEmpty) return;
+  final unit = await prefs.getString(distanceUnitKey) ?? 'km';
+  await hc.notifyImported([for (final a in fresh) importNotice(a, unit)]);
+}
+
+/// e.g. "Run imported", "5.20 km in 28:14"
+@visibleForTesting
+Map<String, String> importNotice(ActivitySummary a, String unit) => {
+  'id': a.id,
+  'title': '${a.name} imported',
+  'text': a.distanceM == null
+      ? formatDuration(a.durationS)
+      : '${formatDistance(a.distanceM!, unit)} in ${formatDuration(a.durationS)}',
+  'route': '/history/activities/${a.id}',
+};
 
 /// Import, ignoring failures (no signal, not signed in): the next try
 /// picks up where the last good one left off.
@@ -103,10 +170,24 @@ Future<void> connectHealthConnect(BuildContext context, WidgetRef ref) async {
       messenger.showSnackBar(SnackBar(content: Text(text)));
   final hc = ref.read(healthConnectProvider);
   if (await ref.read(healthConnectConnectedProvider.future)) {
-    say(
-      'Runs and rides from Health Connect come into History. Change access '
-      'in Health Connect\'s settings.',
-    );
+    var background = await hc.backgroundStatus();
+    if (background == 'off') {
+      await hc.requestPermissions();
+      background = await hc.backgroundStatus();
+      if (background == 'on') await _startNotifying(hc);
+    }
+    say(switch (background) {
+      'on' =>
+        'Runs and rides from Health Connect come into History, and you get a '
+            'notification when one arrives. Change access in Health Connect\'s '
+            'settings.',
+      'off' =>
+        'Without background access, runs and rides only come in when you '
+            'open Dead Bug.',
+      _ =>
+        'Runs and rides from Health Connect come into History when you open '
+            'Dead Bug. This phone can\'t check in the background.',
+    });
     return;
   }
   switch (await hc.status()) {
@@ -122,6 +203,7 @@ Future<void> connectHealthConnect(BuildContext context, WidgetRef ref) async {
   if (!allowed) {
     return say('Deadbug needs every Health Connect permission to import runs.');
   }
+  if (await hc.backgroundStatus() == 'on') await _startNotifying(hc);
   say('Connected. Importing runs and rides…');
   try {
     final n = await importActivities(ref.read(apiClientProvider), hc);
@@ -134,4 +216,13 @@ Future<void> connectHealthConnect(BuildContext context, WidgetRef ref) async {
   } catch (e) {
     say('Connected, but the import failed. It\'ll try again next time.');
   }
+}
+
+/// The import every 15 minutes, and permission to say what it found.
+Future<void> _startNotifying(HealthConnect hc) async {
+  if (await FlutterForegroundTask.checkNotificationPermission() !=
+      NotificationPermission.granted) {
+    await FlutterForegroundTask.requestNotificationPermission();
+  }
+  await hc.scheduleBackground();
 }
