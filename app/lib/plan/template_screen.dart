@@ -6,6 +6,7 @@ import '../providers.dart';
 import 'plan.dart';
 import 'plan_pickers.dart';
 import 'plan_providers.dart';
+import 'reminders.dart';
 
 /// The usual week: what's planned on each weekday. Saving applies it from
 /// today; days you've changed by hand keep their changes.
@@ -148,6 +149,7 @@ class _TemplateScreenState extends ConsumerState<TemplateScreen> {
                           ),
                         ),
                       ),
+                      const _ReminderTile(),
                       for (final weekday in order) ...[
                         Row(
                           children: [
@@ -217,6 +219,46 @@ class _TemplateScreenState extends ConsumerState<TemplateScreen> {
                   ),
                 ),
               ),
+      ),
+    );
+  }
+}
+
+/// The morning reminder: off, or a time. Kept on this phone.
+class _ReminderTile extends ConsumerWidget {
+  const _ReminderTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final time = ref.watch(reminderTimeProvider).value;
+    final reminder = ref.read(reminderTimeProvider.notifier);
+    Future<void> pick() async {
+      final picked = await showTimePicker(
+        context: context,
+        initialTime: time ?? const TimeOfDay(hour: 7, minute: 0),
+        helpText: 'Remind me at',
+      );
+      if (picked != null) await reminder.set(picked);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 8, top: 4, bottom: 4),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: ListTile(
+          leading: const Icon(Icons.notifications_outlined),
+          title: const Text('Morning reminder'),
+          subtitle: Text(
+            time == null
+                ? 'Off'
+                : "${time.format(context)}, with the day's plan",
+          ),
+          onTap: pick,
+          trailing: Switch(
+            value: time != null,
+            onChanged: (on) => on ? pick() : reminder.set(null),
+          ),
+        ),
       ),
     );
   }

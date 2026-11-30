@@ -1,6 +1,7 @@
 import 'package:deadbug/activities/activity.dart';
 import 'package:deadbug/history/history.dart';
 import 'package:deadbug/plan/plan.dart';
+import 'package:deadbug/plan/reminders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Monday 30 November 2026.
@@ -511,6 +512,23 @@ void main() {
         nextWorkoutToday(weekly, history(), today: tue, justDone: null),
         isNull,
       );
+    });
+  });
+
+  group('morning reminder', () {
+    test('each day\'s text, leaving out days with nothing planned', () {
+      var s = applyChanges(
+        weekly,
+        addItem(weekly, mon, const Planned.cardio(PlanKind.running)),
+      );
+      s = applyChanges(s, setSkipped(s, wed, 0, skipped: true));
+      final texts = reminderTexts(s, mon, 'km');
+      expect(texts['2026-11-30'], 'PT + Legs · Run');
+      expect(texts['2026-12-01'], 'Run · 5.00 km');
+      expect(texts.containsKey('2026-12-02'), isFalse); // skipped
+      expect(texts.containsKey('2026-12-03'), isFalse); // nothing planned
+      expect(texts['2026-12-07'], 'PT + Legs');
+      expect(texts.keys.last, '2026-12-09'); // two weeks' worth
     });
   });
 }

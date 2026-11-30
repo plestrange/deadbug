@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'activities/activity_screen.dart';
@@ -10,6 +11,7 @@ import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
 import 'plan/plan_screen.dart';
+import 'plan/reminders.dart';
 import 'plan/template_screen.dart';
 import 'progress/exercise_progress_screen.dart';
 import 'progress/progress_screen.dart';
@@ -189,13 +191,19 @@ final router = GoRouter(
 );
 
 /// Bottom tabs: Plan, Workouts, Exercises, History and Progress.
-class _TabsScaffold extends StatelessWidget {
+class _TabsScaffold extends ConsumerWidget {
   const _TabsScaffold({required this.shell});
 
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) => KeyboardOnlyWhileTyping(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Keep the morning reminder's days up to date while the app is open.
+    ref.watch(reminderSyncProvider);
+    return _tabs();
+  }
+
+  Widget _tabs() => KeyboardOnlyWhileTyping(
     child: Scaffold(
       body: shell,
       bottomNavigationBar: NavigationBar(
