@@ -18,17 +18,18 @@ const _visibleWeeks = 12;
 
 /// Runs and rides week by week: a bar chart you can scroll back through, and
 /// the weeks listed below. Volume, not progress.
-class CardioScreen extends ConsumerStatefulWidget {
-  const CardioScreen({super.key, this.today});
+/// Weekly totals of runs and rides: one of History's views.
+class CardioTotals extends ConsumerStatefulWidget {
+  const CardioTotals({super.key, this.today});
 
   /// For tests; defaults to now.
   final DateTime? today;
 
   @override
-  ConsumerState<CardioScreen> createState() => _CardioScreenState();
+  ConsumerState<CardioTotals> createState() => _CardioTotalsState();
 }
 
-class _CardioScreenState extends ConsumerState<CardioScreen> {
+class _CardioTotalsState extends ConsumerState<CardioTotals> {
   /// running, cycling, or null for both.
   String? _sport;
   var _measure = CardioMeasure.distance;
@@ -47,93 +48,81 @@ class _CardioScreenState extends ConsumerState<CardioScreen> {
     final history = ref.watch(historyProvider);
     final unit = ref.watch(distanceUnitProvider).value ?? 'km';
     final l10n = MaterialLocalizations.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Cardio')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.go('/cardio/activities/new'),
-        icon: const Icon(Icons.add),
-        label: const Text('Add run or ride'),
-      ),
-      body: AsyncBody(
-        value: history,
-        onRetry: () => ref.invalidate(historyProvider),
-        builder: (h) {
-          final any = h.activities.any((a) => cardioSports.contains(a.sport));
-          if (!any) {
-            return RefreshIndicator(
-              onRefresh: _refresh,
-              child: ListView(
-                children: const [
-                  Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'Your runs and rides show here week by week. They come '
-                      'from Health Connect: connect it from the account menu. '
-                      'Or add one by hand.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }
-          final weeks = cardioWeeks(
-            h.activities,
-            today: widget.today ?? DateTime.now(),
-            firstDayOfWeek: l10n.firstDayOfWeekIndex,
-          );
-          final sports = _sport == null ? cardioSports : [_sport!];
+    return AsyncBody(
+      value: history,
+      onRetry: () => ref.invalidate(historyProvider),
+      builder: (h) {
+        final any = h.activities.any((a) => cardioSports.contains(a.sport));
+        if (!any) {
           return RefreshIndicator(
             onRefresh: _refresh,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 800),
-                child: ListView(
-                  // Room at the bottom for the add button.
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
-                  children: [
-                    _Controls(
-                      sport: _sport,
-                      measure: _measure,
-                      onSport: (s) => setState(() => _sport = s),
-                      onMeasure: (m) => setState(() => _measure = m),
-                    ),
-                    const SizedBox(height: 16),
-                    _ChartHeading(
-                      sports: sports,
-                      measure: _measure,
-                      unit: unit,
-                    ),
-                    const SizedBox(height: 16),
-                    _WeeklyChart(
-                      weeks: weeks,
-                      sports: sports,
-                      measure: _measure,
-                      unit: unit,
-                      onTapWeek: (w) => setState(() => _open.add(w)),
-                    ),
-                    const SizedBox(height: 16),
-                    for (final w in weeks.reversed)
-                      _WeekRow(
-                        week: w,
-                        thisWeek: weeks.last.start,
-                        sports: sports,
-                        measure: _measure,
-                        unit: unit,
-                        open: _open.contains(w.start),
-                        onToggle: () => setState(
-                          () => _open.contains(w.start)
-                              ? _open.remove(w.start)
-                              : _open.add(w.start),
-                        ),
-                      ),
-                  ],
+            child: ListView(
+              children: const [
+                Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Your runs and rides show here week by week. They come '
+                    'from Health Connect: connect it from the account menu. '
+                    'Or add one by hand.',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-              ),
+              ],
             ),
           );
-        },
-      ),
+        }
+        final weeks = cardioWeeks(
+          h.activities,
+          today: widget.today ?? DateTime.now(),
+          firstDayOfWeek: l10n.firstDayOfWeekIndex,
+        );
+        final sports = _sport == null ? cardioSports : [_sport!];
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 800),
+              child: ListView(
+                // Room at the bottom for the add button.
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
+                children: [
+                  _Controls(
+                    sport: _sport,
+                    measure: _measure,
+                    onSport: (s) => setState(() => _sport = s),
+                    onMeasure: (m) => setState(() => _measure = m),
+                  ),
+                  const SizedBox(height: 16),
+                  _ChartHeading(sports: sports, measure: _measure, unit: unit),
+                  const SizedBox(height: 16),
+                  _WeeklyChart(
+                    weeks: weeks,
+                    sports: sports,
+                    measure: _measure,
+                    unit: unit,
+                    onTapWeek: (w) => setState(() => _open.add(w)),
+                  ),
+                  const SizedBox(height: 16),
+                  for (final w in weeks.reversed)
+                    _WeekRow(
+                      week: w,
+                      thisWeek: weeks.last.start,
+                      sports: sports,
+                      measure: _measure,
+                      unit: unit,
+                      open: _open.contains(w.start),
+                      onToggle: () => setState(
+                        () => _open.contains(w.start)
+                            ? _open.remove(w.start)
+                            : _open.add(w.start),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -634,7 +623,7 @@ class _ActivityLine extends StatelessWidget {
         ].join(' · '),
       ),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go('/cardio/activities/${a.id}'),
+      onTap: () => context.go('/history/activities/${a.id}'),
     );
   }
 }

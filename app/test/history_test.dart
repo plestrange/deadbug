@@ -363,7 +363,7 @@ void main() {
       expect(find.text('Cardio this week'), findsOneWidget);
       expect(find.text('32 min'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Show as calendar'));
+      await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
       expect(find.text('October 2026'), findsOneWidget);
       expect(
@@ -390,7 +390,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('September 2026'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Show as list'));
+      await tester.tap(find.text('List'));
       await tester.pumpAndSettle();
       expect(find.text('This week · 2 workouts'), findsOneWidget);
     });

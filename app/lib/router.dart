@@ -5,7 +5,6 @@ import 'activities/activity_screen.dart';
 import 'activities/add_activity_screen.dart';
 import 'auth/auth.dart';
 import 'auth/sign_in_screen.dart';
-import 'cardio/cardio_screen.dart';
 import 'editor/workout_editor_screen.dart';
 import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
@@ -171,34 +170,6 @@ final router = GoRouter(
         StatefulShellBranch(
           routes: [
             GoRoute(
-              path: '/cardio',
-              builder: (context, state) => const CardioScreen(),
-              routes: [
-                // Before ':activityId', which would otherwise take "new".
-                GoRoute(
-                  path: 'activities/new',
-                  builder: (context, state) => const AddActivityScreen(),
-                ),
-                GoRoute(
-                  path: 'activities/:activityId',
-                  builder: (context, state) =>
-                      ActivityScreen(id: state.pathParameters['activityId']!),
-                  routes: [
-                    GoRoute(
-                      path: 'edit',
-                      builder: (context, state) => AddActivityScreen(
-                        id: state.pathParameters['activityId']!,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
               path: '/progress',
               builder: (context, state) => const ProgressScreen(),
               routes: [
@@ -217,7 +188,7 @@ final router = GoRouter(
   ],
 );
 
-/// Bottom tabs: Plan, Workouts, Exercises, History, Cardio and Progress.
+/// Bottom tabs: Plan, Workouts, Exercises, History and Progress.
 class _TabsScaffold extends StatelessWidget {
   const _TabsScaffold({required this.shell});
 
@@ -248,11 +219,6 @@ class _TabsScaffold extends StatelessWidget {
             label: 'Exercises',
           ),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-          NavigationDestination(
-            icon: Icon(Icons.directions_run_outlined),
-            selectedIcon: Icon(Icons.directions_run),
-            label: 'Cardio',
-          ),
           NavigationDestination(
             icon: Icon(Icons.show_chart),
             label: 'Progress',
