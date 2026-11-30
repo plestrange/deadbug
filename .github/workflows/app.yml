@@ -35,6 +35,7 @@ jobs:
   # the same either way. Signed with the debug key: nothing here needs the real one.
   launch:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -44,9 +45,20 @@ jobs:
       - run: printf '%s' "$PROD_CONFIG" > prod.json
         env:
           PROD_CONFIG: ${{ vars.PROD_CONFIG }}
+      # The project's Gradle settings allow 8 GB, and the Kotlin compiler takes as much again:
+      # more than a runner's 16 GB. On 2026-11-30 two release builds hung that way and
+      # couldn't even be cancelled. These override the project's for CI only.
+      - name: Limit Gradle's memory
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/gradle.properties <<'PROPS'
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
+          kotlin.daemon.jvmargs=-Xmx2g
+          PROPS
       - run: >-
           flutter build apk --release --dart-define-from-file=prod.json
           --target-platform android-x64
+        timeout-minutes: 15
       # The emulator image needs several GB: keep the APK, drop the build and tools not
       # used here.
       - name: Free disk space
@@ -132,6 +144,16 @@ jobs:
           done
         env:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      # The project's Gradle settings allow 8 GB, and the Kotlin compiler takes as much again:
+      # more than a runner's 16 GB. On 2026-11-30 two release builds hung that way and
+      # couldn't even be cancelled. These override the project's for CI only.
+      - name: Limit Gradle's memory
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/gradle.properties <<'PROPS'
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
+          kotlin.daemon.jvmargs=-Xmx2g
+          PROPS
       - run: ./tool/distribute_phone.sh
         env:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
