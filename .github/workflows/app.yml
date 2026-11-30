@@ -30,6 +30,45 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+  # Opens the release build on an emulator: unit tests run the code before R8 shrinks it,
+  # so they can't see a crash from something R8 removed. x86_64 for the emulator; R8 does
+  # the same either way. Signed with the debug key: nothing here needs the real one.
+  launch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.47.7
+          cache: true
+      - run: printf '%s' "$PROD_CONFIG" > prod.json
+        env:
+          PROD_CONFIG: ${{ vars.PROD_CONFIG }}
+      - run: >-
+          flutter build apk --release --dart-define-from-file=prod.json
+          --target-platform android-x64
+      # The emulator image needs several GB: keep the APK, drop the build and tools not
+      # used here.
+      - name: Free disk space
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/"
+          rm -rf build ~/.gradle/caches
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules
+          df -h /
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          working-directory: app
+          script: ./tool/launch_check.sh $RUNNER_TEMP/app-release.apk
+
   deploy:
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -58,7 +97,7 @@ jobs:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
 
   phone:
-    needs: test
+    needs: [test, launch]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     concurrency: distribute-phone
