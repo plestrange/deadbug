@@ -320,6 +320,17 @@ void main() {
 
   testWidgets('Done starts the rest; Skip rest moves on', (tester) async {
     await open(tester, rests: true);
+    Color? fill(String label) {
+      final button = tester.widget<ButtonStyleButton>(
+        find.ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+        ),
+      );
+      return button.style?.backgroundColor?.resolve({});
+    }
+
+    final doneFill = fill('Done');
     await tester.tap(find.text('Done')); // Clamshell, both sides
     await tester.pump();
     // Reps: no switch-sides countdown, straight to the rest.
@@ -327,6 +338,9 @@ void main() {
     expect(find.text('Rest'), findsOneWidget);
     expect(find.text('Up next'), findsOneWidget);
     expect(find.text('Goblet squat'), findsOneWidget);
+
+    // Not the same button as Done, so a double tap is noticed.
+    expect(fill('Skip rest'), isNot(doneFill));
 
     await tester.tap(find.byTooltip('Pause'));
     await tester.pump();

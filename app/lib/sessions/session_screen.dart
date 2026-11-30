@@ -646,6 +646,14 @@ class _StepView extends StatelessWidget {
       _ => ('Skip rest', Icons.skip_next_rounded, timer.finishNow),
     };
     final roundWord = step.block.flow == 'circuit' ? 'Round' : 'Set';
+    // Skip rest looks like the Rest card, not like Done, so a quick second
+    // tap on Done doesn't cut the rest short unnoticed.
+    final skipRest = switch (phase?.kind) {
+      PhaseKind.rest || PhaseKind.roundRest || PhaseKind.blockRest => true,
+      _ => false,
+    };
+    final light = Theme.of(context).brightness == Brightness.light;
+    final skipRestText = light ? DeadBugColors.accentText : scheme.onSurface;
 
     // What comes after a running hold, e.g. "Then: switch sides · 5 s".
     String? then;
@@ -1010,11 +1018,24 @@ class _StepView extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: action,
                     style: FilledButton.styleFrom(
-                      backgroundColor: dark ? phases.onPhase : scheme.primary,
-                      foregroundColor: dark
+                      backgroundColor: skipRest
+                          ? phases.restPanel
+                          : dark
+                          ? phases.onPhase
+                          : scheme.primary,
+                      foregroundColor: skipRest
+                          ? skipRestText
+                          : dark
                           ? DeadBugColors.ink
                           : scheme.onPrimary,
-                      iconColor: dark ? screen : scheme.onPrimary,
+                      iconColor: skipRest
+                          ? skipRestText
+                          : dark
+                          ? screen
+                          : scheme.onPrimary,
+                      side: skipRest
+                          ? BorderSide(color: scheme.primary, width: 2)
+                          : null,
                       iconSize: 28,
                       textStyle: text.headlineSmall,
                       shape: RoundedRectangleBorder(
