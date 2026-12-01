@@ -6,6 +6,11 @@
 #
 # BUILD_NUMBER becomes Android's version code, which must go up with each build, or the
 # phone refuses the update. CI uses its run number.
+#
+#   tool/distribute_phone.sh [path/to/app-release.apk]
+#
+# Given an APK (CI builds one, checks it launches, then passes it here), sends that as it
+# is; otherwise builds one first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,8 +21,12 @@ android_app=$(python3 -c 'import json; print(json.load(open("prod.json"))["FIREB
 export GOOGLE_CLOUD_QUOTA_PROJECT=${GOOGLE_CLOUD_QUOTA_PROJECT:-$project}
 notes=${RELEASE_NOTES:-$(git log -1 --format=%s)}
 
-# arm64 only (every recent phone), a third the size of the all-in-one APK.
-flutter build apk --release --dart-define-from-file=prod.json --target-platform android-arm64 \
-  ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"}
-firebase appdistribution:distribute build/app/outputs/flutter-apk/app-release.apk \
+apk=${1:-}
+if [[ -z $apk ]]; then
+  # arm64 only (every recent phone), a third the size of the all-in-one APK.
+  flutter build apk --release --dart-define-from-file=prod.json --target-platform android-arm64 \
+    ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"}
+  apk=build/app/outputs/flutter-apk/app-release.apk
+fi
+firebase appdistribution:distribute "$apk" \
   --project "$project" --app "$android_app" --groups phone --release-notes "$notes"
