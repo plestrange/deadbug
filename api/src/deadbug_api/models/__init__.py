@@ -1,6 +1,7 @@
 """All tables. Importing this package registers every model on Base.metadata."""
 
 from deadbug_api.models.activities import Activity
+from deadbug_api.models.bands import Band, BandKind
 from deadbug_api.models.base import Base
 from deadbug_api.models.exercises import Exercise, ExerciseMedia, ExerciseNote
 from deadbug_api.models.plans import Block, BlockExercise, Folder, Workout, WorkoutBlock
@@ -10,6 +11,8 @@ from deadbug_api.models.users import User
 
 __all__ = [
     "Activity",
+    "Band",
+    "BandKind",
     "Base",
     "Block",
     "BlockExercise",

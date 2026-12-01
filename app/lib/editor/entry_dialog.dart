@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../bands/band_widgets.dart';
+import '../bands/bands.dart';
 import '../models/exercise.dart';
 import '../providers.dart';
 import 'draft.dart';
@@ -42,6 +44,8 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
       final w => formatWeight(w, '').trim(),
     },
   );
+  late bool _band = widget.entry.tracksBand;
+  late String? _targetBand = widget.entry.targetBandId;
   late String _sides = widget.entry.sides;
   late final _targetReps = _text(widget.entry.targetReps);
   late final _targetRepsMax = _text(widget.entry.targetRepsMax);
@@ -65,6 +69,8 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
       ..tracksWeight = _weight
       ..targetWeight = _weight ? double.tryParse(_targetWeight.text) : null
       ..targetWeightUnit = _unit
+      ..tracksBand = _band
+      ..targetBandId = _band ? _targetBand : null
       ..notes = _notes.text;
     if (e.targetRepsMax != null && e.targetReps == null) {
       e.targetReps = e.targetRepsMax;
@@ -93,6 +99,31 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
       validator: (_) => check?.call(_int(controller)),
     ),
   );
+
+  /// The band this workout starts at; with none, last time's.
+  Widget _targetBandTile() {
+    final bands = ref.watch(knownBandsProvider);
+    final band = bands.band(_targetBand);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Target band'),
+      subtitle: band == null
+          ? const Text('None: starts at last time\'s')
+          : Align(alignment: Alignment.centerLeft, child: BandLabel(band)),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () async {
+        final picked = await pickBand(
+          context,
+          bands.kind(widget.entry.bandKindId),
+          current: _targetBand,
+          allowNone: true,
+          title: 'Target band',
+        );
+        if (picked == null) return;
+        setState(() => _targetBand = picked.isEmpty ? null : picked);
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -186,6 +217,15 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
                         ),
                     ],
                   ),
+                if (widget.entry.bandKindId != null) ...[
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Band'),
+                    value: _band,
+                    onChanged: (v) => setState(() => _band = v!),
+                  ),
+                  if (_band) _targetBandTile(),
+                ],
                 const SizedBox(height: 16),
                 Wrap(
                   spacing: 8,

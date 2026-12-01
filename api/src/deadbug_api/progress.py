@@ -1,8 +1,11 @@
 """Progress per exercise, calculated from the logged sets of finished workouts.
 
 Each workout an exercise was done in is one point: its best set, by the exercise's measure.
-The measure is the heaviest weight if any set had one, else the longest hold if any set was
-timed, else the most reps. Nothing derived is stored.
+The measure is the heaviest weight if any set had one, else the band if any set had one,
+else the longest hold if any set was timed, else the most reps. Nothing derived is stored.
+
+By band, the best set is on the heaviest band (the lightest, if the band assists), then with
+the most reps or the longest hold on it; the point's value is that band's place in its set.
 """
 
 import uuid
@@ -12,13 +15,13 @@ from typing import Any, Literal
 
 from sqlalchemy import select
 
-from deadbug_api import schemas
+from deadbug_api import bands, schemas
 from deadbug_api.models import Exercise, Session, SessionBlock, SessionExercise, SetLog, User
 from deadbug_api.models.enums import SessionStatus, WeightUnit
 from deadbug_api.sessions import SET_FIELDS
 from deadbug_api.units import from_kg
 
-Measure = Literal["weight", "duration", "reps"]
+Measure = Literal["weight", "band", "duration", "reps"]
 
 UNFINISHED = (SessionStatus.in_progress, SessionStatus.paused)
 
@@ -49,12 +52,16 @@ def measure_of(sets: list[SetLog], exercise: Exercise) -> Measure:
     """What a set is judged by: from what was logged, or the exercise's defaults if nothing was."""
     if any(s.weight_kg is not None for s in sets):
         return "weight"
+    if any(s.band_id is not None for s in sets):
+        return "band"
     if any(s.duration_s is not None for s in sets):
         return "duration"
     if sets:
         return "reps"
     if exercise.tracks_weight:
         return "weight"
+    if exercise.band_kind_id is not None:
+        return "band"
     return "duration" if exercise.tracks_duration and not exercise.tracks_reps else "reps"
 
 
@@ -63,12 +70,28 @@ def _progress(
     by_session: dict[uuid.UUID, tuple[Any, list[SetLog]]],
     with_sets: bool,
     unit: WeightUnit,
+    rank: dict[uuid.UUID, int],
 ) -> dict[str, Any]:
-    """Weights are in [unit], the user's chosen unit, whatever they were entered in."""
+    """Weights are in [unit], the user's chosen unit, whatever they were entered in. [rank]
+    is each band's place in its set."""
     all_sets = [s for _, sets in by_session.values() for s in sets]
     measure = measure_of(all_sets, exercise)
 
+    def best_on_band(sets: list[SetLog]) -> SetLog | None:
+        banded = [s for s in sets if s.band_id is not None]
+        if not banded:
+            return None
+
+        def key(s: SetLog) -> tuple[int, int]:
+            place = rank.get(s.band_id, 0)
+            return (-place if exercise.band_assists else place, s.reps or s.duration_s or 0)
+
+        return max(banded, key=key)
+
     def best(sets: list[SetLog]) -> Decimal | int | None:
+        if measure == "band":
+            top = best_on_band(sets)
+            return None if top is None else rank.get(top.band_id, 0)
         if measure == "weight":
             kg = max((s.weight_kg for s in sets if s.weight_kg is not None), default=None)
             return None if kg is None else from_kg(kg, unit)
@@ -85,6 +108,9 @@ def _progress(
             "started_at": started_at,
             "value": value,
         }
+        if measure == "band":
+            top = best_on_band(sets)
+            point |= {"band_id": top.band_id, "reps": top.reps, "duration_s": top.duration_s}
         if with_sets:
             point["sets"] = [
                 {
@@ -102,6 +128,7 @@ def _progress(
         "name": exercise.name,
         "measure": measure,
         "weight_unit": unit if measure == "weight" else None,
+        "band_assists": measure == "band" and exercise.band_assists,
         "points": points,
     }
 
@@ -119,9 +146,10 @@ def all_progress(db, user: User) -> list[schemas.ExerciseProgress]:
     grouped = _by_exercise(db, _logged(user))
     exercises = db.scalars(select(Exercise).where(Exercise.id.in_(list(grouped))))
     exercises = {e.id: e for e in exercises}
+    rank = _ranks(db, grouped.values())
     progress = [
         schemas.ExerciseProgress.model_validate(
-            _progress(exercises[ex_id], sessions, False, user.default_weight_unit)
+            _progress(exercises[ex_id], sessions, False, user.default_weight_unit, rank)
         )
         for ex_id, sessions in grouped.items()
     ]
@@ -132,5 +160,14 @@ def all_progress(db, user: User) -> list[schemas.ExerciseProgress]:
 def exercise_progress(db, user: User, exercise: Exercise) -> schemas.ExerciseProgressDetail:
     sessions = _by_exercise(db, _logged(user, exercise.id)).get(exercise.id, {})
     return schemas.ExerciseProgressDetail.model_validate(
-        _progress(exercise, sessions, True, user.default_weight_unit)
+        _progress(exercise, sessions, True, user.default_weight_unit, _ranks(db, [sessions]))
+    )
+
+
+def _ranks(db, grouped) -> dict[uuid.UUID, int]:
+    """Each logged band's place in its set."""
+    return bands.ranks(
+        db,
+        {s.band_id for by_session in grouped for _, sets in by_session.values() for s in sets}
+        - {None},
     )

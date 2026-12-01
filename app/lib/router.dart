@@ -6,6 +6,8 @@ import 'activities/activity_screen.dart';
 import 'activities/add_activity_screen.dart';
 import 'auth/auth.dart';
 import 'auth/sign_in_screen.dart';
+import 'bands/bands.dart';
+import 'bands/bands_screen.dart';
 import 'editor/workout_editor_screen.dart';
 import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
@@ -37,6 +39,8 @@ final router = GoRouter(
       path: '/sign-in',
       builder: (context, state) => const SignInScreen(),
     ),
+    // Reached from the Workouts menu and the exercise editor.
+    GoRoute(path: '/bands', builder: (context, state) => const BandsScreen()),
     GoRoute(
       path: '/session/:id',
       builder: (context, state) =>
@@ -200,6 +204,8 @@ class _TabsScaffold extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Keep the morning reminder's days up to date while the app is open.
     ref.watch(reminderSyncProvider);
+    // Load your bands early, so a workout has them without signal.
+    ref.listen(bandsProvider, (_, _) {});
     return _tabs();
   }
 

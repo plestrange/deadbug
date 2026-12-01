@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import func, or_, select
 
-from deadbug_api import schemas
+from deadbug_api import bands, schemas
 from deadbug_api.deps import CurrentUser, Db
 from deadbug_api.models import Exercise, ExerciseNote, User
 from deadbug_api.models.enums import ExerciseSource
@@ -85,6 +85,17 @@ def _copy_name(db: Db, user: User, name: str) -> str:
     raise HTTPException(status.HTTP_409_CONFLICT, f"Too many copies of {name}")
 
 
+def _check_band(db: Db, user: User, band_kind_id: uuid.UUID | None, tracks_weight: bool) -> None:
+    """A band from one of your sets, and not a weight as well."""
+    if band_kind_id is None:
+        return
+    if tracks_weight:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "An exercise uses a band or a weight, not both"
+        )
+    bands.check_owned(db, user, kind_ids=[band_kind_id])
+
+
 def _note(db: Db, user: User, exercise_id: uuid.UUID) -> ExerciseNote | None:
     return db.scalar(
         select(ExerciseNote).where(
@@ -146,6 +157,7 @@ def get_exercise(db: Db, user: CurrentUser, exercise_id: uuid.UUID) -> schemas.E
 def create_exercise(db: Db, user: CurrentUser, body: schemas.ExerciseCreate) -> schemas.Exercise:
     _check_name_free(db, user, body.name)
     fields = body.model_dump(exclude_none=True)
+    _check_band(db, user, body.band_kind_id, body.tracks_weight)
     exercise = Exercise(user_id=user.id, source=ExerciseSource.custom, **fields)
     db.add(exercise)
     db.commit()
@@ -160,6 +172,12 @@ def update_exercise(
     changes = body.model_dump(exclude_unset=True)
     if "name" in changes:
         _check_name_free(db, user, changes["name"], ignore_id=exercise.id)
+    _check_band(
+        db,
+        user,
+        changes.get("band_kind_id", exercise.band_kind_id),
+        changes.get("tracks_weight", exercise.tracks_weight),
+    )
     for key, value in changes.items():
         setattr(exercise, key, value)
     db.commit()

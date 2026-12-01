@@ -186,6 +186,9 @@ class EntryDraft {
     this.targetDurationS,
     this.targetWeight,
     this.targetWeightUnit,
+    this.tracksBand = false,
+    this.bandKindId,
+    this.targetBandId,
     this.notes,
     Map<String, int?>? timerOverrides,
   }) : timerOverrides = timerOverrides ?? {};
@@ -203,6 +206,9 @@ class EntryDraft {
     targetDurationS: json['target_duration_s'],
     targetWeight: (json['target_weight'] as num?)?.toDouble(),
     targetWeightUnit: json['target_weight_unit'],
+    tracksBand: json['tracks_band'] ?? false,
+    bandKindId: json['band_kind_id'],
+    targetBandId: json['target_band_id'],
     notes: json['notes'],
     timerOverrides: {for (final k in entryTimerFields) k: json[k]},
   );
@@ -228,6 +234,11 @@ class EntryDraft {
   /// In [targetWeightUnit] ('kg' or 'lb'), as entered. The API stores kg.
   double? targetWeight;
   String? targetWeightUnit;
+  bool tracksBand;
+
+  /// The exercise's set of bands; null if it isn't done with one.
+  final String? bandKindId;
+  String? targetBandId;
   String? notes;
   final Map<String, int?> timerOverrides;
 
@@ -242,6 +253,8 @@ class EntryDraft {
     'target_duration_s': targetDurationS,
     'target_weight': targetWeight,
     'target_weight_unit': targetWeight == null ? null : targetWeightUnit,
+    'tracks_band': tracksBand && bandKindId != null,
+    'target_band_id': tracksBand ? targetBandId : null,
     'sides': sides,
     'notes': (notes?.trim().isEmpty ?? true) ? null : notes!.trim(),
     ...timerOverrides,

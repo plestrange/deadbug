@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
+import '../bands/bands.dart';
 import '../folders/folders.dart';
 import '../models/exercise.dart';
 import '../providers.dart';
@@ -344,6 +345,8 @@ class _BlockEditorState extends State<_BlockEditor> {
     tracksDuration: e.tracksDuration,
     tracksWeight: e.tracksWeight,
     tracksDistance: e.tracksDistance,
+    tracksBand: e.bandKindId != null,
+    bandKindId: e.bandKindId,
   );
 
   @override
@@ -486,7 +489,10 @@ class _BlockEditorState extends State<_BlockEditor> {
                     child: const Icon(Icons.drag_indicator),
                   ),
                   title: Text(entry.exerciseName),
-                  subtitle: Text(_summary(entry)),
+                  subtitle: Consumer(
+                    builder: (context, ref, _) =>
+                        Text(_summary(entry, ref.watch(knownBandsProvider))),
+                  ),
                   trailing: IconButton(
                     tooltip: 'Remove',
                     icon: const Icon(Icons.close),
@@ -579,7 +585,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     );
   }
 
-  static String _summary(EntryDraft e) => [
+  static String _summary(EntryDraft e, Bands bands) => [
     if (e.tracksReps && e.targetReps != null)
       e.targetRepsMax != null
           ? '${e.targetReps}–${e.targetRepsMax} reps'
@@ -587,6 +593,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     if (e.tracksDuration && e.targetDurationS != null) '${e.targetDurationS} s',
     if (e.tracksWeight && e.targetWeight != null)
       formatWeight(e.targetWeight!, e.targetWeightUnit!),
+    if (e.tracksBand && e.targetBandId != null) bands.label(e.targetBandId),
     if (e.sides != 'both_together') sidesLabel(e.sides),
     if (e.notes?.trim().isNotEmpty ?? false) e.notes!.trim(),
   ].join(' · ');

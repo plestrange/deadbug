@@ -23,6 +23,9 @@ class Exercise(UUIDPk, Timestamps, Base):
         CheckConstraint("(source = 'custom') = (user_id IS NOT NULL)", name="custom_iff_owned"),
         CheckConstraint("source = 'custom' OR source_ref IS NOT NULL", name="builtin_has_ref"),
         CheckConstraint("name_key <> ''", name="name_key_not_empty"),
+        # Bands are your own, so only your own exercises can use one; a band or a weight.
+        CheckConstraint("band_kind_id IS NULL OR user_id IS NOT NULL", name="band_only_custom"),
+        CheckConstraint("band_kind_id IS NULL OR NOT tracks_weight", name="band_or_weight"),
         # Each source exercise is imported once; re-imports update it.
         Index(
             "uq_exercises_source_source_ref",
@@ -53,6 +56,10 @@ class Exercise(UUIDPk, Timestamps, Base):
     tracks_duration: Mapped[bool] = mapped_column(server_default="false")
     tracks_weight: Mapped[bool] = mapped_column(server_default="false")
     tracks_distance: Mapped[bool] = mapped_column(server_default="false")
+    # Done with a band from this set; you log which colour.
+    band_kind_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("band_kinds.id"), index=True)
+    # The band helps (e.g. assisted pull-ups), so a lighter one is progress.
+    band_assists: Mapped[bool] = mapped_column(server_default="false")
     default_sides: Mapped[Sides] = mapped_column(sides, server_default="both_together")
     equipment: Mapped[str | None] = mapped_column(Text)
     muscles: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart' hide Block;
 import '../api/api_client.dart';
 import '../auth/auth.dart';
 import '../activities/health_connect.dart';
+import '../bands/bands.dart';
 import '../editor/workout_editor_screen.dart' show deleteBlock;
 import '../folders/folders.dart';
 import '../history/history.dart' show historyProvider;
@@ -262,7 +263,10 @@ class _BlockCard extends ConsumerWidget {
                       ),
                       Text(
                         [
-                          e.targetLabelIn(unit),
+                          e.targetLabelIn(
+                            unit,
+                            bands: ref.watch(knownBandsProvider),
+                          ),
                           if (e.sides == 'each_side') 'each side',
                         ].join(' · '),
                         style: muted,
@@ -695,6 +699,7 @@ class _AccountMenu extends ConsumerWidget {
 
   static const _signOut = 'sign-out';
   static const _timers = 'timers';
+  static const _bands = 'bands';
   static const _healthConnect = 'health-connect';
 
   /// Save the account's weight unit, on every device: weights are shown in
@@ -746,6 +751,7 @@ class _AccountMenu extends ConsumerWidget {
       onSelected: (value) => switch (value) {
         _signOut => signOut(),
         _timers => context.push('/workouts/timers'),
+        _bands => context.push('/bands'),
         'lb' || 'kg' || 'mi' || 'km' => _setUnit(context, ref, value),
         _healthConnect => connectHealthConnect(context, ref),
         _ =>
@@ -793,6 +799,7 @@ class _AccountMenu extends ConsumerWidget {
           ),
         const PopupMenuDivider(),
         const PopupMenuItem(value: _timers, child: Text('Timer settings')),
+        const PopupMenuItem(value: _bands, child: Text('Bands')),
         if (hc.supported)
           CheckedPopupMenuItem(
             value: _healthConnect,

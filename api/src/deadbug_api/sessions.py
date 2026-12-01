@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
-from deadbug_api import plans, schemas
+from deadbug_api import bands, plans, schemas
 from deadbug_api.models import (
     Block,
     BlockExercise,
@@ -51,7 +51,7 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
     for position, placement in enumerate(placements):
         block = db.get(Block, placement.block_id)
         rows = db.execute(
-            select(BlockExercise, Exercise.name)
+            select(BlockExercise, Exercise)
             .join(Exercise, Exercise.id == BlockExercise.exercise_id)
             .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
             .order_by(BlockExercise.position)
@@ -74,8 +74,8 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
                     placement.rest_after_block_s_override, user.default_rest_after_block_s
                 ),
                 "exercises": [
-                    _template_exercise(be, name, i, block, user)
-                    for i, (be, name) in enumerate(rows)
+                    _template_exercise(be, exercise, i, block, user)
+                    for i, (be, exercise) in enumerate(rows)
                 ],
             }
         )
@@ -118,6 +118,7 @@ def _last_sets(db: DbSession, user: User) -> dict[uuid.UUID, dict[str, Any]]:
             "duration_s": log.duration_s,
             "weight": _shown(log.weight_kg, log.weight_unit),
             "weight_unit": log.weight_unit,
+            "band_id": log.band_id,
             "completed_at": log.completed_at,
         }
         for log, exercise_id in db.execute(latest)
@@ -125,12 +126,17 @@ def _last_sets(db: DbSession, user: User) -> dict[uuid.UUID, dict[str, Any]]:
 
 
 def _template_exercise(
-    be: BlockExercise, name: str, position: int, block: Block, user: User
+    be: BlockExercise, exercise: Exercise, position: int, block: Block, user: User
 ) -> dict[str, Any]:
+    # The exercise's set of bands now, in case it changed since the workout was saved.
+    tracks_band = be.tracks_band and exercise.band_kind_id is not None
     return {
         "source_block_exercise_id": be.id,
         "exercise_id": be.exercise_id,
-        "exercise_name": name,
+        "exercise_name": exercise.name,
+        "tracks_band": tracks_band,
+        "band_kind_id": exercise.band_kind_id if tracks_band else None,
+        "target_band_id": be.target_band_id if tracks_band else None,
         "position": position,
         **{
             f: getattr(be, f)
@@ -195,10 +201,13 @@ EXERCISE_FIELDS = (
     "tracks_duration",
     "tracks_weight",
     "tracks_distance",
+    "tracks_band",
+    "band_kind_id",
     "target_reps",
     "target_reps_max",
     "target_duration_s",
     "target_weight_unit",
+    "target_band_id",
     "sides",
     "lead_in_s",
     "switch_sides_s",
@@ -208,7 +217,7 @@ EXERCISE_FIELDS = (
     "status",
     "replaces_session_exercise_id",
 )
-SET_FIELDS = ("round", "side", "reps", "duration_s", "weight_unit", "completed_at")
+SET_FIELDS = ("round", "side", "reps", "duration_s", "weight_unit", "band_id", "completed_at")
 
 
 class _Conflict(HTTPException):
@@ -318,6 +327,14 @@ def _check_exercises(db: DbSession, user: User, body: schemas.SessionIn) -> None
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown exercise {next(iter(ids - visible))}"
         )
+    exercises = [ex for b in body.blocks for ex in b.exercises]
+    bands.check_owned(
+        db,
+        user,
+        kind_ids=[ex.band_kind_id for ex in exercises],
+        band_ids=[ex.target_band_id for ex in exercises]
+        + [s.band_id for ex in exercises for s in ex.sets],
+    )
     in_session = {ex.id for b in body.blocks for ex in b.exercises}
     refs = {body.resume_session_exercise_id} | {
         ex.replaces_session_exercise_id for b in body.blocks for ex in b.exercises

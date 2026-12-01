@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../bands/bands.dart';
 import '../screens/common.dart';
 import 'progress.dart';
 
@@ -46,16 +47,17 @@ class ProgressScreen extends ConsumerWidget {
   }
 }
 
-class _ExerciseRow extends StatelessWidget {
+class _ExerciseRow extends ConsumerWidget {
   const _ExerciseRow(this.progress);
 
   final ExerciseProgress progress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = MaterialLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
+    final bands = ref.watch(knownBandsProvider);
     final last = progress.points.last;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -74,7 +76,7 @@ class _ExerciseRow extends StatelessWidget {
                     children: [
                       Text(progress.name, style: text.titleMedium),
                       Text(
-                        'Best ${progress.format(progress.best)} · '
+                        'Best ${progress.show(progress.bestPoint, bands)} · '
                         'last ${l10n.formatShortMonthDay(last.startedAt.toLocal())}',
                         style: text.bodyMedium?.copyWith(
                           color: scheme.onSurfaceVariant,
@@ -91,7 +93,9 @@ class _ExerciseRow extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          progress.format(last.value),
+                          progress.measure == 'band'
+                              ? bands.label(last.bandId)
+                              : progress.format(last.value),
                           style: text.titleMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                             fontFeatures: const [FontFeature.tabularFigures()],

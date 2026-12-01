@@ -19,6 +19,7 @@ class LocalStore {
   static const _workoutsKey = 'workouts';
   static const _exercisesKey = 'exercises';
   static const _scheduleKey = 'schedule';
+  static const _bandsKey = 'bands';
 
   Future<Map<String, dynamic>?> _read(String key) async {
     final text = await _prefs.getString(key);
@@ -80,6 +81,12 @@ class LocalStore {
 
   Future<void> saveSchedule(Map<String, dynamic> schedule) =>
       _write(_scheduleKey, schedule);
+
+  /// Your sets of bands, as the API last sent them.
+  Future<Map<String, dynamic>?> bands() => _read(_bandsKey);
+
+  Future<void> saveBands(Map<String, dynamic> bands) =>
+      _write(_bandsKey, bands);
 
   // Outbox: session id -> the revision waiting to upload, and any error
 

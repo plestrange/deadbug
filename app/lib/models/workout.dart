@@ -1,3 +1,4 @@
+import '../bands/bands.dart';
 import '../editor/draft.dart' show showWeight;
 import 'folder.dart';
 
@@ -116,6 +117,9 @@ class BlockExercise {
     this.targetDurationS,
     this.targetWeight,
     this.targetWeightUnit,
+    this.tracksBand = false,
+    this.bandKindId,
+    this.targetBandId,
     this.notes,
   });
 
@@ -128,6 +132,9 @@ class BlockExercise {
     targetDurationS: json['target_duration_s'],
     targetWeight: (json['target_weight'] as num?)?.toDouble(),
     targetWeightUnit: json['target_weight_unit'],
+    tracksBand: json['tracks_band'] ?? false,
+    bandKindId: json['band_kind_id'],
+    targetBandId: json['target_band_id'],
     notes: json['notes'],
   );
 
@@ -139,13 +146,17 @@ class BlockExercise {
   final int? targetDurationS;
   final double? targetWeight;
   final String? targetWeightUnit;
+  final bool tracksBand;
+  final String? bandKindId;
+  final String? targetBandId;
   final String? notes;
 
   /// e.g. "10–15 reps", "30 s", "8 reps · 20 s"
   String get targetLabel => targetLabelIn(null);
 
-  /// The target with its weight shown in [unit], when given.
-  String targetLabelIn(String? unit) {
+  /// The target with its weight shown in [unit], when given, and its band
+  /// named from [bands].
+  String targetLabelIn(String? unit, {Bands? bands}) {
     final parts = [
       if (targetReps != null)
         targetRepsMax != null
@@ -154,6 +165,8 @@ class BlockExercise {
       if (targetDurationS != null) '$targetDurationS s',
       if (targetWeight != null)
         showWeight(targetWeight!, targetWeightUnit!, unit),
+      if (tracksBand && targetBandId != null)
+        (bands ?? Bands.empty).label(targetBandId),
     ];
     return parts.isEmpty ? 'No target' : parts.join(' · ');
   }

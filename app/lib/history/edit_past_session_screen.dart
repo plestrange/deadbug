@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../bands/band_widgets.dart';
+import '../bands/bands.dart';
 import '../editor/draft.dart' show formatWeight;
 import '../editor/pickers.dart';
 import '../models/exercise.dart';
@@ -122,7 +124,11 @@ class _EditorState extends ConsumerState<_Editor> {
             durationS: log.durationS,
             weight: log.weight,
             weightUnit: log.weightUnit ?? _session.defaultWeightUnit,
+            bandId: log.bandId,
           );
+    if (e.tracksBand && values.bandId == null) {
+      values.bandId = ref.read(knownBandsProvider).lightest(e.bandKindId)?.id;
+    }
     final result = await showDialog<_SetResult>(
       context: context,
       builder: (context) => _SetDialog(
@@ -161,6 +167,7 @@ class _EditorState extends ConsumerState<_Editor> {
         tracksDuration: picked.tracksDuration,
         tracksWeight: picked.tracksWeight,
         sides: picked.defaultSides,
+        bandKindId: picked.bandKindId,
       ),
     );
   }
@@ -177,6 +184,7 @@ class _EditorState extends ConsumerState<_Editor> {
         tracksDuration: picked.tracksDuration,
         tracksWeight: picked.tracksWeight,
         sides: picked.defaultSides,
+        bandKindId: picked.bandKindId,
       ),
     );
   }
@@ -315,7 +323,7 @@ class _EditorState extends ConsumerState<_Editor> {
   }
 }
 
-class _ExerciseCard extends StatelessWidget {
+class _ExerciseCard extends ConsumerWidget {
   const _ExerciseCard({
     required this.session,
     required this.exercise,
@@ -347,7 +355,8 @@ class _ExerciseCard extends StatelessWidget {
   final VoidCallback onRemove;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bands = ref.watch(knownBandsProvider);
     final e = exercise;
     final skipped = e.status == 'skipped';
     final scheme = Theme.of(context).colorScheme;
@@ -421,7 +430,9 @@ class _ExerciseCard extends StatelessWidget {
                   '${side == null ? '' : ' · ${side == 'left' ? 'Left' : 'Right'}'}',
                 ),
                 trailing: Text(
-                  log == null ? 'Not done' : describeSet(log, withSide: false),
+                  log == null
+                      ? 'Not done'
+                      : describeSet(log, withSide: false, bands: bands),
                 ),
                 onTap: () => onSet(round, side, log),
               ),
@@ -445,7 +456,7 @@ enum _SetResult { save, clear }
 
 /// The numbers for one round and side, with the same − and + as during a
 /// workout.
-class _SetDialog extends StatefulWidget {
+class _SetDialog extends ConsumerStatefulWidget {
   const _SetDialog({
     required this.title,
     required this.exercise,
@@ -461,15 +472,16 @@ class _SetDialog extends StatefulWidget {
   final bool canClear;
 
   @override
-  State<_SetDialog> createState() => _SetDialogState();
+  ConsumerState<_SetDialog> createState() => _SetDialogState();
 }
 
-class _SetDialogState extends State<_SetDialog> {
+class _SetDialogState extends ConsumerState<_SetDialog> {
   @override
   Widget build(BuildContext context) {
     final e = widget.exercise;
     final v = widget.values;
-    final measured = e.tracksReps || e.tracksDuration || e.tracksWeight;
+    final measured =
+        e.tracksReps || e.tracksDuration || e.tracksWeight || e.tracksBand;
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
@@ -515,6 +527,13 @@ class _SetDialogState extends State<_SetDialog> {
                 ],
               ),
             ],
+            if (e.tracksBand && e.bandKindId != null)
+              BandCard(
+                bands: ref.watch(knownBandsProvider),
+                kindId: e.bandKindId!,
+                bandId: v.bandId,
+                onChanged: (id) => setState(() => v.bandId = id),
+              ),
           ],
         ),
       ),

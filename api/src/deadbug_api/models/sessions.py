@@ -105,11 +105,15 @@ class SessionExercise(UUIDPk, Timestamps, Base):
     tracks_duration: Mapped[bool] = mapped_column(server_default="false")
     tracks_weight: Mapped[bool] = mapped_column(server_default="false")
     tracks_distance: Mapped[bool] = mapped_column(server_default="false")
+    tracks_band: Mapped[bool] = mapped_column(server_default="false")
+    # Copied from the exercise when the workout starts: which bands to choose from.
+    band_kind_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("band_kinds.id"), index=True)
     target_reps: Mapped[int | None]
     target_reps_max: Mapped[int | None]
     target_duration_s: Mapped[int | None]
     target_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
     target_weight_unit: Mapped[WeightUnit | None] = mapped_column(weight_unit)
+    target_band_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("bands.id"), index=True)
     sides: Mapped[Sides] = mapped_column(sides)
     lead_in_s: Mapped[int]
     switch_sides_s: Mapped[int]
@@ -154,6 +158,7 @@ class SetLog(UUIDPk, Timestamps, Base):
     duration_s: Mapped[int | None]
     weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))  # always kg
     weight_unit: Mapped[WeightUnit | None] = mapped_column(weight_unit)  # as entered
+    band_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("bands.id"), index=True)
     completed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

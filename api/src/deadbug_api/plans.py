@@ -16,7 +16,16 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from deadbug_api import schemas
-from deadbug_api.models import Block, BlockExercise, Exercise, Folder, User, Workout, WorkoutBlock
+from deadbug_api.models import (
+    Band,
+    Block,
+    BlockExercise,
+    Exercise,
+    Folder,
+    User,
+    Workout,
+    WorkoutBlock,
+)
 from deadbug_api.units import from_kg, to_kg
 
 BLOCK_FIELDS = (
@@ -34,11 +43,13 @@ BLOCK_EXERCISE_FIELDS = (
     "tracks_duration",
     "tracks_weight",
     "tracks_distance",
+    "tracks_band",
     "target_reps",
     "target_reps_max",
     "target_duration_s",
     "target_weight_kg",
     "target_weight_unit",
+    "target_band_id",
     "sides",
     "lead_in_s_override",
     "switch_sides_s_override",
@@ -157,7 +168,7 @@ def workout_out(db: Session, workout: Workout) -> schemas.WorkoutOut:
 
 def block_out(db: Session, block: Block) -> schemas.BlockOut:
     rows = db.execute(
-        select(BlockExercise, Exercise.name)
+        select(BlockExercise, Exercise.name, Exercise.band_kind_id)
         .join(Exercise, Exercise.id == BlockExercise.exercise_id)
         .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
         .order_by(BlockExercise.position)
@@ -171,11 +182,12 @@ def block_out(db: Session, block: Block) -> schemas.BlockOut:
                 {
                     **_columns(be, BlockExercise),
                     "exercise_name": name,
+                    "band_kind_id": band_kind_id,
                     "target_weight": from_kg(be.target_weight_kg, be.target_weight_unit)
                     if be.target_weight_kg is not None
                     else None,
                 }
-                for be, name in rows
+                for be, name, band_kind_id in rows
             ],
         }
     )
@@ -387,6 +399,19 @@ class _Saver:
                 fields[f"tracks_{metric}"] = getattr(exercise, f"tracks_{metric}")
         if fields["sides"] is None:
             fields["sides"] = exercise.default_sides
+        # A band only for an exercise done with one; a target band from its set.
+        if fields["tracks_band"] is None:
+            fields["tracks_band"] = exercise.band_kind_id is not None
+        fields["tracks_band"] = fields["tracks_band"] and exercise.band_kind_id is not None
+        if not fields["tracks_band"]:
+            fields["target_band_id"] = None
+        elif fields["target_band_id"] is not None:
+            band = self.db.get(Band, fields["target_band_id"])
+            if band is None or band.kind_id != exercise.band_kind_id:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    f"The target band for {exercise.name} isn't from its set of bands",
+                )
         return fields
 
     def _create_block(
