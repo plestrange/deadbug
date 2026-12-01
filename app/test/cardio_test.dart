@@ -64,7 +64,7 @@ void main() {
     });
   });
 
-  group('Cardio tab', () {
+  group('Run totals in History', () {
     Future<void> pump(
       WidgetTester tester,
       List<ActivitySummary> activities,
@@ -80,7 +80,9 @@ void main() {
               (ref) => History(const [], activities: activities),
             ),
           ],
-          child: MaterialApp(home: CardioScreen(today: today)),
+          child: MaterialApp(
+            home: Scaffold(body: CardioTotals(today: today)),
+          ),
         ),
       );
       await tester.pumpAndSettle();

@@ -318,6 +318,39 @@ One row per completed piece of work: a round of reps, or one side of a hold. Pro
 Added 2026-10-13: `weight_kg` (numeric(9,4), null), always kg, and `weight_unit` (`weight_unit`, null), the unit it was entered in, switchable per set. Both or neither.
 Phase 3: `distance_m` (int, null), always metres, and `distance_unit` (`distance_unit`, null).
 
+## The plan (schedule)
+
+The Plan tab (added 2026-11-30). Named `schedule_*` because "plans" already means workouts and blocks. The API only stores it; the phone fills in days from the template and matches what was done (a finished session of any version of the workout, or any run or ride that day). Dates are the phone's local dates.
+
+### `schedule_slots`
+
+One item in the weekly template, e.g. "PT + Legs on Mondays". Saving the template ends the current slots on that day (`active_until`) and starts new ones, so earlier days keep what they were planned as; slots that would only have started that day or later are soft-deleted instead.
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | text → `users` | |
+| `weekday` | int | 0 = Monday … 6 = Sunday |
+| `position` | int | Order within the weekday |
+| `kind` | text | `workout`, `running` or `cycling` |
+| `workout_id` | uuid, null → `workouts` | Any version; shown and started as the current one. Set only for a workout |
+| `target_distance_m` / `target_duration_s` | double / int, null | A run's or ride's target; at most one |
+| `active_from` / `active_until` | date / date, null | In force from `active_from` up to, not including, `active_until` |
+
+### `schedule_days`
+
+A day changed by hand. From then on it shows exactly its own items, whatever the template says; deleting it (items null in the API) makes it follow the template again. Unique per user and date among live rows.
+
+### `schedule_items`
+
+What's planned on a changed day, in order (`day_id`, `position`), with the same `kind`, `workout_id` and target columns as slots, plus:
+
+| Column | Type | Notes |
+|---|---|---|
+| `slot_id` | uuid, null → `schedule_slots` | The template slot it came from |
+| `skipped` | bool | Still listed, faded, so it can be brought back |
+| `moved_to` / `moved_from` | date, null | A move leaves a marker on the old day and a copy on the new one |
+| `dismissed` | bool | Missed, and not to be offered again |
+
 ## Constraints and indexes
 
 Decided 2026-10-12. Every rule here has a test in `api/tests/test_constraints.py`.
@@ -403,5 +436,6 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 | 2026-10-13 | Weight columns brought forward from phase 2: target weight in plans, actual weight on set logs |
 | 2026-11-14 | Straight sets fall back to a separate `default_rest_between_sets_s` (2:30), since heavier lifts rest longer than a circuit's rounds |
 | 2026-11-18 | Runs and rides can be added by hand (POST /activities), for ones done without the watch or that Garmin never wrote to Health Connect. They're `activities` rows with `source_app` = `deadbug` and a generated `source_record_id`; only these can have their measurements edited or be deleted, while imported ones are hidden |
+| 2026-11-30 | The Plan tab: a weekly template (`schedule_slots`, each in force for a date range) and days changed by hand (`schedule_days`/`schedule_items`), stored whole so template edits leave them alone. The phone does the filling-in and matching, so it works offline from its saved copy |
 | 2026-11-27 | Folders group workouts and blocks in their lists: one shared set, one folder per item, collapsible headings A–Z. `folder_id` sits on each version but isn't plan content, so a move needs no new version |
 | 2026-10-12 | Built-in library imported from free-exercise-db as text only; its images have unknown origin and aren't used |

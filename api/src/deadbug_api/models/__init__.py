@@ -4,6 +4,7 @@ from deadbug_api.models.activities import Activity
 from deadbug_api.models.base import Base
 from deadbug_api.models.exercises import Exercise, ExerciseMedia, ExerciseNote
 from deadbug_api.models.plans import Block, BlockExercise, Folder, Workout, WorkoutBlock
+from deadbug_api.models.schedule import ScheduleDay, ScheduleItem, ScheduleSlot
 from deadbug_api.models.sessions import Session, SessionBlock, SessionExercise, SetLog
 from deadbug_api.models.users import User
 
@@ -19,6 +20,9 @@ __all__ = [
     "Session",
     "SessionBlock",
     "SessionExercise",
+    "ScheduleDay",
+    "ScheduleItem",
+    "ScheduleSlot",
     "SetLog",
     "User",
     "Workout",

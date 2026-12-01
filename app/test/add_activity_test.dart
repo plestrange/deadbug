@@ -35,28 +35,11 @@ void main() {
     addTearDown(tester.view.reset);
     requests = [];
     final router = GoRouter(
-      initialLocation: '/cardio',
+      initialLocation: '/history',
       routes: [
         GoRoute(
           path: '/history',
           builder: (context, state) => const Scaffold(body: Text('History')),
-          routes: [
-            GoRoute(
-              path: 'activities/new',
-              builder: (context, state) =>
-                  AddActivityScreen(now: DateTime(2026, 11, 18, 7, 42)),
-            ),
-            GoRoute(
-              path: 'activities/:id',
-              builder: (context, state) => Scaffold(
-                body: Text('History page ${state.pathParameters['id']}'),
-              ),
-            ),
-          ],
-        ),
-        GoRoute(
-          path: '/cardio',
-          builder: (context, state) => const Scaffold(body: Text('Cardio')),
           routes: [
             GoRoute(
               path: 'activities/new',
@@ -126,7 +109,7 @@ void main() {
 
   testWidgets('add a run, then see it', (tester) async {
     stored = byHand();
-    await pump(tester, '/cardio/activities/new');
+    await pump(tester, '/history/activities/new');
     expect(find.text('Add a run'), findsOneWidget);
 
     await tester.tap(find.text('Add'));
@@ -160,18 +143,9 @@ void main() {
     expect(find.text('Added by hand.'), findsOneWidget);
   });
 
-  testWidgets('added from History, it opens in History', (tester) async {
-    stored = byHand();
-    await pump(tester, '/history/activities/new');
-    await tester.enterText(find.widgetWithText(TextField, 'Time'), '30:00');
-    await tester.tap(find.text('Add'));
-    await tester.pumpAndSettle();
-    expect(find.text('History page m1'), findsOneWidget);
-  });
-
   testWidgets('a ride shows speed', (tester) async {
     stored = byHand();
-    await pump(tester, '/cardio/activities/new');
+    await pump(tester, '/history/activities/new');
     await tester.tap(find.text('Ride'));
     await tester.enterText(find.widgetWithText(TextField, 'Time'), '1:00:00');
     await tester.enterText(
@@ -185,7 +159,7 @@ void main() {
 
   testWidgets('edit or delete one added by hand', (tester) async {
     stored = byHand();
-    await pump(tester, '/cardio/activities/m1');
+    await pump(tester, '/history/activities/m1');
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
     expect(find.text('Hide'), findsNothing);
@@ -208,12 +182,12 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(requests.last.method, 'DELETE');
-    expect(find.text('Cardio'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
   });
 
   testWidgets('imported runs can only be hidden', (tester) async {
     stored = run();
-    await pump(tester, '/cardio/activities/a1');
+    await pump(tester, '/history/activities/a1');
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
     expect(find.text('Hide'), findsOneWidget);

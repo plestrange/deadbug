@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'activities/activity_screen.dart';
 import 'activities/add_activity_screen.dart';
 import 'auth/auth.dart';
 import 'auth/sign_in_screen.dart';
-import 'cardio/cardio_screen.dart';
 import 'editor/workout_editor_screen.dart';
 import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
+import 'plan/plan_screen.dart';
+import 'plan/reminders.dart';
+import 'plan/template_screen.dart';
 import 'progress/exercise_progress_screen.dart';
 import 'progress/progress_screen.dart';
 import 'screens/common.dart';
@@ -22,12 +25,12 @@ import 'screens/timer_settings_screen.dart';
 import 'screens/workouts_screen.dart';
 
 final router = GoRouter(
-  initialLocation: '/workouts',
+  initialLocation: '/plan',
   refreshListenable: authChanges,
   redirect: (context, state) {
     final atSignIn = state.matchedLocation == '/sign-in';
     if (!signedIn) return atSignIn ? null : '/sign-in';
-    return atSignIn ? '/workouts' : null;
+    return atSignIn ? '/plan' : null;
   },
   routes: [
     GoRoute(
@@ -42,6 +45,20 @@ final router = GoRouter(
     StatefulShellRoute.indexedStack(
       builder: (context, state, shell) => _TabsScaffold(shell: shell),
       branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/plan',
+              builder: (context, state) => const PlanScreen(),
+              routes: [
+                GoRoute(
+                  path: 'template',
+                  builder: (context, state) => const TemplateScreen(),
+                ),
+              ],
+            ),
+          ],
+        ),
         StatefulShellBranch(
           routes: [
             GoRoute(
@@ -155,34 +172,6 @@ final router = GoRouter(
         StatefulShellBranch(
           routes: [
             GoRoute(
-              path: '/cardio',
-              builder: (context, state) => const CardioScreen(),
-              routes: [
-                // Before ':activityId', which would otherwise take "new".
-                GoRoute(
-                  path: 'activities/new',
-                  builder: (context, state) => const AddActivityScreen(),
-                ),
-                GoRoute(
-                  path: 'activities/:activityId',
-                  builder: (context, state) =>
-                      ActivityScreen(id: state.pathParameters['activityId']!),
-                  routes: [
-                    GoRoute(
-                      path: 'edit',
-                      builder: (context, state) => AddActivityScreen(
-                        id: state.pathParameters['activityId']!,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
               path: '/progress',
               builder: (context, state) => const ProgressScreen(),
               routes: [
@@ -201,14 +190,20 @@ final router = GoRouter(
   ],
 );
 
-/// Bottom tabs: Workouts, Exercises, History, Cardio and Progress.
-class _TabsScaffold extends StatelessWidget {
+/// Bottom tabs: Plan, Workouts, Exercises, History and Progress.
+class _TabsScaffold extends ConsumerWidget {
   const _TabsScaffold({required this.shell});
 
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) => KeyboardOnlyWhileTyping(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Keep the morning reminder's days up to date while the app is open.
+    ref.watch(reminderSyncProvider);
+    return _tabs();
+  }
+
+  Widget _tabs() => KeyboardOnlyWhileTyping(
     child: Scaffold(
       body: shell,
       bottomNavigationBar: NavigationBar(
@@ -216,6 +211,11 @@ class _TabsScaffold extends StatelessWidget {
         onDestinationSelected: (i) =>
             shell.goBranch(i, initialLocation: i == shell.currentIndex),
         destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.today_outlined),
+            selectedIcon: Icon(Icons.today),
+            label: 'Plan',
+          ),
           NavigationDestination(
             icon: Icon(Icons.list_alt_outlined),
             selectedIcon: Icon(Icons.list_alt),
@@ -227,11 +227,6 @@ class _TabsScaffold extends StatelessWidget {
             label: 'Exercises',
           ),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-          NavigationDestination(
-            icon: Icon(Icons.directions_run_outlined),
-            selectedIcon: Icon(Icons.directions_run),
-            label: 'Cardio',
-          ),
           NavigationDestination(
             icon: Icon(Icons.show_chart),
             label: 'Progress',

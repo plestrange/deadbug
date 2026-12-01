@@ -96,11 +96,8 @@ class ActivityScreen extends ConsumerWidget {
     }
   }
 
-  /// Back to the tab it was opened from: History or Cardio.
-  static String _tab(BuildContext context) =>
-      GoRouterState.of(context).uri.path.startsWith('/cardio')
-      ? '/cardio'
-      : '/history';
+  /// Back to History, where it's listed.
+  static String _tab(BuildContext context) => '/history';
 
   Future<void> _hide(BuildContext context, WidgetRef ref, Activity a) async {
     final what = a.name.toLowerCase();

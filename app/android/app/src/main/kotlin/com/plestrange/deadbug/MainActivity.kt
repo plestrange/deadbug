@@ -47,6 +47,7 @@ class MainActivity : FlutterActivity() {
             true
         }
         channel.register(flutterEngine)
+        PlanReminders.register(this, flutterEngine)
     }
 
     private fun requestPermissions(result: MethodChannel.Result) {

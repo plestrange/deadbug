@@ -10,8 +10,11 @@ import '../editor/draft.dart'
     show EntryDraft, convertWeight, formatWeight, showWeight;
 import '../editor/entry_dialog.dart';
 import '../editor/pickers.dart';
-import '../history/history.dart' show historyProvider;
+import '../history/history.dart' show History, historyProvider;
 import '../models/exercise.dart' show sidesLabel;
+import '../plan/plan.dart';
+import '../plan/plan_providers.dart';
+import '../screens/workout_screen.dart' show startWorkout;
 import '../theme.dart';
 import '../timer/cue_player.dart';
 import '../timer/keep_alive.dart';
@@ -305,7 +308,50 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _timer?.cancel();
     unawaited(letGo()); // don't hold up leaving the screen
     await _change((s) => s.pause());
-    if (mounted) context.go('/workouts');
+    if (mounted) context.go(_backTo());
+  }
+
+  /// The Plan tab if this workout is on today's plan, else Workouts.
+  String _backTo() {
+    final schedule = ref.read(scheduleProvider).value;
+    final today = ref.read(todayProvider);
+    return schedule != null && plannedOn(schedule, today, _session!.workoutId)
+        ? '/plan'
+        : '/workouts';
+  }
+
+  /// Offer the next workout planned today, if there is one. Returns true if
+  /// it was started.
+  Future<bool> _offerNext() async {
+    final schedule = ref.read(scheduleProvider).value;
+    if (schedule == null) return false;
+    final next = nextWorkoutToday(
+      schedule,
+      ref.read(historyProvider).value ?? History(const []),
+      today: ref.read(todayProvider),
+      justDone: _session!.workoutId,
+    );
+    if (next == null || !mounted) return false;
+    final start = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Next: ${next.name}'),
+        content: Text('${next.name} is also on today\'s plan.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Later'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Start'),
+          ),
+        ],
+      ),
+    );
+    if (start != true || !mounted) return false;
+    return startWorkout(context, ref, next.id);
   }
 
   Future<void> _finish() async {
@@ -327,7 +373,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       s.finish();
     });
     ref.invalidate(historyProvider); // it updates again once uploaded
-    if (mounted) context.go('/workouts');
+    if (!mounted) return;
+    final back = _backTo();
+    if (await _offerNext()) return;
+    if (mounted) context.go(back);
   }
 
   void _openOverview() => showModalBottomSheet<void>(
