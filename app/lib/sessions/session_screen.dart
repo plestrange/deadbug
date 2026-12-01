@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 
 import '../editor/draft.dart'
     show EntryDraft, convertWeight, formatWeight, showWeight;
+import '../bands/band_widgets.dart';
+import '../bands/bands.dart';
 import '../editor/entry_dialog.dart';
 import '../editor/pickers.dart';
 import '../history/history.dart' show History, historyProvider;
@@ -173,7 +175,16 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       _values = values;
       _valuesFor = step;
     }
-    return _values!;
+    // The first time, with no band in the workout: the lightest, once the
+    // bands have loaded.
+    final values = _values!;
+    if (step.exercise.tracksBand && values.bandId == null) {
+      values.bandId = ref
+          .read(knownBandsProvider)
+          .lightest(step.exercise.bandKindId)
+          ?.id;
+    }
+    return values;
   }
 
   Future<void> _done(WorkoutStep step) async {
@@ -229,16 +240,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     await _change((s) => s.skip(e));
   }
 
-  static String _describe(
-    WorkoutStep step,
-    SetLog log, {
-    bool bothSides = false,
-  }) => [
+  String _describe(WorkoutStep step, SetLog log, {bool bothSides = false}) => [
     step.exercise.exerciseName +
         (bothSides ? ' (each side)' : _sideText(log.side)),
     if (log.reps != null) '${log.reps} reps',
     if (log.durationS != null) '${log.durationS} s',
     if (log.weight != null) formatWeight(log.weight!, log.weightUnit!),
+    if (log.bandId != null) ref.read(knownBandsProvider).label(log.bandId),
   ].join(' · ');
 
   Future<void> _swap(SessionExercise original) async {
@@ -258,6 +266,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         tracksDuration: picked.tracksDuration,
         tracksWeight: picked.tracksWeight,
         sides: picked.defaultSides,
+        bandKindId: picked.bandKindId,
       ),
     );
     _valuesFor = null;
@@ -281,6 +290,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       tracksDuration: picked.tracksDuration,
       tracksWeight: picked.tracksWeight,
       targetWeightUnit: session.defaultWeightUnit,
+      tracksBand: picked.bandKindId != null,
+      bandKindId: picked.bandKindId,
     );
     if (!await editEntry(context, entry, needsHoldTime: true)) return;
     final notes = entry.notes?.trim() ?? '';
@@ -298,6 +309,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         targetDurationS: entry.targetDurationS,
         targetWeight: entry.targetWeight,
         targetWeightUnit: entry.targetWeightUnit,
+        bandKindId: entry.tracksBand ? entry.bandKindId : null,
+        targetBandId: entry.targetBandId,
         notes: notes.isEmpty ? null : notes,
         duringWorkout: true,
       ),
@@ -515,6 +528,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 step: step,
                 timer: timer,
                 values: _currentValues(step),
+                bands: ref.watch(knownBandsProvider),
                 screen: screen,
                 phases: phases,
                 onChanged: () => setState(() {}),
@@ -645,6 +659,7 @@ class _StepView extends StatelessWidget {
     required this.step,
     required this.timer,
     required this.values,
+    required this.bands,
     required this.screen,
     required this.phases,
     required this.onChanged,
@@ -660,6 +675,7 @@ class _StepView extends StatelessWidget {
   final WorkoutStep step;
   final WorkoutTimer timer;
   final Values values;
+  final Bands bands;
 
   /// The full-screen phase colour, or null for the light screen.
   final Color? screen;
@@ -1025,6 +1041,24 @@ class _StepView extends StatelessWidget {
                           onChanged();
                         },
                       ),
+                    ),
+                  if (showNumbers && e.tracksBand && e.bandKindId != null)
+                    BandCard(
+                      bands: bands,
+                      kindId: e.bandKindId!,
+                      bandId: values.bandId,
+                      hint: _hint(
+                        e.targetBandId == null
+                            ? null
+                            : bands.label(e.targetBandId),
+                        e.last?.bandId == null
+                            ? null
+                            : bands.label(e.last!.bandId),
+                      ),
+                      onChanged: (id) {
+                        values.bandId = id;
+                        onChanged();
+                      },
                     ),
                 ],
               ],
@@ -1565,7 +1599,7 @@ Color _labelColor(BuildContext context) =>
 
 /// The block coming up, during the rest before it: each exercise with its
 /// target, the first one marked.
-class _NextBlock extends StatelessWidget {
+class _NextBlock extends ConsumerWidget {
   const _NextBlock({
     required this.block,
     required this.exercises,
@@ -1576,7 +1610,7 @@ class _NextBlock extends StatelessWidget {
   final List<SessionExercise> exercises;
   final SessionExercise upNext;
 
-  static String _target(SessionExercise e) => [
+  static String _target(SessionExercise e, Bands bands) => [
     if (e.tracksReps && e.targetReps != null)
       e.targetRepsMax != null
           ? '${e.targetReps}–${e.targetRepsMax} reps'
@@ -1586,10 +1620,12 @@ class _NextBlock extends StatelessWidget {
     if (e.sides != 'both_together') sidesLabel(e.sides).toLowerCase(),
     if (e.tracksWeight && e.targetWeight != null)
       formatWeight(e.targetWeight!, e.targetWeightUnit ?? ''),
+    if (e.tracksBand && e.targetBandId != null) bands.label(e.targetBandId),
   ].join(' · ');
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bands = ref.watch(knownBandsProvider);
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final roundWord = block.flow == 'circuit' ? 'round' : 'set';
@@ -1615,7 +1651,7 @@ class _NextBlock extends StatelessWidget {
         for (final e in exercises)
           _NextBlockRow(
             name: e.exerciseName,
-            target: _target(e),
+            target: _target(e, bands),
             first: identical(e, upNext),
           ),
       ],

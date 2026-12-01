@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
+import '../bands/bands.dart';
 import '../models/exercise.dart';
 import '../models/workout.dart';
 import '../providers.dart';
@@ -235,7 +236,7 @@ Future<bool> startWorkout(
 
 /// A block: its flow and rounds, where else it's used, and its exercises
 /// with their targets.
-class _BlockCard extends StatelessWidget {
+class _BlockCard extends ConsumerWidget {
   const _BlockCard({
     required this.placement,
     required this.workoutName,
@@ -249,7 +250,7 @@ class _BlockCard extends StatelessWidget {
   final String? unit;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final block = placement.block;
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
@@ -334,7 +335,10 @@ class _BlockCard extends StatelessWidget {
                             Text(e.exerciseName, style: text.titleSmall),
                             Text(
                               [
-                                e.targetLabelIn(unit),
+                                e.targetLabelIn(
+                                  unit,
+                                  bands: ref.watch(knownBandsProvider),
+                                ),
                                 if (e.sides != 'both_together')
                                   sidesLabel(e.sides),
                                 if (e.notes != null) e.notes!,

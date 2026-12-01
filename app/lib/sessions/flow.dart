@@ -51,12 +51,19 @@ class WorkoutStep {
 
 /// The values to log for a step.
 class Values {
-  Values({this.reps, this.durationS, this.weight, this.weightUnit});
+  Values({
+    this.reps,
+    this.durationS,
+    this.weight,
+    this.weightUnit,
+    this.bandId,
+  });
 
   int? reps;
   int? durationS;
   double? weight;
   String? weightUnit;
+  String? bandId;
 }
 
 /// A timed hold: duration only, with a target. Anything with reps waits for
@@ -120,10 +127,12 @@ extension SessionFlow on Session {
     resumeSide = step?.side;
   }
 
-  /// What Done should log. Reps and weight carry on from what you logged
-  /// earlier in this session, so a change in one round flows to the next;
-  /// before that, the plan's target, else what you did last time. A hold's
-  /// time always starts at its target: stopping one short isn't a new plan.
+  /// What Done should log. Reps, weight and band carry on from what you
+  /// logged earlier in this session, so a change in one round flows to the
+  /// next; before that, the plan's target, else what you did last time. A
+  /// hold's time always starts at its target: stopping one short isn't a new
+  /// plan. A band with none of those is left for the screen to start at the
+  /// lightest of its set.
   Values prefill(WorkoutStep step) {
     final e = step.exercise;
     final earlier = ([
@@ -145,6 +154,9 @@ extension SessionFlow on Session {
                 last?.weightUnit ??
                 defaultWeightUnit
           : null,
+      bandId: e.tracksBand
+          ? earlier?.bandId ?? e.targetBandId ?? last?.bandId
+          : null,
     );
   }
 
@@ -165,6 +177,7 @@ extension SessionFlow on Session {
       durationS: values.durationS,
       weight: values.weight,
       weightUnit: values.weight == null ? null : values.weightUnit,
+      bandId: values.bandId,
       completedAt: (now ?? DateTime.now()).toUtc(),
     );
     step.exercise.sets.add(log);
@@ -239,6 +252,7 @@ extension SessionFlow on Session {
     required bool tracksDuration,
     required bool tracksWeight,
     required String sides,
+    String? bandKindId,
   }) {
     final block = blocks.firstWhere((b) => b.exercises.contains(original));
     final wasCurrent = current?.exercise.id == original.id;
@@ -251,6 +265,12 @@ extension SessionFlow on Session {
       tracksReps: tracksReps,
       tracksDuration: tracksDuration,
       tracksWeight: tracksWeight,
+      tracksBand: bandKindId != null,
+      bandKindId: bandKindId,
+      // The same band, if it's from the same set.
+      targetBandId: bandKindId == original.bandKindId
+          ? original.targetBandId
+          : null,
       targetReps: tracksReps ? original.targetReps : null,
       targetRepsMax: tracksReps ? original.targetRepsMax : null,
       targetDurationS: tracksDuration ? original.targetDurationS : null,
@@ -319,6 +339,7 @@ extension SessionFlow on Session {
           durationS: values.durationS,
           weight: values.weight,
           weightUnit: values.weight == null ? null : values.weightUnit,
+          bandId: values.bandId,
           completedAt: _lastSetTime(e) ?? endedAt ?? startedAt,
         ),
       );
@@ -327,7 +348,8 @@ extension SessionFlow on Session {
         ..reps = values.reps
         ..durationS = values.durationS
         ..weight = values.weight
-        ..weightUnit = values.weight == null ? null : values.weightUnit;
+        ..weightUnit = values.weight == null ? null : values.weightUnit
+        ..bandId = values.bandId;
     }
     _updateStatus(e);
   }
@@ -364,6 +386,7 @@ extension SessionFlow on Session {
           weightUnit: e.tracksWeight
               ? last?.weightUnit ?? e.targetWeightUnit ?? defaultWeightUnit
               : null,
+          bandId: e.tracksBand ? last?.bandId ?? e.targetBandId : null,
         ),
       );
     }
@@ -385,6 +408,8 @@ extension SessionFlow on Session {
     int? targetDurationS,
     double? targetWeight,
     String? targetWeightUnit,
+    String? bandKindId,
+    String? targetBandId,
     String? notes,
     bool duringWorkout = false,
   }) {
@@ -402,6 +427,9 @@ extension SessionFlow on Session {
       targetDurationS: targetDurationS,
       targetWeight: targetWeight,
       targetWeightUnit: targetWeight == null ? null : targetWeightUnit,
+      tracksBand: bandKindId != null,
+      bandKindId: bandKindId,
+      targetBandId: bandKindId == null ? null : targetBandId,
       notes: notes,
       leadInS: duringWorkout ? defaultLeadInS : 0,
       switchSidesS: duringWorkout ? defaultSwitchSidesS : 0,

@@ -185,6 +185,9 @@ class SessionExercise {
     this.targetDurationS,
     this.targetWeight,
     this.targetWeightUnit,
+    this.tracksBand = false,
+    this.bandKindId,
+    this.targetBandId,
     this.notes,
     this.status = 'pending',
     this.replacesSessionExerciseId,
@@ -210,6 +213,9 @@ class SessionExercise {
         targetDurationS: json['target_duration_s'],
         targetWeight: (json['target_weight'] as num?)?.toDouble(),
         targetWeightUnit: json['target_weight_unit'],
+        tracksBand: json['tracks_band'] ?? false,
+        bandKindId: json['band_kind_id'],
+        targetBandId: json['target_band_id'],
         sides: json['sides'],
         leadInS: json['lead_in_s'],
         switchSidesS: json['switch_sides_s'],
@@ -238,6 +244,12 @@ class SessionExercise {
   int? targetDurationS;
   double? targetWeight;
   String? targetWeightUnit;
+
+  /// Done with a band from the set [bandKindId]; [targetBandId] is the
+  /// workout's.
+  bool tracksBand;
+  String? bandKindId;
+  String? targetBandId;
 
   /// both_together, each_side or alternating.
   String sides;
@@ -274,6 +286,9 @@ class SessionExercise {
     'target_duration_s': targetDurationS,
     'target_weight': targetWeight,
     'target_weight_unit': targetWeight == null ? null : targetWeightUnit,
+    'tracks_band': tracksBand,
+    'band_kind_id': bandKindId,
+    'target_band_id': targetBandId,
     'sides': sides,
     'lead_in_s': leadInS,
     'switch_sides_s': switchSidesS,
@@ -298,6 +313,7 @@ class SetLog {
     this.durationS,
     this.weight,
     this.weightUnit,
+    this.bandId,
   });
 
   factory SetLog.fromJson(Map<String, dynamic> json) => SetLog(
@@ -308,6 +324,7 @@ class SetLog {
     durationS: json['duration_s'],
     weight: (json['weight'] as num?)?.toDouble(),
     weightUnit: json['weight_unit'],
+    bandId: json['band_id'],
     completedAt: DateTime.parse(json['completed_at']),
   );
 
@@ -322,6 +339,7 @@ class SetLog {
   /// In [weightUnit], as entered. The API also stores kg.
   double? weight;
   String? weightUnit;
+  String? bandId;
   DateTime completedAt;
 
   Map<String, dynamic> toJson() => {
@@ -332,30 +350,40 @@ class SetLog {
     'duration_s': durationS,
     'weight': weight,
     'weight_unit': weight == null ? null : weightUnit,
+    'band_id': bandId,
     'completed_at': completedAt.toUtc().toIso8601String(),
   };
 }
 
 /// Your most recent set of an exercise from earlier sessions, for pre-filling.
 class LastTime {
-  LastTime({this.reps, this.durationS, this.weight, this.weightUnit});
+  LastTime({
+    this.reps,
+    this.durationS,
+    this.weight,
+    this.weightUnit,
+    this.bandId,
+  });
 
   factory LastTime.fromJson(Map<String, dynamic> json) => LastTime(
     reps: json['reps'],
     durationS: json['duration_s'],
     weight: (json['weight'] as num?)?.toDouble(),
     weightUnit: json['weight_unit'],
+    bandId: json['band_id'],
   );
 
   final int? reps;
   final int? durationS;
   final double? weight;
   final String? weightUnit;
+  final String? bandId;
 
   Map<String, dynamic> toJson() => {
     'reps': reps,
     'duration_s': durationS,
     'weight': weight,
     'weight_unit': weightUnit,
+    'band_id': bandId,
   };
 }

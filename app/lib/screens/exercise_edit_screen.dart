@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
+import '../bands/band_widgets.dart';
+import '../bands/bands.dart';
 import '../models/exercise.dart';
 import '../providers.dart';
 import 'common.dart';
@@ -53,6 +55,8 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
   late bool _duration = widget.exercise.tracksDuration;
   late bool _weight = widget.exercise.tracksWeight;
   late bool _distance = widget.exercise.tracksDistance;
+  late String? _bandKindId = widget.exercise.bandKindId;
+  late bool _bandAssists = widget.exercise.bandAssists;
   late final Set<String> _muscles = {...widget.exercise.muscles};
   bool _saving = false;
 
@@ -105,6 +109,8 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         'tracks_duration': _duration,
         'tracks_weight': _weight,
         'tracks_distance': _distance,
+        'band_kind_id': _bandKindId,
+        'band_assists': _bandKindId != null && _bandAssists,
         'equipment': _blankToNull(_equipment.text),
         'instructions': _blankToNull(_instructions.text),
         // In the order offered, so the exercise page lists them the same way.
@@ -164,7 +170,35 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         Text('Tracks', style: text.titleMedium),
         _metric('Reps', _reps, (v) => _reps = v),
         _metric('Time', _duration, (v) => _duration = v),
-        _metric('Weight', _weight, (v) => _weight = v),
+        _metric('Weight', _weight, (v) {
+          _weight = v;
+          if (v) _bandKindId = null; // a band or a weight
+        }),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Band'),
+          subtitle: const Text('Log which colour band you used'),
+          value: _bandKindId != null,
+          onChanged: (on) async {
+            if (on!) {
+              final kind = await pickBandKind(context);
+              if (kind == null) return;
+              setState(() {
+                _bandKindId = kind;
+                _weight = false;
+              });
+            } else {
+              setState(() => _bandKindId = null);
+            }
+          },
+        ),
+        if (_bandKindId != null)
+          _BandSettings(
+            kindId: _bandKindId!,
+            assists: _bandAssists,
+            onKind: (k) => setState(() => _bandKindId = k),
+            onAssists: (a) => setState(() => _bandAssists = a),
+          ),
         _metric('Distance', _distance, (v) => _distance = v),
         const SizedBox(height: 24),
         Text('Muscles', style: text.titleMedium),
@@ -231,6 +265,65 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Which set of bands, and whether a heavier band makes it harder.
+class _BandSettings extends ConsumerWidget {
+  const _BandSettings({
+    required this.kindId,
+    required this.assists,
+    required this.onKind,
+    required this.onAssists,
+  });
+
+  final String kindId;
+  final bool assists;
+  final ValueChanged<String> onKind;
+  final ValueChanged<bool> onAssists;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kind = ref.watch(knownBandsProvider).kind(kindId);
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Set of bands'),
+            subtitle: Text(kind?.name ?? '…'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final picked = await pickBandKind(context, current: kindId);
+              if (picked != null) onKind(picked);
+            },
+          ),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Adds resistance')),
+              ButtonSegment(value: true, label: Text('Assists')),
+            ],
+            selected: {assists},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) => onAssists(v.first),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              assists
+                  ? 'The band helps, as in assisted pull-ups: a lighter band '
+                        'is progress.'
+                  : 'A heavier band is harder: moving up is progress.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../activities/activity.dart';
 import '../api/api_client.dart';
+import '../bands/bands.dart';
 import '../editor/draft.dart';
 import '../sessions/flow.dart' show SessionFlow;
 import '../sessions/session.dart';
@@ -220,18 +221,22 @@ DateTime weekOf(DateTime day, int firstDayOfWeek) {
 /// e.g. "12 reps × 3", "Left 30 s × 2 · Right 30 s × 2", "Skipped"
 ///
 /// Weights show in [unit] when given, else as entered.
-String describeSets(SessionExercise e, {String? unit}) {
+String describeSets(SessionExercise e, {String? unit, Bands? bands}) {
   if (e.status == 'swapped_out') return 'Swapped out';
   if (e.sets.isEmpty) return e.status == 'skipped' ? 'Skipped' : 'Not done';
-  final sets = describeSetList(e.sets, unit: unit);
+  final sets = describeSetList(e.sets, unit: unit, bands: bands);
   return e.status == 'skipped' ? '$sets, then skipped' : sets;
 }
 
 /// e.g. "12 reps × 3", "Left 30 s × 2 · Right 30 s × 2"
-String describeSetList(List<SetLog> sets, {String? unit}) {
+String describeSetList(List<SetLog> sets, {String? unit, Bands? bands}) {
   final counts = <String, int>{};
   for (final s in sets) {
-    counts.update(describeSet(s, unit: unit), (n) => n + 1, ifAbsent: () => 1);
+    counts.update(
+      describeSet(s, unit: unit, bands: bands),
+      (n) => n + 1,
+      ifAbsent: () => 1,
+    );
   }
   return [
     for (final MapEntry(key: set, value: n) in counts.entries)
@@ -239,15 +244,21 @@ String describeSetList(List<SetLog> sets, {String? unit}) {
   ].join(' · ');
 }
 
-/// e.g. "Left 12 reps 35 lb", "30 s"; without the side if [withSide] is
-/// false.
-String describeSet(SetLog s, {bool withSide = true, String? unit}) => [
+/// e.g. "Left 12 reps 35 lb", "Green 12 reps", "30 s"; without the side if
+/// [withSide] is false. A band is named from [bands].
+String describeSet(
+  SetLog s, {
+  bool withSide = true,
+  String? unit,
+  Bands? bands,
+}) => [
   if (withSide)
     ?switch (s.side) {
       'left' => 'Left',
       'right' => 'Right',
       _ => null,
     },
+  if (s.bandId != null) (bands ?? Bands.empty).label(s.bandId),
   if (s.reps != null) '${s.reps} reps',
   if (s.durationS != null) '${s.durationS} s',
   if (s.weight != null) showWeight(s.weight!, s.weightUnit!, unit),

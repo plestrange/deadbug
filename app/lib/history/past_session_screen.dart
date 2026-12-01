@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
+import '../bands/bands.dart';
 import '../progress/progress.dart';
 import '../providers.dart';
 import '../screens/common.dart';
@@ -282,7 +283,11 @@ class PastSessionDetails extends ConsumerWidget {
                           if (names[e.replacesSessionExerciseId]
                               case final name?)
                             'In place of $name',
-                          describeSets(e, unit: unit),
+                          describeSets(
+                            e,
+                            unit: unit,
+                            bands: ref.watch(knownBandsProvider),
+                          ),
                         ].join(' · '),
                         style: muted,
                       ),

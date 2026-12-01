@@ -1,4 +1,5 @@
 import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/bands/bands.dart';
 import 'package:deadbug/models/exercise.dart';
 import 'package:deadbug/providers.dart';
 import 'package:deadbug/sessions/flow.dart';
@@ -16,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
+import 'bands_test.dart' as band_fixtures show banded, bands;
 import 'flow_test.dart' show block, exercise;
 
 void main() {
@@ -82,6 +84,7 @@ void main() {
         overrides: [
           sessionRepositoryProvider.overrideWithValue(repo),
           exercisesProvider.overrideWith((ref, _) => Stream.value(library)),
+          knownBandsProvider.overrideWithValue(band_fixtures.bands),
         ],
         child: MaterialApp.router(
           routerConfig: GoRouter(
@@ -105,6 +108,29 @@ void main() {
   }
 
   Future<Session> stored() async => (await repo.session(session.id))!;
+
+  testWidgets('a band starts at the lightest; Heavier moves up and is logged', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      blocks: [
+        block('Legs', 'circuit', 2, [band_fixtures.banded('Monster walk')]),
+      ],
+    );
+    expect(find.text('Band'), findsOneWidget);
+    expect(find.text('Yellow'), findsOneWidget);
+    await tester.tap(find.byTooltip('Heavier'));
+    await tester.pumpAndSettle();
+    expect(find.text('Green'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    final saved = await stored();
+    expect(saved.blocks.first.exercises.first.sets.single.bandId, 'green');
+    expect(find.text('Undo Monster walk · 12 reps · Green'), findsOneWidget);
+    // Round 2 carries on with green.
+    expect(find.text('Green'), findsOneWidget);
+  });
 
   testWidgets('one Done logs both sides and moves on; Undo takes it back', (
     tester,

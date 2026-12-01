@@ -11,6 +11,8 @@ class Exercise {
     required this.defaultSides,
     required this.equipment,
     required this.muscles,
+    this.bandKindId,
+    this.bandAssists = false,
     this.instructions,
     this.note,
   });
@@ -27,6 +29,8 @@ class Exercise {
     defaultSides: json['default_sides'],
     equipment: json['equipment'],
     muscles: (json['muscles'] as List).cast<String>(),
+    bandKindId: json['band_kind_id'],
+    bandAssists: json['band_assists'] ?? false,
     instructions: json['instructions'],
     note: json['note'],
   );
@@ -41,6 +45,12 @@ class Exercise {
   final String defaultSides;
   final String? equipment;
   final List<String> muscles;
+
+  /// Done with a band from this set; you log which colour.
+  final String? bandKindId;
+
+  /// The band helps (e.g. assisted pull-ups), so a lighter one is progress.
+  final bool bandAssists;
   final String? instructions;
   final String? note;
 
@@ -49,6 +59,7 @@ class Exercise {
     if (tracksReps) 'Reps',
     if (tracksDuration) 'Time',
     if (tracksWeight) 'Weight',
+    if (bandKindId != null) 'Band',
     if (tracksDistance) 'Distance',
   ].join(' · ');
 }
