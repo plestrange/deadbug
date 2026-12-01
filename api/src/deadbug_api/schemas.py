@@ -33,6 +33,8 @@ class ExerciseSummary(ApiModel):
     tracks_duration: bool
     tracks_weight: bool
     tracks_distance: bool
+    band_kind_id: uuid.UUID | None = Field(description="Done with a band from this set")
+    band_assists: bool = Field(description="The band helps, so a lighter one is progress")
     default_sides: Sides
     equipment: str | None
     muscles: list[str]
@@ -54,6 +56,8 @@ class ExerciseCreate(ApiModel):
     tracks_duration: bool = False
     tracks_weight: bool = False
     tracks_distance: bool = False
+    band_kind_id: uuid.UUID | None = None
+    band_assists: bool = False
     default_sides: Sides = Sides.both_together
     equipment: str | None = None
     muscles: list[str] = []
@@ -69,6 +73,8 @@ class ExerciseUpdate(ApiModel):
     tracks_duration: bool | None = None
     tracks_weight: bool | None = None
     tracks_distance: bool | None = None
+    band_kind_id: uuid.UUID | None = None
+    band_assists: bool | None = None
     default_sides: Sides | None = None
     equipment: str | None = None
     muscles: list[str] | None = None
@@ -102,11 +108,13 @@ class BlockExerciseIn(ApiModel):
     tracks_duration: bool | None = None
     tracks_weight: bool | None = None
     tracks_distance: bool | None = None
+    tracks_band: bool | None = None
     target_reps: NonNegative | None = None
     target_reps_max: NonNegative | None = None
     target_duration_s: NonNegative | None = None
     target_weight: Weight | None = Field(None, description="In target_weight_unit")
     target_weight_unit: WeightUnit | None = None
+    target_band_id: uuid.UUID | None = None
     sides: Sides | None = None
     lead_in_s_override: NonNegative | None = None
     switch_sides_s_override: NonNegative | None = None
@@ -213,12 +221,15 @@ class BlockExerciseOut(ApiModel):
     tracks_duration: bool
     tracks_weight: bool
     tracks_distance: bool
+    tracks_band: bool
+    band_kind_id: uuid.UUID | None = Field(description="The exercise's set of bands")
     target_reps: int | None
     target_reps_max: int | None
     target_duration_s: int | None
     target_weight: Weight | None = Field(description="In target_weight_unit, as entered")
     target_weight_unit: WeightUnit | None
     target_weight_kg: Annotated[Decimal, PlainSerializer(float, return_type=float)] | None
+    target_band_id: uuid.UUID | None
     sides: Sides
     lead_in_s_override: int | None
     switch_sides_s_override: int | None
@@ -307,6 +318,65 @@ class MeUpdate(ApiModel):
         return self
 
 
+# Bands: your sets of resistance bands, each lightest first.
+
+BandColour = Literal[
+    "yellow",
+    "green",
+    "blue",
+    "black",
+    "red",
+    "purple",
+    "tan",
+    "orange",
+    "pink",
+    "grey",
+    "silver",
+    "gold",
+]
+
+
+class BandIn(ApiModel):
+    id: uuid.UUID = Field(description="Generated on the device")
+    colour: BandColour
+    note: str | None = Field(None, min_length=1, description='e.g. "long"')
+
+
+class BandKindIn(ApiModel):
+    id: uuid.UUID = Field(description="Generated on the device")
+    name: str = Field(min_length=1)
+    bands: list[BandIn] = Field(description="Lightest first")
+
+    @field_validator("name")
+    @classmethod
+    def _tidy(cls, name: str) -> str:
+        if not name.strip():
+            raise ValueError("A set of bands needs a name")
+        return name.strip()
+
+
+class BandsIn(ApiModel):
+    """Every set as it should be now. Sets and bands left out are removed; sets already
+    logged with a band still show it."""
+
+    kinds: list[BandKindIn]
+
+
+class BandOut(BandIn):
+    removed: bool
+
+
+class BandKindOut(ApiModel):
+    id: uuid.UUID
+    name: str
+    removed: bool
+    bands: list[BandOut] = Field(description="Lightest first, removed ones included")
+
+
+class Bands(ApiModel):
+    kinds: list[BandKindOut] = Field(description="In order, removed ones included")
+
+
 # Sessions: workouts as performed. Written on the phone and uploaded as whole snapshots.
 
 
@@ -324,11 +394,14 @@ class SessionExerciseFields(ApiModel):
     tracks_duration: bool
     tracks_weight: bool
     tracks_distance: bool
+    tracks_band: bool = False
+    band_kind_id: uuid.UUID | None = Field(None, description="Which bands to choose from")
     target_reps: NonNegative | None = None
     target_reps_max: NonNegative | None = None
     target_duration_s: NonNegative | None = None
     target_weight: Weight | None = None
     target_weight_unit: WeightUnit | None = None
+    target_band_id: uuid.UUID | None = None
     sides: Sides
     lead_in_s: NonNegative
     switch_sides_s: NonNegative
@@ -361,6 +434,7 @@ class LastTime(ApiModel):
     duration_s: int | None
     weight: Weight | None
     weight_unit: WeightUnit | None
+    band_id: uuid.UUID | None = None
     completed_at: datetime
 
 
@@ -397,6 +471,7 @@ class SetLogIn(ApiModel):
     duration_s: NonNegative | None = None
     weight: Weight | None = Field(None, description="In weight_unit, as entered")
     weight_unit: WeightUnit | None = None
+    band_id: uuid.UUID | None = None
     completed_at: datetime
 
     @model_validator(mode="after")
@@ -484,8 +559,12 @@ class ProgressPoint(ApiModel):
     session_id: uuid.UUID
     started_at: datetime
     value: float = Field(
-        description="By the exercise's measure: weight (in weight_unit), seconds, or reps"
+        description="By the exercise's measure: weight (in weight_unit), seconds, reps, or for"
+        " a band its place in its set (1 = lightest)"
     )
+    band_id: uuid.UUID | None = Field(None, description="Measured by band: the best set's band")
+    reps: int | None = Field(None, description="Measured by band: the best set's reps")
+    duration_s: int | None = Field(None, description="Measured by band: the best set's hold")
 
 
 class ProgressPointDetail(ProgressPoint):
@@ -495,8 +574,9 @@ class ProgressPointDetail(ProgressPoint):
 class ExerciseProgress(ApiModel):
     exercise_id: uuid.UUID
     name: str
-    measure: Literal["weight", "duration", "reps"]
+    measure: Literal["weight", "band", "duration", "reps"]
     weight_unit: WeightUnit | None
+    band_assists: bool = Field(False, description="Measured by band: a lighter band is better")
     points: list[ProgressPoint] = Field(description="Oldest first")
 
 

@@ -146,11 +146,13 @@ class BlockExercise(UUIDPk, Timestamps, Base):
     tracks_duration: Mapped[bool] = mapped_column(server_default="false")
     tracks_weight: Mapped[bool] = mapped_column(server_default="false")
     tracks_distance: Mapped[bool] = mapped_column(server_default="false")
+    tracks_band: Mapped[bool] = mapped_column(server_default="false")
     target_reps: Mapped[int | None]
     target_reps_max: Mapped[int | None]
     target_duration_s: Mapped[int | None]
     target_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
     target_weight_unit: Mapped[WeightUnit | None] = mapped_column(weight_unit)
+    target_band_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("bands.id"), index=True)
     sides: Mapped[Sides] = mapped_column(sides, server_default="both_together")
     lead_in_s_override: Mapped[int | None]
     switch_sides_s_override: Mapped[int | None]
