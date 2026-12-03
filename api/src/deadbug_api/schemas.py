@@ -727,6 +727,7 @@ class TemplateIn(ApiModel):
 
 class ItemIn(PlannedFields):
     slot_id: uuid.UUID | None = None
+    run_item_id: uuid.UUID | None = Field(None, description="The running plan item it came from")
     skipped: bool = False
     moved_to: date | None = None
     moved_from: date | None = None
@@ -760,6 +761,58 @@ class DaysIn(ApiModel):
     days: list[DayIn] = Field(min_length=1, max_length=60)
 
 
+class RunItemIn(ApiModel):
+    """A run or ride on one day of one week of a running plan."""
+
+    week: int = Field(ge=0, le=103, description="0 = the plan's first week")
+    weekday: int = Field(ge=0, le=6, description="0 = Monday … 6 = Sunday")
+    kind: Literal["running", "cycling"]
+    target_distance_m: float | None = Field(None, gt=0)
+    target_duration_s: int | None = Field(None, gt=0, le=7 * 24 * 3600)
+
+    @model_validator(mode="after")
+    def _one_target(self) -> Self:
+        if self.target_distance_m and self.target_duration_s:
+            raise ValueError("A target is a distance or a time, not both")
+        return self
+
+
+class RunItemOut(RunItemIn):
+    id: uuid.UUID
+    position: int
+    active_from: date
+    active_until: date | None
+
+
+class RunPlanIn(ApiModel):
+    starting: date = Field(
+        description="Your today: changes apply from this day; earlier days keep the old plan"
+    )
+    name: str = Field(min_length=1, max_length=100)
+    starts_on: date = Field(description="A Monday")
+    weeks: int = Field(ge=1, le=104)
+    items: list[RunItemIn] = Field(max_length=2000)
+
+    @model_validator(mode="after")
+    def _fits(self) -> Self:
+        if self.starts_on.weekday() != 0:
+            raise ValueError("A plan starts on a Monday")
+        if any(i.week >= self.weeks for i in self.items):
+            raise ValueError("An item is after the plan's last week")
+        return self
+
+
+class RunPlanOut(ApiModel):
+    id: uuid.UUID
+    name: str
+    starts_on: date
+    weeks: int
+    items: list[RunItemOut] = Field(
+        description="Every version, with the days each applies; order by week, weekday"
+    )
+
+
 class Schedule(ApiModel):
     slots: list[SlotOut] = Field(description="Template slots in force on or after `from`")
     days: list[DayOut] = Field(description="Days changed by hand, on or after `from`")
+    run_plans: list[RunPlanOut] = Field(default=[], description="Every running plan")

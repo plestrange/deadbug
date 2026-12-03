@@ -1,4 +1,4 @@
-"""The Plan tab: a weekly template, and days changed by hand.
+"""The Plan tab: a weekly template, running plans, and days changed by hand.
 
 The phone fills upcoming days from the template and works out what's done; the API
 only stores the plan. Dates are the phone's local dates.
@@ -6,7 +6,7 @@ only stores the plan. Dates are the phone's local dates.
 
 import uuid
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -14,7 +14,15 @@ from sqlalchemy import func, or_, select, update
 
 from deadbug_api import schemas
 from deadbug_api.deps import CurrentUser, Db
-from deadbug_api.models import ScheduleDay, ScheduleItem, ScheduleSlot, User, Workout
+from deadbug_api.models import (
+    RunPlan,
+    RunPlanItem,
+    ScheduleDay,
+    ScheduleItem,
+    ScheduleSlot,
+    User,
+    Workout,
+)
 
 router = APIRouter(prefix="/schedule", tags=["schedule"])
 
@@ -127,6 +135,7 @@ def get_schedule(
             schemas.DayOut(date=d.date, items=[_item_out(i, workouts) for i in items[d.id]])
             for d in days
         ],
+        run_plans=_run_plans_out(db, user),
     )
 
 
@@ -193,6 +202,17 @@ def save_days(db: Db, user: CurrentUser, body: schemas.DaysIn) -> list[schemas.D
         )
         if mine != slot_ids:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Template slot not found")
+    run_item_ids = {i.run_item_id for d in body.days for i in d.items or [] if i.run_item_id}
+    if run_item_ids:
+        mine = set(
+            db.scalars(
+                select(RunPlanItem.id)
+                .join(RunPlan, RunPlan.id == RunPlanItem.plan_id)
+                .where(RunPlanItem.id.in_(run_item_ids), RunPlan.user_id == user.id)
+            )
+        )
+        if mine != run_item_ids:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Running plan item not found")
 
     existing = {
         d.date: d
@@ -235,3 +255,136 @@ def save_days(db: Db, user: CurrentUser, body: schemas.DaysIn) -> list[schemas.D
     return [
         schemas.DayOut(date=d, items=[_item_out(i, workouts) for i in rows]) for d, rows in saved
     ]
+
+
+# Running plans
+
+
+def _run_plans_out(db: Db, user: User, only: uuid.UUID | None = None) -> list[schemas.RunPlanOut]:
+    query = select(RunPlan).where(RunPlan.user_id == user.id, RunPlan.deleted_at.is_(None))
+    if only is not None:
+        query = query.where(RunPlan.id == only)
+    plans = db.scalars(query.order_by(RunPlan.starts_on)).all()
+    items: dict[uuid.UUID, list[RunPlanItem]] = {p.id: [] for p in plans}
+    if plans:
+        for item in db.scalars(
+            select(RunPlanItem)
+            .where(RunPlanItem.plan_id.in_(items), RunPlanItem.deleted_at.is_(None))
+            .order_by(
+                RunPlanItem.active_from,
+                RunPlanItem.week,
+                RunPlanItem.weekday,
+                RunPlanItem.position,
+            )
+        ):
+            items[item.plan_id].append(item)
+    return [
+        schemas.RunPlanOut(
+            id=p.id,
+            name=p.name,
+            starts_on=p.starts_on,
+            weeks=p.weeks,
+            items=[schemas.RunItemOut.model_validate(i, from_attributes=True) for i in items[p.id]],
+        )
+        for p in plans
+    ]
+
+
+def _ends_on(starts_on: date, weeks: int) -> date:
+    """The day after the plan's last day."""
+    return starts_on + timedelta(weeks=weeks)
+
+
+@router.put("/run-plans/{plan_id}")
+def save_run_plan(
+    db: Db, user: CurrentUser, plan_id: uuid.UUID, body: schemas.RunPlanIn
+) -> schemas.RunPlanOut:
+    """Create a running plan, or replace one's weeks from `starting` on. Days before
+    `starting` keep what they were planned as; days changed by hand keep their own
+    items."""
+    plan = db.get(RunPlan, plan_id)
+    if plan is not None and (plan.user_id != user.id or plan.deleted_at is not None):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Running plan not found")
+    if plan is not None and plan.starts_on < body.starting:
+        if body.starts_on != plan.starts_on:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "A plan that's started keeps its start"
+            )
+        # Weeks already under way can't be taken off.
+        under_way = (body.starting - plan.starts_on).days // 7 + 1
+        if body.weeks < min(under_way, plan.weeks):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Weeks already under way can't be removed"
+            )
+
+    ends_on = _ends_on(body.starts_on, body.weeks)
+    for other in db.scalars(
+        select(RunPlan).where(
+            RunPlan.user_id == user.id, RunPlan.deleted_at.is_(None), RunPlan.id != plan_id
+        )
+    ):
+        if other.starts_on < ends_on and body.starts_on < _ends_on(other.starts_on, other.weeks):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"It would overlap \u201c{other.name}\u201d, which starts {other.starts_on:%-d %b}",
+            )
+
+    if plan is None:
+        plan = RunPlan(id=plan_id, user_id=user.id)
+        db.add(plan)
+    plan.name = body.name.strip()
+    plan.starts_on = body.starts_on
+    plan.weeks = body.weeks
+    db.flush()
+
+    # Items that would only have started on or after `starting` never apply.
+    db.execute(
+        update(RunPlanItem)
+        .where(
+            RunPlanItem.plan_id == plan.id,
+            RunPlanItem.deleted_at.is_(None),
+            RunPlanItem.active_from >= body.starting,
+        )
+        .values(deleted_at=func.now(), updated_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+    db.execute(
+        update(RunPlanItem)
+        .where(
+            RunPlanItem.plan_id == plan.id,
+            RunPlanItem.deleted_at.is_(None),
+            or_(RunPlanItem.active_until.is_(None), RunPlanItem.active_until > body.starting),
+        )
+        .values(active_until=body.starting, updated_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+    positions: dict[tuple[int, int], int] = {}
+    for item in body.items:
+        key = (item.week, item.weekday)
+        positions[key] = positions.get(key, -1) + 1
+        db.add(
+            RunPlanItem(
+                plan_id=plan.id,
+                position=positions[key],
+                active_from=body.starting,
+                **item.model_dump(),
+            )
+        )
+    db.commit()
+    return _run_plans_out(db, user, only=plan.id)[0]
+
+
+@router.delete("/run-plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_run_plan(db: Db, user: CurrentUser, plan_id: uuid.UUID) -> None:
+    """Delete a running plan. Its runs come off the Plan tab; runs done stay in History."""
+    plan = db.get(RunPlan, plan_id)
+    if plan is None or plan.user_id != user.id or plan.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Running plan not found")
+    plan.deleted_at = func.now()
+    db.execute(
+        update(RunPlanItem)
+        .where(RunPlanItem.plan_id == plan.id, RunPlanItem.deleted_at.is_(None))
+        .values(deleted_at=func.now(), updated_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
