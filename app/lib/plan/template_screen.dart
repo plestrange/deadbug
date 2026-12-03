@@ -7,6 +7,7 @@ import 'plan.dart';
 import 'plan_pickers.dart';
 import 'plan_providers.dart';
 import 'reminders.dart';
+import 'run_plan_screen.dart' show dayMonth;
 
 /// The usual week: what's planned on each weekday. Saving applies it from
 /// today; days you've changed by hand keep their changes.
@@ -108,6 +109,8 @@ class _TemplateScreenState extends ConsumerState<TemplateScreen> {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final unit = ref.watch(distanceUnitProvider).value ?? 'km';
+    // Running plans place runs and rides from the first one's start.
+    final cardioOff = schedule.value?.templateCardioOff(today) ?? false;
     return PopScope(
       canPop: !_changed,
       onPopInvokedWithResult: (popped, _) async {
@@ -149,6 +152,22 @@ class _TemplateScreenState extends ConsumerState<TemplateScreen> {
                           ),
                         ),
                       ),
+                      if (schedule.value?.runPlans.firstOrNull
+                          case final first?)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8, bottom: 4),
+                          child: Text(
+                            first.startsOn.isAfter(today)
+                                ? 'From ${dayMonth(first.startsOn)}, '
+                                      'your running plans place runs and rides; '
+                                      'the ones here stop then.'
+                                : 'Your running plans place runs and rides, so '
+                                      'the ones here are off.',
+                            style: text.bodyMedium?.copyWith(
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ),
                       const _ReminderTile(),
                       for (final weekday in order) ...[
                         Row(
@@ -183,33 +202,38 @@ class _TemplateScreenState extends ConsumerState<TemplateScreen> {
                                 bottom: 8,
                                 right: 8,
                               ),
-                              child: Card(
-                                margin: EdgeInsets.zero,
-                                child: ListTile(
-                                  leading: Icon(switch (e.planned.kind) {
-                                    PlanKind.workout => Icons.fitness_center,
-                                    PlanKind.running => Icons.directions_run,
-                                    PlanKind.cycling => Icons.directions_bike,
-                                  }),
-                                  title: Text(e.planned.name),
-                                  subtitle: switch (e.planned) {
-                                    Planned(isWorkout: true, :final workout)
-                                        when workout!.archived =>
-                                      const Text('Archived'),
-                                    Planned(isWorkout: false) => Text(
-                                      e.planned.target(unit) ??
-                                          'No target · tap to set one',
+                              child: Opacity(
+                                opacity: cardioOff && !e.planned.isWorkout
+                                    ? 0.55
+                                    : 1,
+                                child: Card(
+                                  margin: EdgeInsets.zero,
+                                  child: ListTile(
+                                    leading: Icon(switch (e.planned.kind) {
+                                      PlanKind.workout => Icons.fitness_center,
+                                      PlanKind.running => Icons.directions_run,
+                                      PlanKind.cycling => Icons.directions_bike,
+                                    }),
+                                    title: Text(e.planned.name),
+                                    subtitle: switch (e.planned) {
+                                      Planned(isWorkout: true, :final workout)
+                                          when workout!.archived =>
+                                        const Text('Archived'),
+                                      Planned(isWorkout: false) => Text(
+                                        e.planned.target(unit) ??
+                                            'No target · tap to set one',
+                                      ),
+                                      _ => null,
+                                    },
+                                    onTap: e.planned.isWorkout
+                                        ? null
+                                        : () => _changeTarget(i),
+                                    trailing: IconButton(
+                                      tooltip: 'Remove',
+                                      icon: const Icon(Icons.close),
+                                      onPressed: () =>
+                                          _edit((list) => list.removeAt(i)),
                                     ),
-                                    _ => null,
-                                  },
-                                  onTap: e.planned.isWorkout
-                                      ? null
-                                      : () => _changeTarget(i),
-                                  trailing: IconButton(
-                                    tooltip: 'Remove',
-                                    icon: const Icon(Icons.close),
-                                    onPressed: () =>
-                                        _edit((list) => list.removeAt(i)),
                                   ),
                                 ),
                               ),

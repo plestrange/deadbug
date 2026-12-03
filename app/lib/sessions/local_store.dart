@@ -20,6 +20,7 @@ class LocalStore {
   static const _exercisesKey = 'exercises';
   static const _scheduleKey = 'schedule';
   static const _bandsKey = 'bands';
+  static const _noRunPlanDismissedKey = 'no_run_plan_dismissed';
 
   Future<Map<String, dynamic>?> _read(String key) async {
     final text = await _prefs.getString(key);
@@ -81,6 +82,13 @@ class LocalStore {
 
   Future<void> saveSchedule(Map<String, dynamic> schedule) =>
       _write(_scheduleKey, schedule);
+
+  /// The ended running plan whose "No running plan" notice was dismissed.
+  Future<String?> noRunPlanDismissed() =>
+      _prefs.getString(_noRunPlanDismissedKey);
+
+  Future<void> saveNoRunPlanDismissed(String planId) =>
+      _prefs.setString(_noRunPlanDismissedKey, planId);
 
   /// Your sets of bands, as the API last sent them.
   Future<Map<String, dynamic>?> bands() => _read(_bandsKey);
