@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../bands/bands.dart';
+import '../screens/account_menu.dart';
 import '../screens/common.dart';
 import 'progress.dart';
 
@@ -15,7 +16,10 @@ class ProgressScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(progressProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Progress')),
+      appBar: AppBar(
+        title: const Text('Progress'),
+        actions: const [AccountMenu()],
+      ),
       body: AsyncBody(
         value: progress,
         onRetry: () => ref.invalidate(progressProvider),

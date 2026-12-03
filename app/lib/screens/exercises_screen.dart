@@ -6,6 +6,7 @@ import '../models/exercise.dart';
 import '../progress/progress.dart';
 import '../progress/progress_screen.dart' show Sparkline;
 import '../providers.dart';
+import 'account_menu.dart';
 import 'common.dart';
 
 /// A filter chip: everything, what you've logged, your own, or a muscle.
@@ -69,7 +70,10 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
         p.exerciseId: p,
     };
     return Scaffold(
-      appBar: AppBar(title: const Text('Exercises')),
+      appBar: AppBar(
+        title: const Text('Exercises'),
+        actions: const [AccountMenu()],
+      ),
       body: Column(
         children: [
           Padding(
