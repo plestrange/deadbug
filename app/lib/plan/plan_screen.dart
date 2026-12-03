@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../activities/activity.dart';
 import '../history/history.dart';
 import '../providers.dart';
+import '../screens/account_menu.dart';
 import '../screens/common.dart';
 import '../screens/workout_screen.dart' show startWorkout;
 import '../sessions/session_repository.dart' show unfinishedSessionsProvider;
@@ -33,7 +34,7 @@ class PlanScreen extends ConsumerWidget {
             icon: const Icon(Icons.event_repeat),
             label: const Text('Weekly plan'),
           ),
-          const SizedBox(width: 8),
+          const AccountMenu(),
         ],
       ),
       body: AsyncBody(

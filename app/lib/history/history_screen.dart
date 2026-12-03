@@ -10,6 +10,7 @@ import '../api/api_client.dart';
 import '../cardio/cardio.dart' show formatTotalTime;
 import '../cardio/cardio_screen.dart' show CardioTotals;
 import '../providers.dart';
+import '../screens/account_menu.dart';
 import '../screens/common.dart';
 import '../theme.dart';
 import 'history.dart';
@@ -113,7 +114,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         final wide = constraints.maxWidth >= _wideWidth;
         final view = _view ?? (wide ? HistoryView.calendar : HistoryView.list);
         return Scaffold(
-          appBar: AppBar(title: const Text('History')),
+          appBar: AppBar(
+            title: const Text('History'),
+            actions: const [AccountMenu()],
+          ),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: _add,
             icon: const Icon(Icons.add),
