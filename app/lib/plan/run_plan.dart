@@ -8,7 +8,7 @@ library;
 import '../history/history.dart' show dayOf;
 import 'plan.dart';
 
-/// One week: seven days (Monday first), each with its runs and rides.
+/// One week: seven days (Sunday first), each with its runs and rides.
 typedef RunWeek = List<List<Planned>>;
 
 RunWeek emptyWeek() => [for (var d = 0; d < 7; d++) <Planned>[]];
@@ -17,14 +17,12 @@ RunWeek copyWeek(RunWeek week) => [
   for (final day in week) [...day],
 ];
 
-/// The Monday on or after [day].
-DateTime mondayOnOrAfter(DateTime day) {
+/// The Sunday on or after [day]. Running plans' weeks run Sunday to
+/// Saturday.
+DateTime sundayOnOrAfter(DateTime day) {
   day = dayOf(day);
-  return addDays(day, (8 - day.weekday) % 7);
+  return addDays(day, (7 - day.weekday % 7) % 7);
 }
-
-/// The Monday of [day]'s week.
-DateTime mondayOf(DateTime day) => addDays(dayOf(day), 1 - day.weekday);
 
 /// A running plan being edited.
 class RunPlanDraft {
@@ -101,7 +99,7 @@ class RunPlanDraft {
   final String id;
   String name;
 
-  /// A Monday. Only a plan that hasn't started can move.
+  /// A Sunday. Only a plan that hasn't started can move.
   DateTime startsOn;
   final List<RunWeek> weeks;
   final DateTime today;
@@ -178,10 +176,10 @@ class RunPlanDraft {
   };
 }
 
-/// Where a new plan starts: next Monday (or today, if it's Monday), and
+/// Where a new plan starts: next Sunday (or today, if it's Sunday), and
 /// after any plan that's on or coming up.
 DateTime nextPlanStart(Schedule schedule, DateTime today) {
-  var start = mondayOnOrAfter(today);
+  var start = sundayOnOrAfter(today);
   for (final p in schedule.runPlans) {
     if (p.endsOn.isAfter(start)) start = p.endsOn;
   }

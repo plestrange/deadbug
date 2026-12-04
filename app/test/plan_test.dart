@@ -502,6 +502,16 @@ void main() {
       );
     });
 
+    test('not one ended early: you\'re done with it for the day', () {
+      final early = history(
+        sessions: [session('knee', mon.add(const Duration(hours: 7)), done: 4)],
+      );
+      expect(
+        nextWorkoutToday(twoToday, early, today: mon, justDone: 'legs-2'),
+        isNull,
+      );
+    });
+
     test('not one already finished, or anything on a day without more', () {
       final done = history(
         sessions: [session('knee', mon.add(const Duration(hours: 7)))],

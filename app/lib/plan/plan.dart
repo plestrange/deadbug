@@ -144,7 +144,7 @@ class Slot {
 
   final String id;
 
-  /// 0 = Monday … 6 = Sunday.
+  /// The day of the plan's week: 0 = Sunday … 6 = Saturday.
   final int weekday;
   final int position;
   final Planned planned;
@@ -271,7 +271,7 @@ class RunItem {
   /// 0 = the plan's first week.
   final int week;
 
-  /// 0 = Monday … 6 = Sunday.
+  /// The day of the plan's week: 0 = Sunday … 6 = Saturday.
   final int weekday;
   final int position;
   final Planned planned;
@@ -319,7 +319,7 @@ class RunPlan {
   final String id;
   final String name;
 
-  /// A Monday.
+  /// A Sunday.
   final DateTime startsOn;
   final int weeks;
 
@@ -329,7 +329,7 @@ class RunPlan {
   /// The day after its last day.
   DateTime get endsOn => addDays(startsOn, 7 * weeks);
 
-  /// Its last day, a Sunday.
+  /// Its last day, a Saturday.
   DateTime get lastDay => addDays(endsOn, -1);
 
   bool covers(DateTime day) =>
@@ -340,7 +340,7 @@ class RunPlan {
 
   int _daysFrom(DateTime day) => daysBetween(startsOn, day);
 
-  /// The Monday of [week].
+  /// The Sunday [week] starts on.
   DateTime weekStart(int week) => addDays(startsOn, 7 * week);
 
   /// What's planned on [day], in order.
@@ -350,7 +350,9 @@ class RunPlan {
     final week = weekOf(day);
     return [
       for (final i in items)
-        if (i.week == week && i.weekday == day.weekday - 1 && i.activeOn(day))
+        if (i.week == week &&
+            i.weekday == daysBetween(weekStart(week), day) &&
+            i.activeOn(day))
           i,
     ]..sort((a, b) => a.position.compareTo(b.position));
   }
@@ -902,7 +904,7 @@ PlannedWorkout? nextWorkoutToday(
     if (w != null &&
         !w.archived &&
         !w.matches(justDone) &&
-        (e.state == ItemState.planned || e.state == ItemState.partial)) {
+        e.state == ItemState.planned) {
       return w;
     }
   }

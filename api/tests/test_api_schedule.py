@@ -195,7 +195,7 @@ def run_plan(
     plan_id: str,
     starting: str,
     *items: dict[str, Any],
-    starts_on: str = "2026-12-07",
+    starts_on: str = "2026-12-06",
     weeks: int = 4,
     name: str = "Base build",
     expect: int = 200,
@@ -229,7 +229,7 @@ def test_a_running_plan_lays_out_each_week(client: TestClient) -> None:
         cell(1, MON, target_duration_s=1800),
     )
     assert plan["id"] == PLAN
-    assert (plan["name"], plan["starts_on"], plan["weeks"]) == ("Base build", "2026-12-07", 4)
+    assert (plan["name"], plan["starts_on"], plan["weeks"]) == ("Base build", "2026-12-06", 4)
     assert [(i["week"], i["weekday"], i["position"], i["kind"]) for i in plan["items"]] == [
         (0, TUE, 0, "running"),
         (0, 5, 0, "running"),
@@ -263,6 +263,7 @@ def test_editing_a_plan_keeps_earlier_days(client: TestClient) -> None:
 
 def test_running_plan_rules(client: TestClient) -> None:
     run_plan(client, PLAN, "2026-12-03", starts_on="2026-12-08", expect=422)  # a Tuesday
+    run_plan(client, PLAN, "2026-12-03", starts_on="2026-12-07", expect=422)  # a Monday
     run_plan(client, PLAN, "2026-12-03", cell(4, MON), weeks=4, expect=422)  # after the end
     run_plan(
         client,
@@ -273,16 +274,16 @@ def test_running_plan_rules(client: TestClient) -> None:
     )
     run_plan(client, PLAN, "2026-12-03", {"week": 0, "weekday": 0, "kind": "workout"}, expect=422)
 
-    run_plan(client, PLAN, "2026-12-03", weeks=4)  # 7 Dec to 3 Jan
-    # Another can't overlap it, but can start the Monday after.
-    clash = run_plan(client, NEXT, "2026-12-03", starts_on="2026-12-28", expect=409)
+    run_plan(client, PLAN, "2026-12-03", weeks=4)  # 6 Dec to 2 Jan
+    # Another can't overlap it, but can start the Sunday after.
+    clash = run_plan(client, NEXT, "2026-12-03", starts_on="2026-12-27", expect=409)
     assert "Base build" in clash["detail"]
-    run_plan(client, NEXT, "2026-12-03", starts_on="2027-01-04")
+    run_plan(client, NEXT, "2026-12-03", starts_on="2027-01-03")
     # Nor can this one grow into the next.
     run_plan(client, PLAN, "2026-12-03", weeks=5, expect=409)
 
     # Once it's started, its start stays and weeks under way stay.
-    run_plan(client, PLAN, "2026-12-16", starts_on="2026-11-30", expect=422)
+    run_plan(client, PLAN, "2026-12-16", starts_on="2026-11-29", expect=422)
     run_plan(client, PLAN, "2026-12-16", weeks=1, expect=422)  # week 2 is under way
     run_plan(client, PLAN, "2026-12-16", weeks=2)
 

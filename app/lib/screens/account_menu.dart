@@ -18,6 +18,7 @@ class AccountMenu extends ConsumerWidget {
   static const _timers = 'timers';
   static const _bands = 'bands';
   static const _healthConnect = 'health-connect';
+  static const _errors = 'errors';
 
   /// Save the account's weight unit, on every device: weights are shown in
   /// it, and new ones start in it. Each weight keeps the unit it was
@@ -70,6 +71,7 @@ class AccountMenu extends ConsumerWidget {
         _signOut => signOut(),
         _timers => context.push('/workouts/timers'),
         _bands => context.push('/bands'),
+        _errors => context.push('/errors'),
         'lb' || 'kg' || 'mi' || 'km' => _setUnit(context, ref, value),
         _healthConnect => connectHealthConnect(context, ref),
         _ =>
@@ -126,6 +128,7 @@ class AccountMenu extends ConsumerWidget {
               connected ? 'Health Connect connected' : 'Connect Health Connect',
             ),
           ),
+        const PopupMenuItem(value: _errors, child: Text('Error log')),
         if (email != null) ...[
           const PopupMenuDivider(),
           const PopupMenuItem(value: _signOut, child: Text('Sign out')),
