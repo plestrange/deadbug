@@ -902,7 +902,7 @@ PlannedWorkout? nextWorkoutToday(
     if (w != null &&
         !w.archived &&
         !w.matches(justDone) &&
-        (e.state == ItemState.planned || e.state == ItemState.partial)) {
+        e.state == ItemState.planned) {
       return w;
     }
   }

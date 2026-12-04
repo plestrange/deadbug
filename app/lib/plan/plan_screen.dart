@@ -548,12 +548,17 @@ class _ItemTile extends ConsumerWidget {
   PlanItem get item => entry.item;
   Planned get planned => entry.item.planned;
 
-  bool get _canStart =>
+  bool get _startable =>
       planned.isWorkout &&
       !planned.workout!.archived &&
       planned.workout!.versionIds.isNotEmpty &&
-      entry.day == today &&
-      (entry.state == ItemState.planned || entry.state == ItemState.partial);
+      entry.day == today;
+
+  /// Still to do today: the Start (or Resume) button.
+  bool get _canStart => _startable && entry.state == ItemState.planned;
+
+  /// Ended early today: done with it, but it can be done again from the menu.
+  bool get _canStartAgain => _startable && entry.state == ItemState.partial;
 
   String? _detail(String unit) {
     final target = planned.target(unit);
@@ -604,6 +609,12 @@ class _ItemTile extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.play_arrow),
                 title: const Text('Start'),
+                onTap: () => Navigator.pop(context, 'start'),
+              ),
+            if (_canStartAgain)
+              ListTile(
+                leading: const Icon(Icons.replay),
+                title: const Text('Start again'),
                 onTap: () => Navigator.pop(context, 'start'),
               ),
             if (!moved)
