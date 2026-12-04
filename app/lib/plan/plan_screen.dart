@@ -323,7 +323,7 @@ class _RunPlanStrip extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        'Ends ${today == current.lastDay ? 'today' : 'Sun'} · '
+                        'Ends ${today == current.lastDay ? 'today' : 'Sat'} · '
                         'no runs are planned after it',
                         style: text.bodyMedium,
                       ),

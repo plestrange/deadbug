@@ -765,7 +765,7 @@ class RunItemIn(ApiModel):
     """A run or ride on one day of one week of a running plan."""
 
     week: int = Field(ge=0, le=103, description="0 = the plan's first week")
-    weekday: int = Field(ge=0, le=6, description="0 = Monday … 6 = Sunday")
+    weekday: int = Field(ge=0, le=6, description="0 = Sunday … 6 = Saturday")
     kind: Literal["running", "cycling"]
     target_distance_m: float | None = Field(None, gt=0)
     target_duration_s: int | None = Field(None, gt=0, le=7 * 24 * 3600)
@@ -789,14 +789,14 @@ class RunPlanIn(ApiModel):
         description="Your today: changes apply from this day; earlier days keep the old plan"
     )
     name: str = Field(min_length=1, max_length=100)
-    starts_on: date = Field(description="A Monday")
+    starts_on: date = Field(description="A Sunday")
     weeks: int = Field(ge=1, le=104)
     items: list[RunItemIn] = Field(max_length=2000)
 
     @model_validator(mode="after")
     def _fits(self) -> Self:
-        if self.starts_on.weekday() != 0:
-            raise ValueError("A plan starts on a Monday")
+        if self.starts_on.weekday() != 6:
+            raise ValueError("A plan starts on a Sunday")
         if any(i.week >= self.weeks for i in self.items):
             raise ValueError("An item is after the plan's last week")
         return self

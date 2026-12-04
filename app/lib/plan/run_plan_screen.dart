@@ -18,17 +18,17 @@ const _months = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
-const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /// e.g. "7 Dec"
 String dayMonth(DateTime d) => '${d.day} ${_months[d.month - 1]}';
 
 /// e.g. "7–13 Dec", "28 Dec – 3 Jan"
-String weekRange(DateTime monday) {
-  final sunday = addDays(monday, 6);
-  return monday.month == sunday.month
-      ? '${monday.day}–${dayMonth(sunday)}'
-      : '${dayMonth(monday)} – ${dayMonth(sunday)}';
+String weekRange(DateTime first) {
+  final last = addDays(first, 6);
+  return first.month == last.month
+      ? '${first.day}–${dayMonth(last)}'
+      : '${dayMonth(first)} – ${dayMonth(last)}';
 }
 
 /// e.g. "7 Dec – 3 Jan · 4 weeks"
@@ -285,14 +285,14 @@ class _RunPlanEditorScreenState extends ConsumerState<RunPlanEditorScreen> {
 
   Future<void> _pickStart() async {
     final draft = _draft!;
-    final first = mondayOnOrAfter(draft.today);
+    final first = sundayOnOrAfter(draft.today);
     final picked = await showDatePicker(
       context: context,
       initialDate: draft.startsOn.isBefore(first) ? first : draft.startsOn,
       firstDate: first,
       lastDate: addDays(draft.today, 366),
-      selectableDayPredicate: (d) => d.weekday == DateTime.monday,
-      helpText: 'Starts on a Monday',
+      selectableDayPredicate: (d) => d.weekday == DateTime.sunday,
+      helpText: 'Starts on a Sunday',
     );
     if (picked != null) _edit((d) => d.startsOn = picked);
   }

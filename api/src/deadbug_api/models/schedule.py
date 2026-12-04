@@ -112,12 +112,12 @@ class RunPlan(UUIDPk, Timestamps, Base):
     __table_args__ = (
         Index("ix_run_plans_user_id", "user_id"),
         CheckConstraint("weeks BETWEEN 1 AND 104", name="weeks_in_range"),
-        CheckConstraint("extract(isodow FROM starts_on) = 1", name="starts_on_monday"),
+        CheckConstraint("extract(isodow FROM starts_on) = 7", name="starts_on_sunday"),
     )
 
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     name: Mapped[str] = mapped_column(Text)
-    # Always a Monday; week 0 runs from here.
+    # Always a Sunday; week 0 runs from here, weeks Sunday to Saturday.
     starts_on: Mapped[date] = mapped_column(Date)
     weeks: Mapped[int]
 
@@ -143,7 +143,7 @@ class RunPlanItem(UUIDPk, Timestamps, Base):
     plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("run_plans.id"), index=True)
     # 0 = the plan's first week.
     week: Mapped[int]
-    # 0 = Monday … 6 = Sunday.
+    # The day of the plan's week: 0 = Sunday … 6 = Saturday.
     weekday: Mapped[int]
     position: Mapped[int]
     kind: Mapped[str] = mapped_column(Text)
