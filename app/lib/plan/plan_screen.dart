@@ -13,6 +13,8 @@ import '../theme.dart';
 import 'plan.dart';
 import 'plan_pickers.dart';
 import 'plan_providers.dart';
+import 'run_plan.dart';
+import 'run_plan_screen.dart';
 
 /// What's planned, today first, then each day after it for as far as you
 /// scroll; anything missed in the last few days is offered at the top.
@@ -29,6 +31,11 @@ class PlanScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Plan'),
         actions: [
+          IconButton(
+            tooltip: 'Running plans',
+            onPressed: () => context.go('/plan/running'),
+            icon: const Icon(Icons.directions_run),
+          ),
           TextButton.icon(
             onPressed: () => context.go('/plan/template'),
             icon: const Icon(Icons.event_repeat),
@@ -63,6 +70,7 @@ class PlanScreen extends ConsumerWidget {
                     0 => Column(
                       children: [
                         if (!s.hasTemplate) const _SetUpWeek(),
+                        _RunPlanStrip(schedule: s, today: today),
                         if (missed.isNotEmpty)
                           _MissedCard(missed: missed, today: today),
                       ],
@@ -162,6 +170,172 @@ class _SetUpWeek extends StatelessWidget {
               icon: const Icon(Icons.event_repeat),
               label: const Text('Set up weekly plan'),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The running plan on now, with "Insert a week"; or, in its last week or
+/// once it's over, a nudge to set up the next one.
+class _RunPlanStrip extends ConsumerWidget {
+  const _RunPlanStrip({required this.schedule, required this.today});
+
+  final Schedule schedule;
+  final DateTime today;
+
+  Future<void> _insertWeek(
+    BuildContext context,
+    WidgetRef ref,
+    RunPlan plan,
+  ) async {
+    final draft = RunPlanDraft.edit(plan, today: today);
+    final at = draft.currentWeek!;
+    final copy = await askInsertWeek(context, at);
+    if (copy == null || !context.mounted) return;
+    draft.insertWeek(at, copyPrevious: copy);
+    final error = await ref.read(scheduleProvider.notifier).saveRunPlan(draft);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error ??
+                'Week ${at + 1} on moves back a week: ${plan.name} now ends '
+                    '${_shortDate(addDays(draft.endsOn, -1))}.',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final current = schedule.runPlanOn(today);
+    final notice = runPlanNotice(schedule, today);
+    final dismissed = ref.watch(noRunPlanDismissedProvider);
+    if (current == null) {
+      if (notice is! PlanEnded ||
+          !dismissed.hasValue ||
+          dismissed.value == notice.plan.id) {
+        return const SizedBox.shrink();
+      }
+      return Card(
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        color: scheme.surfaceContainerHigh,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('No running plan', style: text.titleSmall),
+              Text(
+                '${notice.plan.name} ended '
+                '${_shortDate(notice.plan.lastDay)}, so no runs are planned.',
+                style: text.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    style: _compact,
+                    onPressed: () => ref
+                        .read(noRunPlanDismissedProvider.notifier)
+                        .dismiss(notice.plan.id),
+                    child: const Text('Dismiss'),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton.tonal(
+                    style: _compact,
+                    onPressed: () => newRunPlan(context, schedule),
+                    child: const Text('Set up a plan'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final ending = notice is PlanEnding;
+    final week = current.weekOf(today);
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      color: ending ? scheme.surfaceContainerHigh : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.directions_run,
+                  size: 20,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: current.name, style: text.titleSmall),
+                        TextSpan(
+                          text: '  Week ${week + 1} of ${current.weeks}',
+                          style: text.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Running plan',
+                  onSelected: (a) => switch (a) {
+                    'edit' => context.go('/plan/running/${current.id}'),
+                    'insert' => _insertWeek(context, ref, current),
+                    _ => context.go('/plan/running'),
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'edit', child: Text('Edit plan')),
+                    PopupMenuItem(
+                      value: 'insert',
+                      child: Text('Lost a week? Insert a week'),
+                    ),
+                    PopupMenuItem(
+                      value: 'all',
+                      child: Text('All running plans'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (ending)
+              Padding(
+                padding: const EdgeInsets.only(right: 8, bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Ends ${today == current.lastDay ? 'today' : 'Sun'} · '
+                        'no runs are planned after it',
+                        style: text.bodyMedium,
+                      ),
+                    ),
+                    FilledButton.tonal(
+                      style: _compact,
+                      onPressed: () => newRunPlan(context, schedule),
+                      child: const Text('Set up next plan'),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -313,7 +487,7 @@ class _DaySection extends ConsumerWidget {
               ),
               if (changed)
                 PopupMenuButton<String>(
-                  tooltip: 'Changed from your weekly plan',
+                  tooltip: 'Changed by hand',
                   icon: Icon(
                     Icons.edit_calendar_outlined,
                     size: 20,
@@ -322,7 +496,7 @@ class _DaySection extends ConsumerWidget {
                   itemBuilder: (context) => const [
                     PopupMenuItem(
                       value: 'reset',
-                      child: Text('Back to weekly plan'),
+                      child: Text('Undo changes to this day'),
                     ),
                   ],
                   onSelected: (_) => _change(context, ref, {day.day: null}),
@@ -418,7 +592,7 @@ class _ItemTile extends ConsumerWidget {
   Future<void> _actions(BuildContext context, WidgetRef ref) async {
     final skipped = entry.state == ItemState.skipped;
     final moved = entry.state == ItemState.moved;
-    final oneOff = item.slotId == null && item.movedFrom == null;
+    final oneOff = !item.fromPlan && item.movedFrom == null;
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,

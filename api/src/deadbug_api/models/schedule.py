@@ -90,6 +90,8 @@ class ScheduleItem(UUIDPk, Timestamps, Base):
     target_duration_s: Mapped[int | None]
     # The template slot it came from, if any.
     slot_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("schedule_slots.id"))
+    # Or the running plan item.
+    run_item_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("run_plan_items.id"))
     # Skipped: stays listed, faded, so it can be brought back.
     skipped: Mapped[bool] = mapped_column(server_default="false")
     # Moved to another day (it's listed there, with moved_from set).
@@ -97,3 +99,55 @@ class ScheduleItem(UUIDPk, Timestamps, Base):
     moved_from: Mapped[date | None] = mapped_column(Date)
     # Missed, and you said not to offer it again.
     dismissed: Mapped[bool] = mapped_column(server_default="false")
+
+
+class RunPlan(UUIDPk, Timestamps, Base):
+    """A running plan: weeks of runs and rides, each week laid out on its own.
+
+    While one is on, it places the runs and rides; the weekly template's are off from
+    the first plan's start on. Plans don't overlap.
+    """
+
+    __tablename__ = "run_plans"
+    __table_args__ = (
+        Index("ix_run_plans_user_id", "user_id"),
+        CheckConstraint("weeks BETWEEN 1 AND 104", name="weeks_in_range"),
+        CheckConstraint("extract(isodow FROM starts_on) = 1", name="starts_on_monday"),
+    )
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(Text)
+    # Always a Monday; week 0 runs from here.
+    starts_on: Mapped[date] = mapped_column(Date)
+    weeks: Mapped[int]
+
+
+class RunPlanItem(UUIDPk, Timestamps, Base):
+    """A run or ride on one day of one week of a plan.
+
+    Saving a plan ends the old items and starts new ones from that day, like the
+    template, so days before it keep what they were planned as.
+    """
+
+    __tablename__ = "run_plan_items"
+    __table_args__ = (
+        CheckConstraint("kind IN ('running', 'cycling')", name="kind_cardio"),
+        CheckConstraint("week >= 0", name="week_positive"),
+        CheckConstraint("weekday BETWEEN 0 AND 6", name="weekday_in_week"),
+        CheckConstraint(TARGETS, name="targets_positive"),
+        CheckConstraint(
+            "active_until IS NULL OR active_until > active_from", name="ends_after_start"
+        ),
+    )
+
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("run_plans.id"), index=True)
+    # 0 = the plan's first week.
+    week: Mapped[int]
+    # 0 = Monday … 6 = Sunday.
+    weekday: Mapped[int]
+    position: Mapped[int]
+    kind: Mapped[str] = mapped_column(Text)
+    target_distance_m: Mapped[float | None] = mapped_column(Double)
+    target_duration_s: Mapped[int | None]
+    active_from: Mapped[date] = mapped_column(Date)
+    active_until: Mapped[date | None] = mapped_column(Date)

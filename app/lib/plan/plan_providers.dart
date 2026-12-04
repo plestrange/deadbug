@@ -11,6 +11,7 @@ import '../api/api_client.dart';
 import '../history/history.dart' show dayOf;
 import '../sessions/session_repository.dart' show localStoreProvider;
 import 'plan.dart';
+import 'run_plan.dart';
 
 /// Today, at local midnight. Overridden in tests.
 final todayProvider = Provider<DateTime>((ref) => dayOf(DateTime.now()));
@@ -87,8 +88,54 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
     return null;
   }
 
+  /// Save a running plan, applying from today. Returns why it couldn't be
+  /// saved, or null.
+  Future<String?> saveRunPlan(RunPlanDraft draft) async {
+    try {
+      await _api.put('/schedule/run-plans/${draft.id}', draft.toJson());
+    } on ApiException catch (e) {
+      return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
+    }
+    try {
+      _show(await _fetch());
+    } on ApiException {
+      // Saved; it'll show next time the plan loads.
+    }
+    return null;
+  }
+
+  /// Delete a running plan. Returns why it couldn't be, or null.
+  Future<String?> deleteRunPlan(String id) async {
+    try {
+      await _api.delete('/schedule/run-plans/$id');
+    } on ApiException catch (e) {
+      return e.statusCode == 0 ? 'No signal: not deleted.' : e.message;
+    }
+    try {
+      _show(await _fetch());
+    } on ApiException {
+      // Deleted; it'll show next time the plan loads.
+    }
+    return null;
+  }
+
   Future<void> refresh() async => _show(await _fetch());
 }
+
+/// The ended running plan whose "No running plan" notice was dismissed, on
+/// this phone.
+class NoRunPlanDismissed extends AsyncNotifier<String?> {
+  @override
+  Future<String?> build() => ref.read(localStoreProvider).noRunPlanDismissed();
+
+  Future<void> dismiss(String planId) async {
+    state = AsyncData(planId);
+    await ref.read(localStoreProvider).saveNoRunPlanDismissed(planId);
+  }
+}
+
+final noRunPlanDismissedProvider =
+    AsyncNotifierProvider<NoRunPlanDismissed, String?>(NoRunPlanDismissed.new);
 
 final scheduleProvider = AsyncNotifierProvider<ScheduleNotifier, Schedule>(
   ScheduleNotifier.new,

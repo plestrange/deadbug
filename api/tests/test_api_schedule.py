@@ -169,7 +169,7 @@ def test_another_users_plan_is_not_visible(
     days(client, {"date": "2026-12-01", "items": [{"kind": "running"}]})
 
     monkeypatch.setattr(settings, "dev_user_id", "someone-else")  # sign in as someone else
-    assert schedule(client, "2026-11-01") == {"slots": [], "days": []}
+    assert schedule(client, "2026-11-01") == {"slots": [], "days": [], "run_plans": []}
     theirs = {"kind": "workout", "workout_id": legs["id"]}
     response = client.put(
         "/schedule/template", json={"starting": "2026-11-30", "slots": [{"weekday": MON, **theirs}]}
@@ -182,3 +182,151 @@ def test_another_users_plan_is_not_visible(
         },
     )
     assert response.status_code == 404
+
+
+# Running plans
+
+PLAN = "6f1c7a52-6d39-4a8e-9d4f-3f3c2b1a0e01"
+NEXT = "6f1c7a52-6d39-4a8e-9d4f-3f3c2b1a0e02"
+
+
+def run_plan(
+    client: TestClient,
+    plan_id: str,
+    starting: str,
+    *items: dict[str, Any],
+    starts_on: str = "2026-12-07",
+    weeks: int = 4,
+    name: str = "Base build",
+    expect: int = 200,
+) -> dict[str, Any]:
+    response = client.put(
+        f"/schedule/run-plans/{plan_id}",
+        json={
+            "starting": starting,
+            "name": name,
+            "starts_on": starts_on,
+            "weeks": weeks,
+            "items": list(items),
+        },
+    )
+    assert response.status_code == expect, response.json()
+    return response.json()
+
+
+def cell(week: int, weekday: int, kind: str = "running", **target: Any) -> dict[str, Any]:
+    return {"week": week, "weekday": weekday, "kind": kind, **target}
+
+
+def test_a_running_plan_lays_out_each_week(client: TestClient) -> None:
+    plan = run_plan(
+        client,
+        PLAN,
+        "2026-12-03",
+        cell(0, TUE, target_duration_s=1800),
+        cell(0, 5, target_distance_m=5000),
+        cell(0, 5, "cycling", target_duration_s=2700),
+        cell(1, MON, target_duration_s=1800),
+    )
+    assert plan["id"] == PLAN
+    assert (plan["name"], plan["starts_on"], plan["weeks"]) == ("Base build", "2026-12-07", 4)
+    assert [(i["week"], i["weekday"], i["position"], i["kind"]) for i in plan["items"]] == [
+        (0, TUE, 0, "running"),
+        (0, 5, 0, "running"),
+        (0, 5, 1, "cycling"),
+        (1, MON, 0, "running"),
+    ]
+    assert all(i["active_from"] == "2026-12-03" for i in plan["items"])
+    assert schedule(client, "2026-12-03")["run_plans"] == [plan]
+
+
+def test_editing_a_plan_keeps_earlier_days(client: TestClient) -> None:
+    run_plan(client, PLAN, "2026-12-03", cell(0, TUE), cell(1, TUE))
+    # In week 2, move the second week's run to Thursday.
+    plan = run_plan(client, PLAN, "2026-12-16", cell(0, TUE), cell(1, 3))
+    assert [
+        (i["week"], i["weekday"], i["active_from"], i["active_until"]) for i in plan["items"]
+    ] == [
+        (0, TUE, "2026-12-03", "2026-12-16"),
+        (1, TUE, "2026-12-03", "2026-12-16"),
+        (0, TUE, "2026-12-16", None),
+        (1, 3, "2026-12-16", None),
+    ]
+    # Saving again the same day replaces that day's, rather than stacking them up.
+    plan = run_plan(client, PLAN, "2026-12-16", cell(1, 4))
+    assert [(i["week"], i["weekday"], i["active_until"]) for i in plan["items"]] == [
+        (0, TUE, "2026-12-16"),
+        (1, TUE, "2026-12-16"),
+        (1, 4, None),
+    ]
+
+
+def test_running_plan_rules(client: TestClient) -> None:
+    run_plan(client, PLAN, "2026-12-03", starts_on="2026-12-08", expect=422)  # a Tuesday
+    run_plan(client, PLAN, "2026-12-03", cell(4, MON), weeks=4, expect=422)  # after the end
+    run_plan(
+        client,
+        PLAN,
+        "2026-12-03",
+        cell(0, MON, target_distance_m=1, target_duration_s=1),
+        expect=422,
+    )
+    run_plan(client, PLAN, "2026-12-03", {"week": 0, "weekday": 0, "kind": "workout"}, expect=422)
+
+    run_plan(client, PLAN, "2026-12-03", weeks=4)  # 7 Dec to 3 Jan
+    # Another can't overlap it, but can start the Monday after.
+    clash = run_plan(client, NEXT, "2026-12-03", starts_on="2026-12-28", expect=409)
+    assert "Base build" in clash["detail"]
+    run_plan(client, NEXT, "2026-12-03", starts_on="2027-01-04")
+    # Nor can this one grow into the next.
+    run_plan(client, PLAN, "2026-12-03", weeks=5, expect=409)
+
+    # Once it's started, its start stays and weeks under way stay.
+    run_plan(client, PLAN, "2026-12-16", starts_on="2026-11-30", expect=422)
+    run_plan(client, PLAN, "2026-12-16", weeks=1, expect=422)  # week 2 is under way
+    run_plan(client, PLAN, "2026-12-16", weeks=2)
+
+
+def test_deleting_a_plan(client: TestClient) -> None:
+    run_plan(client, PLAN, "2026-12-03", cell(0, TUE))
+    assert client.delete(f"/schedule/run-plans/{PLAN}").status_code == 204
+    assert schedule(client, "2026-12-03")["run_plans"] == []
+    assert client.delete(f"/schedule/run-plans/{PLAN}").status_code == 404
+    # Its id can't be reused.
+    run_plan(client, PLAN, "2026-12-03", expect=404)
+
+
+def test_a_changed_day_can_keep_a_plan_run(client: TestClient) -> None:
+    item = run_plan(client, PLAN, "2026-12-03", cell(0, TUE))["items"][0]
+    saved = days(
+        client, {"date": "2026-12-08", "items": [{"kind": "running", "run_item_id": item["id"]}]}
+    )
+    assert saved[0]["items"][0]["run_item_id"] == item["id"]
+    response = client.put(
+        "/schedule/days",
+        json={
+            "days": [{"date": "2026-12-08", "items": [{"kind": "running", "run_item_id": PLAN}]}]
+        },
+    )
+    assert response.status_code == 404
+
+
+def test_another_users_running_plan_is_not_visible(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = run_plan(client, PLAN, "2026-12-03", cell(0, TUE))["items"][0]
+    monkeypatch.setattr(settings, "dev_user_id", "someone-else")
+    assert schedule(client, "2026-12-03")["run_plans"] == []
+    run_plan(client, PLAN, "2026-12-03", expect=404)
+    assert client.delete(f"/schedule/run-plans/{PLAN}").status_code == 404
+    response = client.put(
+        "/schedule/days",
+        json={
+            "days": [
+                {"date": "2026-12-08", "items": [{"kind": "running", "run_item_id": item["id"]}]}
+            ]
+        },
+    )
+    assert response.status_code == 404
+    # Nor does it block their own plans.
+    run_plan(client, NEXT, "2026-12-03")

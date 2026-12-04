@@ -14,6 +14,7 @@ import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
 import 'plan/plan_screen.dart';
 import 'plan/reminders.dart';
+import 'plan/run_plan_screen.dart';
 import 'plan/template_screen.dart';
 import 'progress/exercise_progress_screen.dart';
 import 'progress/progress_screen.dart';
@@ -58,6 +59,19 @@ final router = GoRouter(
                 GoRoute(
                   path: 'template',
                   builder: (context, state) => const TemplateScreen(),
+                ),
+                GoRoute(
+                  path: 'running',
+                  builder: (context, state) => const RunPlansScreen(),
+                  routes: [
+                    GoRoute(
+                      path: ':id',
+                      builder: (context, state) => RunPlanEditorScreen(
+                        id: state.pathParameters['id']!,
+                        copyOf: state.uri.queryParameters['copy'],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

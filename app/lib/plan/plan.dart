@@ -1,5 +1,5 @@
-/// The Plan tab's data: a weekly template that fills in upcoming days, days
-/// changed by hand, and what's been done against them.
+/// The Plan tab's data: a weekly template and running plans that fill in
+/// upcoming days, days changed by hand, and what's been done against them.
 ///
 /// The API stores the plan (as "schedule"); filling in days, matching what
 /// was done and making changes all happen here, as plain functions.
@@ -173,6 +173,7 @@ class PlanItem {
   const PlanItem({
     required this.planned,
     this.slotId,
+    this.runItemId,
     this.skipped = false,
     this.movedTo,
     this.movedFrom,
@@ -182,6 +183,7 @@ class PlanItem {
   factory PlanItem.fromJson(Map<String, dynamic> json) => PlanItem(
     planned: Planned.fromJson(json),
     slotId: json['slot_id'],
+    runItemId: json['run_item_id'],
     skipped: json['skipped'] ?? false,
     movedTo: json['moved_to'] == null ? null : parseDate(json['moved_to']),
     movedFrom: json['moved_from'] == null
@@ -194,6 +196,12 @@ class PlanItem {
 
   /// The template slot it came from, if any.
   final String? slotId;
+
+  /// Or the running plan item.
+  final String? runItemId;
+
+  /// From the weekly plan or a running plan, rather than added by hand.
+  bool get fromPlan => slotId != null || runItemId != null;
 
   /// Still listed, faded, so it can be brought back.
   final bool skipped;
@@ -216,6 +224,7 @@ class PlanItem {
   }) => PlanItem(
     planned: planned,
     slotId: slotId,
+    runItemId: runItemId,
     skipped: skipped ?? this.skipped,
     movedTo: movedTo == null ? this.movedTo : movedTo(),
     movedFrom: movedFrom == null ? this.movedFrom : movedFrom(),
@@ -225,6 +234,7 @@ class PlanItem {
   Map<String, dynamic> toJson() => {
     ...planned.toJson(),
     'slot_id': slotId,
+    'run_item_id': runItemId,
     'skipped': skipped,
     'moved_to': movedTo == null ? null : formatDate(movedTo!),
     'moved_from': movedFrom == null ? null : formatDate(movedFrom!),
@@ -232,10 +242,144 @@ class PlanItem {
   };
 }
 
-/// The plan as the API has it: template slots, and days changed by hand.
+/// A run or ride on one day of one week of a running plan.
+class RunItem {
+  const RunItem({
+    required this.id,
+    required this.week,
+    required this.weekday,
+    required this.position,
+    required this.planned,
+    required this.activeFrom,
+    this.activeUntil,
+  });
+
+  factory RunItem.fromJson(Map<String, dynamic> json) => RunItem(
+    id: json['id'],
+    week: json['week'],
+    weekday: json['weekday'],
+    position: json['position'],
+    planned: Planned.fromJson(json),
+    activeFrom: parseDate(json['active_from']),
+    activeUntil: json['active_until'] == null
+        ? null
+        : parseDate(json['active_until']),
+  );
+
+  final String id;
+
+  /// 0 = the plan's first week.
+  final int week;
+
+  /// 0 = Monday … 6 = Sunday.
+  final int weekday;
+  final int position;
+  final Planned planned;
+
+  /// This version is in force from this day up to, not including,
+  /// [activeUntil]; saving a plan starts new versions from that day.
+  final DateTime activeFrom;
+  final DateTime? activeUntil;
+
+  bool activeOn(DateTime day) =>
+      !day.isBefore(activeFrom) &&
+      (activeUntil == null || day.isBefore(activeUntil!));
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'week': week,
+    'weekday': weekday,
+    'position': position,
+    'kind': planned.kind.name,
+    'target_distance_m': planned.targetDistanceM,
+    'target_duration_s': planned.targetDurationS,
+    'active_from': formatDate(activeFrom),
+    'active_until': activeUntil == null ? null : formatDate(activeUntil!),
+  };
+}
+
+/// A running plan: weeks of runs and rides, each week laid out on its own.
+class RunPlan {
+  const RunPlan({
+    required this.id,
+    required this.name,
+    required this.startsOn,
+    required this.weeks,
+    required this.items,
+  });
+
+  factory RunPlan.fromJson(Map<String, dynamic> json) => RunPlan(
+    id: json['id'],
+    name: json['name'],
+    startsOn: parseDate(json['starts_on']),
+    weeks: json['weeks'],
+    items: [for (final i in json['items'] as List) RunItem.fromJson(i)],
+  );
+
+  final String id;
+  final String name;
+
+  /// A Monday.
+  final DateTime startsOn;
+  final int weeks;
+
+  /// Every version; see [RunItem.activeOn].
+  final List<RunItem> items;
+
+  /// The day after its last day.
+  DateTime get endsOn => addDays(startsOn, 7 * weeks);
+
+  /// Its last day, a Sunday.
+  DateTime get lastDay => addDays(endsOn, -1);
+
+  bool covers(DateTime day) =>
+      !dayOf(day).isBefore(startsOn) && dayOf(day).isBefore(endsOn);
+
+  /// 0 for its first week; may be outside the plan.
+  int weekOf(DateTime day) => (_daysFrom(day) / 7).floor();
+
+  int _daysFrom(DateTime day) => daysBetween(startsOn, day);
+
+  /// The Monday of [week].
+  DateTime weekStart(int week) => addDays(startsOn, 7 * week);
+
+  /// What's planned on [day], in order.
+  List<RunItem> itemsOn(DateTime day) {
+    day = dayOf(day);
+    if (!covers(day)) return const [];
+    final week = weekOf(day);
+    return [
+      for (final i in items)
+        if (i.week == week && i.weekday == day.weekday - 1 && i.activeOn(day))
+          i,
+    ]..sort((a, b) => a.position.compareTo(b.position));
+  }
+
+  /// Whether every day of it is before [today].
+  bool endedBy(DateTime today) => !dayOf(today).isBefore(endsOn);
+
+  bool startedBy(DateTime today) => !dayOf(today).isBefore(startsOn);
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'starts_on': formatDate(startsOn),
+    'weeks': weeks,
+    'items': [for (final i in items) i.toJson()],
+  };
+}
+
+/// The plan as the API has it: template slots, running plans, and days
+/// changed by hand.
 class Schedule {
-  Schedule({required this.slots, required Map<DateTime, List<PlanItem>> days})
-    : days = Map.unmodifiable(days);
+  Schedule({
+    required this.slots,
+    required Map<DateTime, List<PlanItem>> days,
+    List<RunPlan> runPlans = const [],
+  }) : days = Map.unmodifiable(days),
+       runPlans = List.unmodifiable(
+         [...runPlans]..sort((a, b) => a.startsOn.compareTo(b.startsOn)),
+       );
 
   factory Schedule.fromJson(Map<String, dynamic> json) => Schedule(
     slots: [for (final s in json['slots'] as List) Slot.fromJson(s)],
@@ -245,9 +389,27 @@ class Schedule {
           for (final i in d['items'] as List) PlanItem.fromJson(i),
         ],
     },
+    runPlans: [
+      for (final p in json['run_plans'] as List? ?? const [])
+        RunPlan.fromJson(p),
+    ],
   );
 
   static final empty = Schedule(slots: const [], days: const {});
+
+  /// Every running plan, earliest first. They don't overlap.
+  final List<RunPlan> runPlans;
+
+  /// The running plan [day] is in, if any.
+  RunPlan? runPlanOn(DateTime day) =>
+      runPlans.where((p) => p.covers(day)).firstOrNull;
+
+  /// From the first running plan's start, they place the runs and rides; the
+  /// weekly plan's are off, even between and after plans.
+  bool templateCardioOff(DateTime day) =>
+      runPlans.isNotEmpty && !dayOf(day).isBefore(runPlans.first.startsOn);
+
+  RunPlan? runPlan(String id) => runPlans.where((p) => p.id == id).firstOrNull;
 
   /// As the API sends it, for the phone's copy.
   Map<String, dynamic> toJson() => {
@@ -259,6 +421,7 @@ class Schedule {
           'items': [for (final i in items) i.toJson()],
         },
     ],
+    'run_plans': [for (final p in runPlans) p.toJson()],
   };
 
   final List<Slot> slots;
@@ -283,15 +446,22 @@ class Schedule {
   }
 
   /// What's planned on [day]: its own items if changed by hand, else the
-  /// template's.
+  /// template's, then the running plan's.
   List<PlanItem> itemsOn(DateTime day) {
     day = dayOf(day);
     if (days[day] case final items?) return items;
+    final cardioOff = templateCardioOff(day);
     return [
       for (final s
-          in slots.where((s) => s.appliesOn(day)).toList()
+          in slots
+              .where(
+                (s) => s.appliesOn(day) && !(cardioOff && !s.planned.isWorkout),
+              )
+              .toList()
             ..sort((a, b) => a.position.compareTo(b.position)))
         PlanItem(planned: s.planned, slotId: s.id),
+      for (final i in runPlanOn(day)?.itemsOn(day) ?? const <RunItem>[])
+        PlanItem(planned: i.planned, runItemId: i.id),
     ];
   }
 
@@ -314,6 +484,14 @@ String formatDate(DateTime d) =>
 
 DateTime addDays(DateTime day, int n) =>
     DateTime(day.year, day.month, day.day + n);
+
+/// Calendar days from [from] to [to] (not hours, which daylight saving can
+/// make 23 or 25 a day).
+int daysBetween(DateTime from, DateTime to) => DateTime.utc(
+  to.year,
+  to.month,
+  to.day,
+).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
 
 // What's been done
 
@@ -543,7 +721,7 @@ DayChanges addItem(Schedule schedule, DateTime day, Planned planned) => {
   dayOf(day): [...schedule.itemsOn(day), PlanItem(planned: planned)],
 };
 
-/// Take an item off a day completely. Template items are skipped instead,
+/// Take an item off a day completely. Items from a plan are skipped instead,
 /// so the day doesn't quietly lose them; one moved here goes back.
 DayChanges removeItem(Schedule schedule, DateTime day, int index) {
   day = dayOf(day);
@@ -551,7 +729,7 @@ DayChanges removeItem(Schedule schedule, DateTime day, int index) {
   if (item.movedFrom case final origin?) {
     return moveItem(schedule, day, index, origin);
   }
-  if (item.slotId != null) {
+  if (item.fromPlan) {
     return setSkipped(schedule, day, index, skipped: true);
   }
   return {
@@ -646,6 +824,7 @@ DayChanges setPlanned(
   items[index] = PlanItem(
     planned: planned,
     slotId: old.slotId,
+    runItemId: old.runItemId,
     skipped: old.skipped,
     movedTo: old.movedTo,
     movedFrom: old.movedFrom,
@@ -666,6 +845,7 @@ DayChanges doToday(
 /// saves them.
 Schedule applyChanges(Schedule schedule, DayChanges changes) => Schedule(
   slots: schedule.slots,
+  runPlans: schedule.runPlans,
   days: {
     ...schedule.days,
     for (final MapEntry(key: day, value: items) in changes.entries) day: ?items,
