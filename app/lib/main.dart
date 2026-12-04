@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'activities/health_connect.dart';
 import 'api/api_client.dart';
 import 'auth/auth.dart';
 import 'config.dart';
+import 'errors/error_log.dart';
 import 'history/history.dart' show historyProvider;
 import 'router.dart';
 import 'theme.dart';
@@ -14,6 +17,8 @@ import 'timer/keep_alive.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installErrorLog(errorLog);
+  errorLog.opened();
   initKeepAlive();
   await initAuth();
   final themeMode = await loadThemeMode();
@@ -57,11 +62,20 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
   void initState() {
     super.initState();
     _lifecycle; // start listening
+    watchRoute(
+      errorLog,
+      router.routerDelegate,
+      () => router.routerDelegate.currentConfiguration.uri.toString(),
+    );
+    _heartbeat = errorLog.heartbeat();
     _import();
   }
 
+  late final Timer _heartbeat;
+
   @override
   void dispose() {
+    _heartbeat.cancel();
     _lifecycle.dispose();
     super.dispose();
   }

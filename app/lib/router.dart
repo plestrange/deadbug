@@ -9,6 +9,7 @@ import 'auth/sign_in_screen.dart';
 import 'bands/bands.dart';
 import 'bands/bands_screen.dart';
 import 'editor/workout_editor_screen.dart';
+import 'errors/error_log_screen.dart';
 import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
@@ -42,6 +43,10 @@ final router = GoRouter(
     ),
     // Reached from the Workouts menu and the exercise editor.
     GoRoute(path: '/bands', builder: (context, state) => const BandsScreen()),
+    GoRoute(
+      path: '/errors',
+      builder: (context, state) => const ErrorLogScreen(),
+    ),
     GoRoute(
       path: '/session/:id',
       builder: (context, state) =>
