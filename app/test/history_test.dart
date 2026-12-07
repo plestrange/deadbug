@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deadbug/activities/activity.dart';
 
 import 'dart:convert';
@@ -266,6 +268,80 @@ void main() {
       final history = await loadHistory(api(), repo);
       expect(history.offline, isTrue);
       expect([for (final s in history.sessions) s.id], ['a']);
+    });
+
+    test('without signal, also what the server listed last time', () async {
+      final store = LocalStore(SharedPreferencesAsync());
+      final repo = SessionRepository(api(), store);
+      fromServer = [summaryJson('laptop', DateTime.utc(2026, 10, 18, 7))];
+      await loadHistory(api(), repo);
+      // Finished and uploaded since.
+      await store.saveSession(
+        session('a', DateTime.utc(2026, 10, 19, 7)).toJson(),
+      );
+      online = false;
+
+      final history = await loadHistory(api(), repo);
+      expect(history.offline, isTrue);
+      expect([for (final s in history.sessions) s.id], ['a', 'laptop']);
+    });
+
+    test('one that uploads while the server answers isn\'t lost', () async {
+      final store = LocalStore(SharedPreferencesAsync());
+      final repo = SessionRepository(api(), store);
+      await store.saveSession(
+        session('a', DateTime.utc(2026, 10, 19, 7)).toJson(),
+      );
+      await store.saveOutbox({'a': OutboxEntry(revision: 1)});
+      final slow = ApiClient(
+        baseUrl: 'http://api',
+        apiKey: 'key',
+        httpClient: MockClient((request) async {
+          await store.saveOutbox({}); // uploaded, just after the list was read
+          return http.Response('[]', 200);
+        }),
+      );
+      final history = await loadHistory(slow, repo);
+      expect([for (final s in history.sessions) s.id], ['a']);
+    });
+
+    test('the saved copy shows until the server answers', () async {
+      final store = LocalStore(SharedPreferencesAsync());
+      await store.saveHistory({
+        'sessions': [summaryJson('old', DateTime.utc(2026, 10, 18, 7))],
+        'activities': [],
+      });
+      final answer = Completer<http.Response>();
+      final slow = ApiClient(
+        baseUrl: 'http://api',
+        apiKey: 'key',
+        httpClient: MockClient(
+          (request) async => request.url.path == '/activities'
+              ? http.Response('[]', 200)
+              : answer.future,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          apiClientProvider.overrideWithValue(slow),
+          localStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(shownHistoryProvider, (_, _) {});
+      await container.read(savedHistoryProvider.future);
+      final saved = container.read(shownHistoryProvider).requireValue;
+      expect((saved.sessions.single.id, saved.upToDate), ('old', false));
+
+      answer.complete(
+        http.Response(
+          jsonEncode([summaryJson('new', DateTime.utc(2026, 10, 19, 7))]),
+          200,
+        ),
+      );
+      await container.read(historyProvider.future);
+      final fresh = container.read(shownHistoryProvider).requireValue;
+      expect((fresh.sessions.single.id, fresh.upToDate), ('new', true));
     });
   });
 

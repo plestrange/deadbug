@@ -45,7 +45,7 @@ class _CardioTotalsState extends ConsumerState<CardioTotals> {
 
   @override
   Widget build(BuildContext context) {
-    final history = ref.watch(historyProvider);
+    final history = ref.watch(shownHistoryProvider);
     final unit = ref.watch(distanceUnitProvider).value ?? 'km';
     final l10n = MaterialLocalizations.of(context);
     return AsyncBody(

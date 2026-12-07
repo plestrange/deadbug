@@ -34,7 +34,7 @@ class WorkoutScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final workout = ref.watch(workoutProvider(id));
+    final workout = ref.watch(shownWorkoutProvider(id));
     final unit = ref.watch(weightUnitProvider).value;
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;

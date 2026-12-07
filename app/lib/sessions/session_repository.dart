@@ -147,6 +147,12 @@ class SessionRepository {
       ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
   }
 
+  /// The API's last list of finished sessions and runs, kept on this phone.
+  Future<Map<String, dynamic>?> savedHistory() => _store.history();
+
+  Future<void> saveHistory(Map<String, dynamic> history) =>
+      _store.saveHistory(history);
+
   /// Save a change locally, queue it for upload, and try to upload.
   Future<void> save(Session session, {bool sync = true}) async {
     await _store.saveSession(session.toJson());

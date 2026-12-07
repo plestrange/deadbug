@@ -2,6 +2,8 @@
 /// phone that haven't uploaded yet.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../activities/activity.dart';
@@ -9,6 +11,7 @@ import '../api/api_client.dart';
 import '../bands/bands.dart';
 import '../editor/draft.dart';
 import '../sessions/flow.dart' show SessionFlow;
+import '../sessions/local_store.dart' show OutboxEntry;
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
 
@@ -112,7 +115,12 @@ class SessionSummary {
 }
 
 class History {
-  History(this.sessions, {this.activities = const [], this.offline = false});
+  History(
+    this.sessions, {
+    this.activities = const [],
+    this.offline = false,
+    this.saved = false,
+  });
 
   /// Newest first.
   final List<SessionSummary> sessions;
@@ -120,36 +128,34 @@ class History {
   /// Runs and rides imported from Health Connect, newest first.
   final List<ActivitySummary> activities;
 
-  /// No signal: only the sessions saved on this phone are listed.
+  /// The server couldn't be reached: this is what's saved on this phone.
   final bool offline;
+
+  /// What's saved on this phone, while the server answers.
+  final bool saved;
+
+  /// Straight from the server, so anything not in it wasn't done.
+  bool get upToDate => !offline && !saved;
 }
 
-/// The phone's copy wins while it's waiting to upload, since it's newer.
-Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
-  final pending = await repo.pending();
-  final local = await repo.finished();
-  final byId = <String, SessionSummary>{};
-  final activities = <ActivitySummary>[];
-  var offline = false;
-  try {
-    final sessions = await api.get(
-      '/sessions',
-      query: {'finished': 'true', 'limit': '500'},
-    );
-    for (final s in sessions as List) {
-      byId[s['id']] = SessionSummary.fromJson(s);
-    }
-    final imported = await api.get('/activities', query: {'limit': '1000'});
-    activities.addAll([
-      for (final a in imported as List) ActivitySummary.fromJson(a),
-    ]);
-  } on ApiException catch (e) {
-    if (e.statusCode != 0) rethrow;
-    offline = true;
-  }
-  for (final session in local) {
+/// The API's lists ([json]) with this phone's sessions. The phone's copy wins
+/// while it's waiting to upload, since it's newer.
+Future<History> _withPhone(
+  SessionRepository repo,
+  Map<String, dynamic>? json, {
+  required Map<String, OutboxEntry> pending,
+  bool offline = false,
+  bool saved = false,
+}) async {
+  final byId = {
+    for (final s in json?['sessions'] as List? ?? const [])
+      s['id'] as String: SessionSummary.fromJson(s),
+  };
+  for (final session in await repo.finished()) {
     final waiting = pending.containsKey(session.id);
-    if (waiting || offline) {
+    // An older list can be missing one that has uploaded since.
+    final missing = (offline || saved) && !byId.containsKey(session.id);
+    if (waiting || missing) {
       byId[session.id] = SessionSummary.fromSession(
         session,
         pendingUpload: waiting,
@@ -158,11 +164,44 @@ Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
   }
   return History(
     byId.values.toList()..sort((a, b) => b.startedAt.compareTo(a.startedAt)),
-    activities: activities,
+    activities: [
+      for (final a in json?['activities'] as List? ?? const [])
+        ActivitySummary.fromJson(a),
+    ],
     offline: offline,
+    saved: saved,
   );
 }
 
+/// The server's history, kept on the phone for next time; the phone's if the
+/// server can't be reached.
+Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
+  // Read before asking: one that uploads meanwhile may not be in the answer.
+  final pending = await repo.pending();
+  final Map<String, dynamic> json;
+  try {
+    json = {
+      'sessions': await api.get(
+        '/sessions',
+        query: {'finished': 'true', 'limit': '500'},
+      ),
+      'activities': await api.get('/activities', query: {'limit': '1000'}),
+    };
+  } on ApiException catch (e) {
+    if (!e.isTemporary) rethrow;
+    return _withPhone(
+      repo,
+      await repo.savedHistory(),
+      pending: pending,
+      offline: true,
+    );
+  }
+  await repo.saveHistory(json);
+  return _withPhone(repo, json, pending: pending);
+}
+
+/// The server's history. To show it, watch [shownHistoryProvider], which
+/// doesn't wait for the server.
 final historyProvider = FutureProvider<History>((ref) async {
   final repo = ref.watch(sessionRepositoryProvider);
   History? history;
@@ -173,8 +212,33 @@ final historyProvider = FutureProvider<History>((ref) async {
       ref.invalidateSelf();
     }
   });
-  ref.onDispose(uploads.cancel);
-  return history = await loadHistory(ref.watch(apiClientProvider), repo);
+  Timer? retry;
+  ref.onDispose(() {
+    uploads.cancel();
+    retry?.cancel();
+  });
+  history = await loadHistory(ref.watch(apiClientProvider), repo);
+  if (history.offline && ref.mounted) {
+    retry = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+  }
+  return history;
+});
+
+/// The history as it was last time, from this phone; null if there's none.
+final savedHistoryProvider = FutureProvider<History?>((ref) async {
+  final repo = ref.watch(sessionRepositoryProvider);
+  final json = await repo.savedHistory();
+  if (json == null) return null;
+  return _withPhone(repo, json, pending: await repo.pending(), saved: true);
+});
+
+/// The history to show: the phone's copy straight away, since the API can
+/// take a few seconds to wake up, then the server's.
+final shownHistoryProvider = Provider<AsyncValue<History>>((ref) {
+  final fresh = ref.watch(historyProvider);
+  if (fresh.hasValue || fresh.hasError) return fresh;
+  final saved = ref.watch(savedHistoryProvider).value;
+  return saved == null ? const AsyncLoading() : AsyncData(saved);
 });
 
 /// A past session in full. The server's copy, since it may have been edited
@@ -192,7 +256,7 @@ final pastSessionProvider = FutureProvider.family<Session, String>((
       await ref.watch(apiClientProvider).get('/sessions/$id'),
     );
   } on ApiException catch (e) {
-    if (e.statusCode == 0 && local != null) return local;
+    if (e.isTemporary && local != null) return local;
     rethrow;
   }
 });

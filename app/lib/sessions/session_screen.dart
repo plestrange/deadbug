@@ -12,7 +12,8 @@ import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
 import '../editor/entry_dialog.dart';
 import '../editor/pickers.dart';
-import '../history/history.dart' show History, historyProvider;
+import '../history/history.dart'
+    show History, historyProvider, savedHistoryProvider;
 import '../models/exercise.dart' show sidesLabel;
 import '../plan/plan.dart';
 import '../plan/plan_providers.dart';
@@ -338,10 +339,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Future<bool> _offerNext() async {
     final schedule = ref.read(scheduleProvider).value;
     if (schedule == null) return false;
+    final today = ref.read(todayProvider);
+    final history =
+        ref.read(historyProvider).value ??
+        await ref.refresh(savedHistoryProvider.future) ??
+        History(const []);
     final next = nextWorkoutToday(
       schedule,
-      ref.read(historyProvider).value ?? History(const []),
-      today: ref.read(todayProvider),
+      history,
+      today: today,
       justDone: _session!.workoutId,
     );
     if (next == null || !mounted) return false;

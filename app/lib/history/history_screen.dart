@@ -108,7 +108,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final history = ref.watch(historyProvider);
+    final history = ref.watch(shownHistoryProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= _wideWidth;
@@ -193,7 +193,9 @@ class _OfflineNotice extends StatelessWidget {
     width: double.infinity,
     color: Theme.of(context).colorScheme.surfaceContainerHighest,
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-    child: const Text('No signal: showing workouts saved on this phone.'),
+    child: const Text(
+      'Can\'t reach the server: showing what\'s saved on this phone.',
+    ),
   );
 }
 

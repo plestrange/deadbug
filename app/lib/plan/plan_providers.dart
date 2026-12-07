@@ -32,7 +32,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   }
 
   /// The phone's copy first, since the API can take a few seconds to wake
-  /// up, then the API's. Without signal the phone's copy stays.
+  /// up, then the API's. If it can't be reached the phone's copy stays.
   @override
   Future<Schedule> build() async {
     final saved = await ref.read(localStoreProvider).schedule();
@@ -41,7 +41,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       _fetch().then(
         (s) => state = AsyncData(s),
         onError: (Object e) {
-          if (e is! ApiException || e.statusCode != 0) {
+          if (e is! ApiException || !e.isTemporary) {
             state = AsyncError(e, StackTrace.current);
           }
         },
