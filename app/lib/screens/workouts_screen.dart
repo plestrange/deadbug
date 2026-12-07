@@ -6,7 +6,7 @@ import '../api/api_client.dart';
 import '../bands/bands.dart';
 import '../editor/workout_editor_screen.dart' show deleteBlock;
 import '../folders/folders.dart';
-import '../history/history.dart' show historyProvider;
+import '../history/history.dart' show shownHistoryProvider;
 import '../models/workout.dart';
 import '../providers.dart';
 import '../sessions/flow.dart';
@@ -117,7 +117,7 @@ class _WorkoutList extends ConsumerWidget {
             if (source != null) uses[source] = (uses[source] ?? 0) + 1;
           }
         }
-        final sessions = ref.watch(historyProvider).value?.sessions ?? [];
+        final sessions = ref.watch(shownHistoryProvider).value?.sessions ?? [];
         DateTime? lastDone(WorkoutSummary w) {
           DateTime? last;
           for (final s in sessions) {

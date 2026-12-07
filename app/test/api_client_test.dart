@@ -32,6 +32,23 @@ void main() {
     ]);
   });
 
+  test('a page that isn\'t from the API counts as unreachable', () async {
+    ApiClient page(int status) => ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient((_) async => http.Response('<html>', status)),
+    );
+    for (final status in [200, 503]) {
+      await expectLater(
+        page(status).get('/x'),
+        throwsA(
+          isA<ApiException>().having((e) => e.isTemporary, 'temporary', isTrue),
+        ),
+      );
+    }
+    expect(ApiException(404, 'Not found').isTemporary, isFalse);
+  });
+
   test('error with a plain message', () {
     expect(
       clientReturning(409, {'detail': 'This workout changed'}).get('/x'),

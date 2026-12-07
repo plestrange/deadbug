@@ -12,7 +12,8 @@ import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
 import '../editor/entry_dialog.dart';
 import '../editor/pickers.dart';
-import '../history/history.dart' show History, historyProvider;
+import '../history/history.dart'
+    show History, historyProvider, savedHistoryProvider;
 import '../models/exercise.dart' show sidesLabel;
 import '../plan/plan.dart';
 import '../plan/plan_providers.dart';
@@ -338,10 +339,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Future<bool> _offerNext() async {
     final schedule = ref.read(scheduleProvider).value;
     if (schedule == null) return false;
+    final today = ref.read(todayProvider);
+    final history =
+        ref.read(historyProvider).value ??
+        await ref.refresh(savedHistoryProvider.future) ??
+        History(const []);
     final next = nextWorkoutToday(
       schedule,
-      ref.read(historyProvider).value ?? History(const []),
-      today: ref.read(todayProvider),
+      history,
+      today: today,
       justDone: _session!.workoutId,
     );
     if (next == null || !mounted) return false;
@@ -1447,9 +1453,9 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// A rest or side switch: the countdown in a soft panel, with pause. Between
-/// rounds or blocks it leads with what you just finished and shows what's
-/// coming.
+/// A rest or side switch: one slim row with the countdown and pause, leaving
+/// the screen to what's coming. Between rounds or blocks it leads with what
+/// you just finished.
 class _PausePanel extends StatelessWidget {
   const _PausePanel({
     required this.timer,
@@ -1467,125 +1473,85 @@ class _PausePanel extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final left = timer.remaining;
     final b = phase.boundary;
-    // Before a new block the card stays one row, leaving the screen to the
-    // block that's coming (_NextBlock).
-    final slim = b != null && b.isBlock;
-    final pauseButton = IconButton.filled(
-      tooltip: timer.isPaused ? 'Resume' : 'Pause',
-      onPressed: timer.isPaused ? timer.resume : timer.pause,
-      iconSize: slim ? 22 : 26,
-      style: IconButton.styleFrom(
-        fixedSize: Size.square(slim ? 44 : 52),
-        backgroundColor: scheme.surfaceContainerLowest,
-        foregroundColor: scheme.onSurface,
-      ),
-      icon: Icon(
-        timer.isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-      ),
-    );
-    final progress = Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: LinearProgressIndicator(
-        value: phase.totalS == 0
-            ? 0
-            : 1 - left.inMilliseconds / (phase.totalS * 1000),
-        minHeight: slim ? 6 : 8,
-        borderRadius: BorderRadius.circular(4),
-        backgroundColor: scheme.surfaceContainerLowest,
-      ),
-    );
     return Container(
-      padding: slim
-          ? const EdgeInsets.fromLTRB(20, 10, 12, 14)
-          : const EdgeInsets.fromLTRB(20, 14, 12, 20),
+      padding: const EdgeInsets.fromLTRB(20, 10, 12, 14),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(slim ? 20 : 26),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: slim
-            ? [
-                Row(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Text(
+                      b?.doneLabel ?? _phaseLabel(phase.kind),
+                      style: text.titleLarge,
+                    ),
+                    if (b != null)
+                      Row(
                         children: [
-                          Text(
-                            b.doneLabel,
-                            style: text.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
                           Text(
                             'Rest',
                             style: text.titleSmall?.copyWith(
                               color: scheme.onSurfaceVariant,
                             ),
                           ),
+                          if (!b.isBlock) ...[
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _RoundDots(
+                                rounds: b.next.block.rounds,
+                                next: b.next.round,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
-                    ),
-                    Text(
-                      _clock(left),
-                      style: text.displaySmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    pauseButton,
                   ],
                 ),
-                const SizedBox(height: 10),
-                progress,
-              ]
-            : [
-                Row(
-                  children: [
-                    Expanded(
-                      child: b == null
-                          ? Text(
-                              _phaseLabel(phase.kind),
-                              style: text.titleLarge,
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  b.doneLabel,
-                                  style: text.headlineMedium?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Rest · ${b.nextLabel}',
-                                  style: text.titleMedium?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                    ),
-                    pauseButton,
-                  ],
+              ),
+              Text(
+                _clock(left),
+                style: text.displaySmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-                Text(
-                  _clock(left),
-                  style: text.displayLarge?.copyWith(
-                    fontSize: 96,
-                    height: 1.05,
-                  ),
+              ),
+              const SizedBox(width: 12),
+              IconButton.filled(
+                tooltip: timer.isPaused ? 'Resume' : 'Pause',
+                onPressed: timer.isPaused ? timer.resume : timer.pause,
+                iconSize: 22,
+                style: IconButton.styleFrom(
+                  fixedSize: const Size.square(44),
+                  backgroundColor: scheme.surfaceContainerLowest,
+                  foregroundColor: scheme.onSurface,
                 ),
-                const SizedBox(height: 10),
-                progress,
-                if (b != null) ...[
-                  const SizedBox(height: 16),
-                  _RoundDots(rounds: b.next.block.rounds, next: b.next.round),
-                ],
-              ],
+                icon: Icon(
+                  timer.isPaused
+                      ? Icons.play_arrow_rounded
+                      : Icons.pause_rounded,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: LinearProgressIndicator(
+              value: phase.totalS == 0
+                  ? 0
+                  : 1 - left.inMilliseconds / (phase.totalS * 1000),
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(4),
+              backgroundColor: scheme.surfaceContainerLowest,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1721,13 +1687,14 @@ class _RoundDots extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Row(
+    return Wrap(
+      spacing: 5,
+      runSpacing: 4,
       children: [
         for (var r = 1; r <= rounds; r++)
           Container(
-            width: 16,
-            height: 16,
-            margin: const EdgeInsets.only(right: 8),
+            width: 12,
+            height: 12,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: r < next ? scheme.primary : scheme.surfaceContainerLowest,

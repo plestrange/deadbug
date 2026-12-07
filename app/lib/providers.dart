@@ -9,7 +9,7 @@ import 'models/workout.dart';
 import 'sessions/session_repository.dart';
 
 /// The copy saved on the phone straight away, if there is one, then [fetch]'s
-/// once the API answers. Without signal the saved copy stays.
+/// once the API answers. If it can't be reached the saved copy stays.
 Stream<T> savedThenFetched<T>(
   Future<T?> saved,
   Future<T> Function() fetch,
@@ -19,7 +19,7 @@ Stream<T> savedThenFetched<T>(
   try {
     yield await fetch();
   } on ApiException catch (e) {
-    if (copy == null || e.statusCode != 0) rethrow;
+    if (copy == null || !e.isTemporary) rethrow;
   }
 }
 
@@ -121,6 +121,66 @@ final workoutProvider = FutureProvider.family<Workout, String>((ref, id) async {
   return Workout.fromJson(json);
 });
 
+/// A workout put together from what's on the phone: the Workouts list and
+/// the session templates. Null unless it's in the list, so it's always a
+/// current one that isn't archived.
+final savedWorkoutProvider = FutureProvider.autoDispose
+    .family<Workout?, String>((ref, id) async {
+      final store = ref.watch(localStoreProvider);
+      final list = [
+        for (final w in await store.workouts() ?? const [])
+          WorkoutSummary.fromJson(w),
+      ];
+      final summary = list.where((w) => w.id == id).firstOrNull;
+      final template = await store.template(id);
+      if (summary == null || template == null) return null;
+      // Which workouts each block is in.
+      final usedIn = <String, List<String>>{};
+      for (final w in list) {
+        final blocks = (await store.template(w.id))?['blocks'] as List? ?? [];
+        for (final source in {for (final b in blocks) b['source_block_id']}) {
+          if (source != null) (usedIn[source] ??= []).add(w.name);
+        }
+      }
+      return Workout(
+        id: id,
+        name: summary.name,
+        notes: summary.notes,
+        isCurrent: true,
+        placements: [
+          for (final b in template['blocks'] as List)
+            Placement(
+              block: Block(
+                id: b['source_block_id'] ?? '',
+                name: b['name'],
+                flow: b['flow'],
+                rounds: b['rounds'],
+                usedIn: usedIn[b['source_block_id']] ?? const [],
+                exercises: [
+                  for (final e in b['exercises'] as List)
+                    BlockExercise.fromJson(e),
+                ],
+              ),
+            ),
+        ],
+      );
+    });
+
+/// The workout to show: the phone's copy straight away, then the API's. If
+/// it can't be reached the phone's copy stays.
+final shownWorkoutProvider = Provider.autoDispose
+    .family<AsyncValue<Workout>, String>((ref, id) {
+      final fresh = ref.watch(workoutProvider(id));
+      final error = fresh.error;
+      if (error != null && !(error is ApiException && error.isTemporary)) {
+        return fresh;
+      }
+      if (fresh.hasValue) return AsyncData(fresh.requireValue);
+      final saved = ref.watch(savedWorkoutProvider(id));
+      if (saved.value case final workout?) return AsyncData(workout);
+      return saved.isLoading ? const AsyncLoading() : fresh;
+    });
+
 /// Your current blocks, for "add an existing block".
 final blocksProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
   final json = await ref.watch(apiClientProvider).get('/blocks');
@@ -132,49 +192,46 @@ final meProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   return await ref.watch(apiClientProvider).get('/me') as Map<String, dynamic>;
 });
 
+/// A unit from your account, or as this phone remembers it until the account
+/// has loaded.
+Future<String> _unit(
+  Map<String, dynamic>? me,
+  String key,
+  String Function(Map<String, dynamic> me) read, {
+  required String unknown,
+}) async {
+  String? saved;
+  try {
+    final prefs = SharedPreferencesAsync();
+    saved = await prefs.getString(key);
+    if (me != null && saved != read(me)) await prefs.setString(key, read(me));
+  } catch (_) {
+    // Not remembered; still right once the account loads.
+  }
+  return me != null ? read(me) : saved ?? unknown;
+}
+
 const _weightUnitKey = 'weight_unit';
 
 /// The unit you see weights in: your account's choice, remembered on this
-/// device so it holds without signal. Pounds until it's known.
-final weightUnitProvider = FutureProvider<String>((ref) async {
-  final prefs = SharedPreferencesAsync();
-  try {
-    final me = await ref.watch(meProvider.future);
-    final unit = me['default_weight_unit'] as String? ?? 'lb';
-    try {
-      await prefs.setString(_weightUnitKey, unit);
-    } catch (_) {
-      // Not remembered; still right while the app is open.
-    }
-    return unit;
-  } catch (_) {
-    try {
-      return await prefs.getString(_weightUnitKey) ?? 'lb';
-    } catch (_) {
-      return 'lb';
-    }
-  }
-});
+/// device so it's right before the account loads. Pounds until it's known.
+final weightUnitProvider = FutureProvider<String>(
+  (ref) => _unit(
+    ref.watch(meProvider).value,
+    _weightUnitKey,
+    (me) => me['default_weight_unit'] as String? ?? 'lb',
+    unknown: 'lb',
+  ),
+);
 
 const distanceUnitKey = 'distance_unit';
 
 /// The unit you see distances in, "mi" or "km": like [weightUnitProvider].
-final distanceUnitProvider = FutureProvider<String>((ref) async {
-  final prefs = SharedPreferencesAsync();
-  try {
-    final me = await ref.watch(meProvider.future);
-    final unit = me['default_distance_unit'] == 'mi' ? 'mi' : 'km';
-    try {
-      await prefs.setString(distanceUnitKey, unit);
-    } catch (_) {
-      // Not remembered; still right while the app is open.
-    }
-    return unit;
-  } catch (_) {
-    try {
-      return await prefs.getString(distanceUnitKey) ?? 'km';
-    } catch (_) {
-      return 'km';
-    }
-  }
-});
+final distanceUnitProvider = FutureProvider<String>(
+  (ref) => _unit(
+    ref.watch(meProvider).value,
+    distanceUnitKey,
+    (me) => me['default_distance_unit'] == 'mi' ? 'mi' : 'km',
+    unknown: 'km',
+  ),
+);

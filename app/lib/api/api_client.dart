@@ -11,8 +11,17 @@ import '../config.dart';
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message);
 
+  /// 0 when the server couldn't be reached at all.
   final int statusCode;
   final String message;
+
+  /// No signal, or trouble at the server's end: worth trying again later,
+  /// with the phone's copy shown meanwhile.
+  bool get isTemporary =>
+      statusCode == 0 ||
+      statusCode == 408 ||
+      statusCode == 429 ||
+      statusCode >= 500;
 
   @override
   String toString() => message;
@@ -92,9 +101,18 @@ class ApiClient {
       throw ApiException(0, 'The server took too long to answer.');
     }
 
-    final decoded = response.body.isEmpty
-        ? null
-        : jsonDecode(utf8.decode(response.bodyBytes));
+    final dynamic decoded;
+    try {
+      decoded = response.bodyBytes.isEmpty
+          ? null
+          : jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      // Not from the API: e.g. the host's own error page, or a Wi-Fi sign-in
+      // page, which comes with a 200.
+      throw response.statusCode >= 400
+          ? ApiException(response.statusCode, 'The server had a problem.')
+          : ApiException(0, "Can't reach the server.");
+    }
     if (response.statusCode >= 400) {
       throw ApiException(response.statusCode, _message(decoded));
     }

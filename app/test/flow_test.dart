@@ -308,26 +308,51 @@ void main() {
       expect(s.allDone, isTrue);
     });
 
-    test('it has your timer settings and the target you gave', () {
-      final s = Session.start({
-        'name': 'PT routine',
-        'default_lead_in_s': 10,
-        'default_switch_sides_s': 3,
-        'default_rest_after_exercise_s': 20,
-        'blocks': [
-          block('Core', 'circuit', 1, [exercise('Bug')]),
-        ],
-      });
-      final plank = addPlank(s, s.blocks.first);
-      expect(
-        (plank.leadInS, plank.switchSidesS, plank.restAfterExerciseS),
-        (10, 3, 20),
-      );
-      expect(s.prefill(s.steps.last).durationS, 30);
-      final stored = Session.fromJson(s.toJson());
-      expect(stored.defaultLeadInS, 10);
-      expect(stored.blocks.first.exercises.last.firstRound, 1);
+    test('it has the timings of the block, not your timer settings', () {
+      Map<String, dynamic> timed(String name, int rest) => {
+        ...exercise(name),
+        'lead_in_s': 8,
+        'switch_sides_s': 2,
+        'rest_after_exercise_s': rest,
+      };
+      final s = session([
+        // Bridge has a rest of its own.
+        block('Core', 'circuit', 1, [
+          timed('Bug', 0),
+          timed('Bird dog', 0),
+          timed('Bridge', 45),
+        ]),
+      ]);
+      for (var i = 0; i < 2; i++) {
+        final plank = addPlank(s, s.blocks.first);
+        expect(
+          (plank.leadInS, plank.switchSidesS, plank.restAfterExerciseS),
+          (8, 2, 0),
+        );
+      }
     });
+
+    test(
+      'in an empty block, it has your timer settings and the target you gave',
+      () {
+        final s = Session.start({
+          'name': 'PT routine',
+          'default_lead_in_s': 10,
+          'default_switch_sides_s': 3,
+          'default_rest_after_exercise_s': 20,
+          'blocks': [block('Core', 'circuit', 1, [])],
+        });
+        final plank = addPlank(s, s.blocks.first);
+        expect(
+          (plank.leadInS, plank.switchSidesS, plank.restAfterExerciseS),
+          (10, 3, 20),
+        );
+        expect(s.prefill(s.steps.last).durationS, 30);
+        final stored = Session.fromJson(s.toJson());
+        expect(stored.defaultLeadInS, 10);
+        expect(stored.blocks.first.exercises.last.firstRound, 1);
+      },
+    );
 
     test('a circuit not started yet does every round of it', () {
       final s = session([

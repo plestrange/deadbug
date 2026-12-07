@@ -8,13 +8,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
-import '../history/history.dart' show dayOf;
+import '../history/history.dart' show todayProvider;
 import '../sessions/session_repository.dart' show localStoreProvider;
 import 'plan.dart';
 import 'run_plan.dart';
 
-/// Today, at local midnight. Overridden in tests.
-final todayProvider = Provider<DateTime>((ref) => dayOf(DateTime.now()));
+export '../history/history.dart' show todayProvider;
 
 class ScheduleNotifier extends AsyncNotifier<Schedule> {
   ApiClient get _api => ref.read(apiClientProvider);
@@ -32,7 +31,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   }
 
   /// The phone's copy first, since the API can take a few seconds to wake
-  /// up, then the API's. Without signal the phone's copy stays.
+  /// up, then the API's. If it can't be reached the phone's copy stays.
   @override
   Future<Schedule> build() async {
     final saved = await ref.read(localStoreProvider).schedule();
@@ -41,7 +40,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       _fetch().then(
         (s) => state = AsyncData(s),
         onError: (Object e) {
-          if (e is! ApiException || e.statusCode != 0) {
+          if (e is! ApiException || !e.isTemporary) {
             state = AsyncError(e, StackTrace.current);
           }
         },
