@@ -51,8 +51,10 @@ class PlanScreen extends ConsumerWidget {
         onRetry: () => ref.invalidate(scheduleProvider),
         builder: (s) {
           // An older copy may lack a run or workout done since, so nothing is
-          // called missed until the server has answered.
-          final missed = !shown.hasValue || !history.upToDate
+          // called missed until the server has answered; on a new day, until
+          // it has answered again.
+          final missed =
+              !shown.hasValue || shown.isReloading || !history.upToDate
               ? const <PlanEntry>[]
               : missedToOffer(
                   s,

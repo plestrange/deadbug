@@ -203,6 +203,7 @@ Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
 /// The server's history. To show it, watch [shownHistoryProvider], which
 /// doesn't wait for the server.
 final historyProvider = FutureProvider<History>((ref) async {
+  ref.watch(todayProvider); // load again on a new day
   final repo = ref.watch(sessionRepositoryProvider);
   History? history;
   // Drop a "not uploaded yet" mark once that session uploads, whenever that
@@ -262,6 +263,30 @@ final pastSessionProvider = FutureProvider.family<Session, String>((
 });
 
 // Dates
+
+/// The time now. Overridden in tests.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// Today, at local midnight. Moves on at midnight; the phone can sleep
+/// through that, so the app also checks when it's opened again
+/// ([checkToday]).
+final todayProvider = Provider<DateTime>((ref) {
+  final now = ref.watch(clockProvider)();
+  final tomorrow = DateTime(now.year, now.month, now.day + 1);
+  final midnight = Timer(
+    tomorrow.difference(now) + const Duration(seconds: 1),
+    ref.invalidateSelf,
+  );
+  ref.onDispose(midnight.cancel);
+  return dayOf(now);
+});
+
+/// Move [todayProvider] on if the day has changed.
+void checkToday(WidgetRef ref) {
+  if (dayOf(ref.read(clockProvider)()) != ref.read(todayProvider)) {
+    ref.invalidate(todayProvider);
+  }
+}
 
 /// Midnight at the start of [time]'s day, in local time.
 DateTime dayOf(DateTime time) {

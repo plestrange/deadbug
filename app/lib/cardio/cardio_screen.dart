@@ -73,7 +73,7 @@ class _CardioTotalsState extends ConsumerState<CardioTotals> {
         }
         final weeks = cardioWeeks(
           h.activities,
-          today: widget.today ?? DateTime.now(),
+          today: widget.today ?? ref.watch(todayProvider),
           firstDayOfWeek: l10n.firstDayOfWeekIndex,
         );
         final sports = _sport == null ? cardioSports : [_sport!];

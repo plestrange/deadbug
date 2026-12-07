@@ -9,7 +9,7 @@ import 'api/api_client.dart';
 import 'auth/auth.dart';
 import 'config.dart';
 import 'errors/error_log.dart';
-import 'history/history.dart' show historyProvider;
+import 'history/history.dart' show checkToday, historyProvider;
 import 'router.dart';
 import 'theme.dart';
 import 'theme_mode.dart';
@@ -56,7 +56,12 @@ class DeadBugApp extends ConsumerStatefulWidget {
 }
 
 class _DeadBugAppState extends ConsumerState<DeadBugApp> {
-  late final _lifecycle = AppLifecycleListener(onResume: _import);
+  late final _lifecycle = AppLifecycleListener(
+    onResume: () {
+      checkToday(ref);
+      _import();
+    },
+  );
 
   @override
   void initState() {

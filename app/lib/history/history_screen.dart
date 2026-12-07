@@ -41,7 +41,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   /// null = pick by screen width.
   HistoryView? _view;
-  late final DateTime _today = dayOf(widget.today ?? DateTime.now());
+  DateTime get _today => dayOf(widget.today ?? ref.read(todayProvider));
   late DateTime _month = DateTime(_today.year, _today.month);
   late DateTime _day = _today;
 
@@ -109,6 +109,15 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final history = ref.watch(shownHistoryProvider);
+    ref.listen(todayProvider, (before, today) {
+      if (widget.today != null) return;
+      setState(() {
+        // If today was picked in the calendar, it still is.
+        if (_day != before) return;
+        _day = today;
+        _month = DateTime(today.year, today.month);
+      });
+    });
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= _wideWidth;

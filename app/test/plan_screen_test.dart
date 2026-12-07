@@ -91,4 +91,94 @@ void main() {
     expect(find.text('PT + Hinge'), findsOneWidget);
     expect(find.text('Missed'), findsNothing);
   });
+
+  testWidgets('the day moves on at midnight, or when the app opens again', (
+    tester,
+  ) async {
+    var now = wed.add(const Duration(hours: 23, minutes: 59));
+    var loads = 0;
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          clockProvider.overrideWithValue(() => now),
+          historyProvider.overrideWith((ref) {
+            ref.watch(todayProvider);
+            loads++;
+            return History(const []);
+          }),
+        ],
+        child: Consumer(
+          builder: (context, r, _) {
+            ref = r;
+            r.watch(historyProvider);
+            return Text(
+              formatDate(r.watch(todayProvider)),
+              textDirection: TextDirection.ltr,
+            );
+          },
+        ),
+      ),
+    );
+    expect(find.text('2026-12-02'), findsOneWidget);
+
+    now = wed.add(const Duration(days: 1, seconds: 1));
+    await tester.pump(const Duration(minutes: 2));
+    await tester.pump();
+    expect(find.text('2026-12-03'), findsOneWidget);
+    expect(loads, 2);
+
+    checkToday(ref); // same day: nothing to do
+    await tester.pump();
+    expect(loads, 2);
+
+    now = wed.add(const Duration(days: 3)); // slept through two midnights
+    checkToday(ref);
+    await tester.pump();
+    expect(find.text('2026-12-05'), findsOneWidget);
+    expect(loads, 3);
+  });
+
+  testWidgets('on a new day, missed waits for the server again', (
+    tester,
+  ) async {
+    var now = wed.add(const Duration(hours: 12));
+    var answer = Future.value(History(const []));
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          clockProvider.overrideWithValue(() => now),
+          scheduleProvider.overrideWith(_Weekly.new),
+          historyProvider.overrideWith((ref) {
+            ref.watch(todayProvider);
+            return answer;
+          }),
+          noRunPlanDismissedProvider.overrideWithBuild((_, _) => null),
+        ],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, r, _) {
+              ref = r;
+              return const PlanScreen();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Missed'), findsOneWidget);
+
+    final later = Completer<History>();
+    answer = later.future;
+    now = now.add(const Duration(days: 1));
+    checkToday(ref);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Missed'), findsNothing);
+
+    later.complete(History(const []));
+    await tester.pumpAndSettle();
+    expect(find.text('Missed'), findsOneWidget);
+  });
 }

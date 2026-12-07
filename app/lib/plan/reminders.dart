@@ -95,6 +95,7 @@ final reminderSyncProvider = Provider<void>((ref) {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
   final time = ref.watch(reminderTimeProvider);
   final schedule = ref.watch(scheduleProvider).value;
+  final today = ref.watch(todayProvider);
   final unit = ref.watch(distanceUnitProvider).value ?? 'km';
   if (!time.hasValue || (time.value != null && schedule == null)) return;
   final t = time.value;
@@ -104,7 +105,7 @@ final reminderSyncProvider = Provider<void>((ref) {
           'minute': t == null ? null : t.hour * 60 + t.minute,
           'days': t == null || schedule == null
               ? <String, String>{}
-              : reminderTexts(schedule, ref.read(todayProvider), unit),
+              : reminderTexts(schedule, today, unit),
         })
         .catchError((_) => null),
   );
