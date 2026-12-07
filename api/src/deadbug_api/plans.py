@@ -15,7 +15,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from deadbug_api import schemas
+from deadbug_api import bands, resistance, schemas
 from deadbug_api.models import (
     Band,
     Block,
@@ -50,6 +50,7 @@ BLOCK_EXERCISE_FIELDS = (
     "target_weight_kg",
     "target_weight_unit",
     "target_band_id",
+    "resistance",
     "sides",
     "lead_in_s_override",
     "switch_sides_s_override",
@@ -168,29 +169,61 @@ def workout_out(db: Session, workout: Workout) -> schemas.WorkoutOut:
 
 def block_out(db: Session, block: Block) -> schemas.BlockOut:
     rows = db.execute(
-        select(BlockExercise, Exercise.name, Exercise.band_kind_id)
+        select(BlockExercise, Exercise)
         .join(Exercise, Exercise.id == BlockExercise.exercise_id)
         .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
         .order_by(BlockExercise.position)
     ).all()
+    exercises = []
+    for be, named in rows:
+        exercise = resistance.shown(db, named)
+        entry = entry_fields(be, named, exercise)
+        exercises.append(
+            {
+                **_columns(be, BlockExercise),
+                **entry,
+                "exercise_name": exercise.name,
+                "resistances": exercise.resistances,
+                "band_kind_id": entry_band_kind(db, entry, exercise),
+                "target_weight": from_kg(be.target_weight_kg, be.target_weight_unit)
+                if be.target_weight_kg is not None
+                else None,
+            }
+        )
     return schemas.BlockOut.model_validate(
         {
             **_columns(block, Block),
             "folder": block.folder,
             "used_in": [{"id": w.id, "name": w.name} for w in workouts_using(db, [block.id])],
-            "exercises": [
-                {
-                    **_columns(be, BlockExercise),
-                    "exercise_name": name,
-                    "band_kind_id": band_kind_id,
-                    "target_weight": from_kg(be.target_weight_kg, be.target_weight_unit)
-                    if be.target_weight_kg is not None
-                    else None,
-                }
-                for be, name, band_kind_id in rows
-            ],
+            "exercises": exercises,
         }
     )
+
+
+def entry_fields(be: BlockExercise, named: Exercise, shown: Exercise) -> dict[str, Any]:
+    """An entry's fields as they are now: [named] is the exercise it was saved with, [shown]
+    the one that was merged into, if it was. With resistances to choose from, the one it
+    starts with decides whether it has a weight or a band."""
+    fields = {f: getattr(be, f) for f in BLOCK_EXERCISE_FIELDS}
+    fields["exercise_id"] = shown.id
+    if not shown.resistances:
+        return fields | {"resistance": None}
+    used = resistance.in_use(named, be.resistance, weight=be.tracks_weight, band=be.tracks_band)
+    if used not in shown.resistances:  # no longer offered
+        used = shown.default_resistance
+    return fields | {
+        "resistance": used,
+        "tracks_weight": used in resistance.WEIGHTED,
+        "tracks_band": used == "band",
+    }
+
+
+def entry_band_kind(db: Session, entry: dict[str, Any], exercise: Exercise) -> uuid.UUID | None:
+    """The set of bands to choose from. A built-in exercise has none of its own, so there
+    it's the target band's."""
+    if exercise.band_kind_id is None and entry["target_band_id"] is not None:
+        return db.get(Band, entry["target_band_id"]).kind_id
+    return exercise.band_kind_id
 
 
 def _columns(row: Any, model: type) -> dict[str, Any]:
@@ -389,6 +422,8 @@ class _Saver:
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown exercise {body.exercise_id}"
             )
         fields = body.model_dump(include=set(BLOCK_EXERCISE_FIELDS))
+        named, exercise = exercise, resistance.shown(self.db, exercise)
+        fields["exercise_id"] = exercise.id
         fields["target_weight_kg"] = (
             to_kg(body.target_weight, body.target_weight_unit)
             if body.target_weight is not None
@@ -398,7 +433,10 @@ class _Saver:
             if fields[f"tracks_{metric}"] is None:
                 fields[f"tracks_{metric}"] = getattr(exercise, f"tracks_{metric}")
         if fields["sides"] is None:
-            fields["sides"] = exercise.default_sides
+            fields["sides"] = named.default_sides
+        if exercise.resistances:
+            return self._resolve_resistance(fields, named, exercise)
+        fields["resistance"] = None
         # A band only for an exercise done with one; a target band from its set.
         if fields["tracks_band"] is None:
             fields["tracks_band"] = exercise.band_kind_id is not None
@@ -408,6 +446,38 @@ class _Saver:
         elif fields["target_band_id"] is not None:
             band = self.db.get(Band, fields["target_band_id"])
             if band is None or band.kind_id != exercise.band_kind_id:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    f"The target band for {exercise.name} isn't from its set of bands",
+                )
+        return fields
+
+    def _resolve_resistance(
+        self, fields: dict[str, Any], named: Exercise, exercise: Exercise
+    ) -> dict[str, Any]:
+        """What it starts with decides whether the entry has a weight or a band."""
+        used = resistance.in_use(
+            named,
+            fields["resistance"],
+            weight=fields["target_weight_kg"] is not None or named.tracks_weight,
+            band=fields["target_band_id"] is not None,
+        )
+        if used not in exercise.resistances:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{exercise.name} isn't done with that",
+            )
+        fields["resistance"] = used
+        fields["tracks_weight"] = used in resistance.WEIGHTED
+        fields["tracks_band"] = used == "band"
+        if not fields["tracks_weight"]:
+            fields["target_weight_kg"] = fields["target_weight_unit"] = None
+        if not fields["tracks_band"]:
+            fields["target_band_id"] = None
+        elif fields["target_band_id"] is not None:
+            bands.check_owned(self.db, self.user, band_ids=[fields["target_band_id"]])
+            kind_id = self.db.get(Band, fields["target_band_id"]).kind_id
+            if exercise.band_kind_id not in (None, kind_id):
                 raise HTTPException(
                     status.HTTP_422_UNPROCESSABLE_CONTENT,
                     f"The target band for {exercise.name} isn't from its set of bands",
@@ -445,14 +515,21 @@ class _Saver:
         )
 
     def _content_of(self, block: Block) -> tuple:
-        entries = self.db.scalars(
-            select(BlockExercise)
+        entries = self.db.execute(
+            select(BlockExercise, Exercise)
+            .join(Exercise, Exercise.id == BlockExercise.exercise_id)
             .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
             .order_by(BlockExercise.position)
         )
         return (
             tuple(getattr(block, f) for f in BLOCK_FIELDS),
-            tuple(tuple(getattr(e, f) for f in BLOCK_EXERCISE_FIELDS) for e in entries),
+            tuple(
+                tuple(
+                    entry_fields(be, named, resistance.shown(self.db, named))[f]
+                    for f in BLOCK_EXERCISE_FIELDS
+                )
+                for be, named in entries
+            ),
         )
 
 

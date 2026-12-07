@@ -14,6 +14,11 @@ from deadbug_api.models.enums import (
 )
 from deadbug_api.names import exercise_name_key, tidy_exercise_name
 
+# What an exercise can be done with, in the order they're offered. "weight" is added weight,
+# e.g. on a belt for pull-ups.
+RESISTANCES = ("bodyweight", "dumbbell", "kettlebell", "band", "plate", "medicine_ball", "weight")
+_KNOWN = ", ".join(f"'{r}'" for r in RESISTANCES)
+
 
 class Exercise(UUIDPk, Timestamps, Base):
     """A built-in exercise (no owner, read-only) or a user's custom exercise."""
@@ -23,9 +28,25 @@ class Exercise(UUIDPk, Timestamps, Base):
         CheckConstraint("(source = 'custom') = (user_id IS NOT NULL)", name="custom_iff_owned"),
         CheckConstraint("source = 'custom' OR source_ref IS NOT NULL", name="builtin_has_ref"),
         CheckConstraint("name_key <> ''", name="name_key_not_empty"),
-        # Bands are your own, so only your own exercises can use one; a band or a weight.
+        # Bands are your own, so only your own exercises can name a set of them. Without
+        # resistances to choose from, it's a band or a weight.
         CheckConstraint("band_kind_id IS NULL OR user_id IS NOT NULL", name="band_only_custom"),
-        CheckConstraint("band_kind_id IS NULL OR NOT tracks_weight", name="band_or_weight"),
+        CheckConstraint(
+            "band_kind_id IS NULL OR NOT tracks_weight OR resistances <> '{}'",
+            name="band_or_weight",
+        ),
+        CheckConstraint(f"resistances <@ ARRAY[{_KNOWN}]", name="resistances_known"),
+        CheckConstraint(f"default_resistance IN ({_KNOWN})", name="default_resistance_known"),
+        CheckConstraint(
+            "resistances = '{}' OR (default_resistance IS NOT NULL"
+            " AND default_resistance = ANY (resistances))",
+            name="default_resistance_offered",
+        ),
+        CheckConstraint("merged_into_id <> id", name="not_merged_into_itself"),
+        CheckConstraint(
+            "merged_into_id IS NULL OR default_resistance IS NOT NULL",
+            name="merged_has_resistance",
+        ),
         # Each source exercise is imported once; re-imports update it.
         Index(
             "uq_exercises_source_source_ref",
@@ -61,6 +82,13 @@ class Exercise(UUIDPk, Timestamps, Base):
     # The band helps (e.g. assisted pull-ups), so a lighter one is progress.
     band_assists: Mapped[bool] = mapped_column(server_default="false")
     default_sides: Mapped[Sides] = mapped_column(sides, server_default="both_together")
+    # What it can be done with, and which one to start with; see deadbug_api.resistance.
+    resistances: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    default_resistance: Mapped[str | None] = mapped_column(Text)
+    # Shown as that exercise instead: only what it's done with (default_resistance) differed.
+    merged_into_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("exercises.id"), index=True)
+    # The same movement on other equipment (barbell, cable, machine): offered first in Swap.
+    link_group: Mapped[str | None] = mapped_column(Text)
     equipment: Mapped[str | None] = mapped_column(Text)
     muscles: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     source: Mapped[ExerciseSource] = mapped_column(exercise_source)

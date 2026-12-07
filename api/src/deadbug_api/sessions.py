@@ -12,11 +12,10 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
-from deadbug_api import bands, plans, schemas
+from deadbug_api import bands, plans, resistance, schemas
 from deadbug_api.models import (
     Block,
     BlockExercise,
@@ -46,7 +45,7 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
         .where(WorkoutBlock.workout_id == workout.id, WorkoutBlock.deleted_at.is_(None))
         .order_by(WorkoutBlock.position)
     ).all()
-    last = _last_sets(db, user)
+    lasts = resistance.last_sets(db, user)
     blocks = []
     for position, placement in enumerate(placements):
         block = db.get(Block, placement.block_id)
@@ -74,14 +73,16 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
                     placement.rest_after_block_s_override, user.default_rest_after_block_s
                 ),
                 "exercises": [
-                    _template_exercise(be, exercise, i, block, user)
+                    _template_exercise(db, be, exercise, i, block, user)
                     for i, (be, exercise) in enumerate(rows)
                 ],
             }
         )
     for block in blocks:
         for exercise in block["exercises"]:
-            exercise["last"] = last.get(exercise["exercise_id"])
+            mine = lasts.get(exercise["exercise_id"], {})
+            exercise["lasts"] = mine
+            exercise["last"] = mine.get(exercise["resistance"] or "")
     return schemas.SessionTemplate.model_validate(
         {
             "workout_id": workout.id,
@@ -95,55 +96,38 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
     )
 
 
-def _last_sets(db: DbSession, user: User) -> dict[uuid.UUID, dict[str, Any]]:
-    """Each exercise's most recently completed live set, from your live sessions."""
-    latest = (
-        select(SetLog, SessionExercise.exercise_id)
-        .join(SessionExercise, SessionExercise.id == SetLog.session_exercise_id)
-        .join(SessionBlock, SessionBlock.id == SessionExercise.session_block_id)
-        .join(Session, Session.id == SessionBlock.session_id)
-        .where(
-            Session.user_id == user.id,
-            Session.deleted_at.is_(None),
-            SessionBlock.deleted_at.is_(None),
-            SessionExercise.deleted_at.is_(None),
-            SetLog.deleted_at.is_(None),
-        )
-        .order_by(SessionExercise.exercise_id, SetLog.completed_at.desc(), SetLog.id)
-        .ext(distinct_on(SessionExercise.exercise_id))
+def _template_exercise(
+    db: DbSession,
+    be: BlockExercise,
+    named: Exercise,
+    position: int,
+    block: Block,
+    user: User,
+) -> dict[str, Any]:
+    exercise = resistance.shown(db, named)
+    entry = plans.entry_fields(be, named, exercise)
+    # The exercise's set of bands now, in case it changed since the workout was saved.
+    band_kind_id = plans.entry_band_kind(db, entry, exercise)
+    tracks_band = entry["tracks_band"] and (
+        band_kind_id is not None or entry["resistance"] is not None
     )
     return {
-        exercise_id: {
-            "reps": log.reps,
-            "duration_s": log.duration_s,
-            "weight": _shown(log.weight_kg, log.weight_unit),
-            "weight_unit": log.weight_unit,
-            "band_id": log.band_id,
-            "completed_at": log.completed_at,
-        }
-        for log, exercise_id in db.execute(latest)
-    }
-
-
-def _template_exercise(
-    be: BlockExercise, exercise: Exercise, position: int, block: Block, user: User
-) -> dict[str, Any]:
-    # The exercise's set of bands now, in case it changed since the workout was saved.
-    tracks_band = be.tracks_band and exercise.band_kind_id is not None
-    return {
         "source_block_exercise_id": be.id,
-        "exercise_id": be.exercise_id,
+        "exercise_id": exercise.id,
         "exercise_name": exercise.name,
+        "resistance": entry["resistance"],
+        "resistances": exercise.resistances,
+        "tracks_weight": entry["tracks_weight"],
         "tracks_band": tracks_band,
-        "band_kind_id": exercise.band_kind_id if tracks_band else None,
-        "target_band_id": be.target_band_id if tracks_band else None,
+        # With a choice of resistances, it's there for switching to a band.
+        "band_kind_id": band_kind_id if tracks_band or exercise.resistances else None,
+        "target_band_id": entry["target_band_id"] if tracks_band else None,
         "position": position,
         **{
             f: getattr(be, f)
             for f in (
                 "tracks_reps",
                 "tracks_duration",
-                "tracks_weight",
                 "tracks_distance",
                 "target_reps",
                 "target_reps_max",
@@ -208,6 +192,7 @@ EXERCISE_FIELDS = (
     "target_duration_s",
     "target_weight_unit",
     "target_band_id",
+    "resistance",
     "sides",
     "lead_in_s",
     "switch_sides_s",
@@ -217,7 +202,16 @@ EXERCISE_FIELDS = (
     "status",
     "replaces_session_exercise_id",
 )
-SET_FIELDS = ("round", "side", "reps", "duration_s", "weight_unit", "band_id", "completed_at")
+SET_FIELDS = (
+    "round",
+    "side",
+    "reps",
+    "duration_s",
+    "weight_unit",
+    "band_id",
+    "resistance",
+    "completed_at",
+)
 
 
 class _Conflict(HTTPException):
@@ -294,6 +288,8 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
                 if ex_in.target_weight is not None
                 else None
             )
+            if ex.resistance is None:
+                ex.resistance = _planned_resistance(db, ex_in)
             ex.replaces_session_exercise_id = None  # set below; it may not exist yet
         db.flush()
     for block_in in body.blocks:
@@ -311,6 +307,18 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
     session.resume_session_exercise_id = body.resume_session_exercise_id
     db.flush()
     return session
+
+
+def _planned_resistance(db: DbSession, ex: schemas.SessionExerciseIn) -> str | None:
+    """What the workout says, for an app from before resistances."""
+    be = ex.source_block_exercise_id and db.get(BlockExercise, ex.source_block_exercise_id)
+    if not be:
+        return None
+    named = db.get(Exercise, be.exercise_id)
+    planned = resistance.shown(db, named)
+    if planned.id != ex.exercise_id:
+        return None  # it has its own, or was swapped
+    return plans.entry_fields(be, named, planned)["resistance"]
 
 
 def _check_exercises(db: DbSession, user: User, body: schemas.SessionIn) -> None:
@@ -415,11 +423,21 @@ def get_session(db: DbSession, user: User, session_id: uuid.UUID) -> Session:
 
 def session_out(db: DbSession, session: Session) -> schemas.SessionOut:
     rows = _existing_rows(db, session.id)
-    names = dict(
-        db.execute(
-            select(Exercise.id, Exercise.name).where(
+    named = {
+        e.id: e
+        for e in db.scalars(
+            select(Exercise).where(
                 Exercise.id.in_({e.exercise_id for e in rows[SessionExercise].values()})
             )
+        )
+    }
+    shown = {id: resistance.shown(db, e) for id, e in named.items()}
+    done_with = dict(
+        db.execute(
+            select(SetLog.id, resistance.of_set())
+            .join(SessionExercise, SessionExercise.id == SetLog.session_exercise_id)
+            .join(Exercise, Exercise.id == SessionExercise.exercise_id)
+            .where(SetLog.id.in_(list(rows[SetLog])))
         ).all()
     )
     sets_by_exercise: dict[uuid.UUID, list[SetLog]] = {}
@@ -444,13 +462,21 @@ def session_out(db: DbSession, session: Session) -> schemas.SessionOut:
                     "exercises": [
                         {
                             "id": e.id,
-                            "exercise_name": names[e.exercise_id],
+                            "exercise_name": shown[e.exercise_id].name,
+                            "resistances": shown[e.exercise_id].resistances,
                             **{f: getattr(e, f) for f in EXERCISE_FIELDS},
+                            "resistance": resistance.in_use(
+                                named[e.exercise_id],
+                                e.resistance,
+                                weight=e.tracks_weight,
+                                band=e.tracks_band,
+                            ),
                             "target_weight": _shown(e.target_weight_kg, e.target_weight_unit),
                             "sets": [
                                 {
                                     "id": s.id,
                                     **{f: getattr(s, f) for f in SET_FIELDS},
+                                    "resistance": done_with[s.id],
                                     "weight": _shown(s.weight_kg, s.weight_unit),
                                     "weight_kg": s.weight_kg,
                                 }

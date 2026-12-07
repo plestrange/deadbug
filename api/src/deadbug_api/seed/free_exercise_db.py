@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from deadbug_api.models import Exercise
 from deadbug_api.models.enums import ExerciseSource, Sides
 from deadbug_api.names import tidy_exercise_name
+from deadbug_api.seed import merges
 
 DATA_FILE = Path(__file__).parent / "data" / "free-exercise-db.json"
 
@@ -54,8 +55,9 @@ def to_fields(raw: dict[str, Any]) -> dict[str, Any]:
     else:
         default_sides = Sides.both_together
     muscles = list(dict.fromkeys(raw["primaryMuscles"] + raw["secondaryMuscles"]))
-    return {
-        "name": tidy_exercise_name(raw["name"]),
+    name = tidy_exercise_name(raw["name"])
+    fields = {
+        "name": name,
         "description": None,
         "instructions": "\n".join(raw["instructions"]) or None,
         "tracks_reps": not timed,
@@ -66,7 +68,12 @@ def to_fields(raw: dict[str, Any]) -> dict[str, Any]:
         "default_sides": default_sides,
         "equipment": raw["equipment"],
         "muscles": muscles,
+        "resistances": [],
+        "default_resistance": None,
+        "link_group": None,
+        "band_assists": False,
     }
+    return fields | merges.FIELDS.get(name, {})
 
 
 @dataclass
@@ -89,18 +96,34 @@ def sync(db: Session, entries: list[dict[str, Any]]) -> Counts:
         )
     }
     counts = Counts()
+    rows: dict[str, Exercise] = {}  # by the source's name, tidied
+    added: set[str] = set()
+    changed: set[str] = set()
     for raw in entries:
+        name = tidy_exercise_name(raw["name"])
         fields = to_fields(raw)
         ex = existing.pop(raw["id"], None)
         if ex is None:
-            db.add(Exercise(source=ExerciseSource.free_exercise_db, source_ref=raw["id"], **fields))
+            ex = Exercise(source=ExerciseSource.free_exercise_db, source_ref=raw["id"], **fields)
+            db.add(ex)
             counts.added += 1
-        elif all(getattr(ex, k) == v for k, v in fields.items()):
-            counts.unchanged += 1
-        else:
+            added.add(name)
+        elif any(getattr(ex, k) != v for k, v in fields.items()):
+            # Out of its merge first, in case it no longer says what it was done with.
+            ex.merged_into_id = None if fields["default_resistance"] is None else ex.merged_into_id
             for k, v in fields.items():
                 setattr(ex, k, v)
-            counts.updated += 1
+            changed.add(name)
+        rows[name] = ex
+    db.flush()  # gives new rows their IDs
+    for name, ex in rows.items():
+        target = rows.get(merges.MERGED_INTO.get(name))
+        target_id = target.id if target else None
+        if ex.merged_into_id != target_id:
+            ex.merged_into_id = target_id
+            changed.add(name)
+    counts.updated = len(changed - added)
+    counts.unchanged = len(rows) - counts.updated - counts.added
     # Whatever is left was dropped from the source. Soft-delete it, so workouts and
     # history that use it keep working.
     for ex in existing.values():

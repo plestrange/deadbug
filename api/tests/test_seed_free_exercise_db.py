@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session as DbSession
 
 from deadbug_api.models import Exercise, ExerciseNote
 from deadbug_api.models.enums import ExerciseSource, Sides
-from deadbug_api.names import exercise_name_key
+from deadbug_api.names import exercise_name_key, tidy_exercise_name
+from deadbug_api.seed import merges
 from deadbug_api.seed.free_exercise_db import load, sync, to_fields
 from tests.factories import add, custom_exercise, user
 
@@ -67,6 +68,37 @@ def test_import_adds_everything_then_changes_nothing(db: DbSession) -> None:
 
     again = sync(db, ENTRIES)
     assert (again.added, again.updated, again.unchanged, again.removed) == (0, 0, 876, 0)
+
+
+def test_merged_exercises_point_at_the_one_shown(db: DbSession) -> None:
+    sync(db, ENTRIES)
+    by_ref = {e.source_ref: e for e in db.scalars(select(Exercise))}
+    names = {tidy_exercise_name(e["name"]): by_ref[e["id"]] for e in ENTRIES}
+    assert set(merges.FIELDS) <= set(names)  # every name in the list is a real one
+    squat, dumbbell = names["Bodyweight squat"], names["Dumbbell squat"]
+    assert (squat.name, squat.default_resistance) == ("Squat", "bodyweight")
+    assert squat.resistances == ["bodyweight", "dumbbell", "kettlebell", "band"]
+    assert dumbbell.merged_into_id == squat.id
+    assert dumbbell.default_resistance == "dumbbell"
+    # What's left in the library has a name of its own, and nothing is merged twice over.
+    shown = [e for e in by_ref.values() if e.merged_into_id is None]
+    assert len({e.name for e in shown}) == len(shown)
+    assert all(
+        db.get(Exercise, e.merged_into_id).merged_into_id is None
+        for e in by_ref.values()
+        if e.merged_into_id
+    )
+
+
+def test_a_merge_is_undone_by_taking_it_off_the_list(
+    db: DbSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync(db, ENTRIES)
+    monkeypatch.setattr(merges, "FIELDS", {})
+    monkeypatch.setattr(merges, "MERGED_INTO", {})
+    sync(db, ENTRIES)
+    assert db.scalar(select(func.count()).where(Exercise.merged_into_id.is_not(None))) == 0
+    assert db.scalar(select(func.count()).where(Exercise.name == "Bodyweight squat")) == 1
 
 
 def test_reimport_updates_changed_and_removes_dropped(db: DbSession) -> None:

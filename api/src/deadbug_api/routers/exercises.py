@@ -3,19 +3,21 @@
 import uuid
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy.orm import aliased
 
-from deadbug_api import bands, schemas
+from deadbug_api import bands, resistance, schemas
 from deadbug_api.deps import CurrentUser, Db
 from deadbug_api.models import Exercise, ExerciseNote, User
 from deadbug_api.models.enums import ExerciseSource
+from deadbug_api.models.exercises import RESISTANCES
 from deadbug_api.names import exercise_name_key, tidy_exercise_name
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
 
 def _visible_to(user: User):
-    """Live built-in exercises plus the user's own."""
+    """Live built-in exercises plus the user's own, merged ones included."""
     return select(Exercise).where(
         Exercise.deleted_at.is_(None),
         or_(Exercise.user_id.is_(None), Exercise.user_id == user.id),
@@ -26,7 +28,7 @@ def _get_visible(db: Db, user: User, exercise_id: uuid.UUID) -> Exercise:
     exercise = db.scalar(_visible_to(user).where(Exercise.id == exercise_id))
     if exercise is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Exercise not found")
-    return exercise
+    return resistance.shown(db, exercise)
 
 
 def _get_own(db: Db, user: User, exercise_id: uuid.UUID) -> Exercise:
@@ -85,11 +87,28 @@ def _copy_name(db: Db, user: User, name: str) -> str:
     raise HTTPException(status.HTTP_409_CONFLICT, f"Too many copies of {name}")
 
 
-def _check_band(db: Db, user: User, band_kind_id: uuid.UUID | None, tracks_weight: bool) -> None:
-    """A band from one of your sets, and not a weight as well."""
+def _with_resistances(fields: dict) -> dict:
+    """With a choice of resistances, the one it starts with decides whether it has a weight."""
+    offered = [r for r in RESISTANCES if r in fields["resistances"]]
+    usual = fields.get("default_resistance")
+    if not offered:
+        return fields | {"resistances": [], "default_resistance": None}
+    if usual not in offered:
+        usual = fields["resistances"][0]
+    return fields | {
+        "resistances": offered,
+        "default_resistance": usual,
+        "tracks_weight": usual in resistance.WEIGHTED,
+    }
+
+
+def _check_band(
+    db: Db, user: User, band_kind_id: uuid.UUID | None, tracks_weight: bool, choice: bool
+) -> None:
+    """A band from one of your sets, and not a weight as well unless there's a [choice]."""
     if band_kind_id is None:
         return
-    if tracks_weight:
+    if tracks_weight and not choice:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "An exercise uses a band or a weight, not both"
         )
@@ -97,27 +116,57 @@ def _check_band(db: Db, user: User, band_kind_id: uuid.UUID | None, tracks_weigh
 
 
 def _note(db: Db, user: User, exercise_id: uuid.UUID) -> ExerciseNote | None:
+    """Your note on it, else one on an exercise merged into it."""
     return db.scalar(
-        select(ExerciseNote).where(
+        select(ExerciseNote)
+        .join(Exercise, Exercise.id == ExerciseNote.exercise_id)
+        .where(
             ExerciseNote.user_id == user.id,
-            ExerciseNote.exercise_id == exercise_id,
+            resistance.shown_id == exercise_id,
             ExerciseNote.deleted_at.is_(None),
         )
+        .order_by(Exercise.merged_into_id.is_not(None), ExerciseNote.updated_at.desc())
+        .limit(1)
     )
 
 
-def _summary(exercise: Exercise) -> schemas.ExerciseSummary:
+def _merged(db: Db, *ids: uuid.UUID) -> dict[uuid.UUID, list[Exercise]]:
+    """The exercises merged into each of these (or into any, with none given)."""
+    query = select(Exercise).where(Exercise.merged_into_id.is_not(None))
+    if ids:
+        query = query.where(Exercise.merged_into_id.in_(ids))
+    merged: dict[uuid.UUID, list[Exercise]] = {}
+    for e in db.scalars(query.order_by(Exercise.name)):
+        merged.setdefault(e.merged_into_id, []).append(e)
+    return merged
+
+
+def _summary(
+    exercise: Exercise, merged: dict[uuid.UUID, list[Exercise]], lasts: dict[uuid.UUID, dict]
+) -> schemas.ExerciseSummary:
     return schemas.ExerciseSummary.model_validate(
-        {**_columns(exercise), "custom": exercise.user_id is not None}
+        {
+            **_columns(exercise),
+            "custom": exercise.user_id is not None,
+            "also_known_as": [e.name for e in merged.get(exercise.id, [])],
+            "lasts": lasts.get(exercise.id, {}),
+        }
     )
 
 
 def _detail(db: Db, user: User, exercise: Exercise) -> schemas.Exercise:
     note = _note(db, user, exercise.id)
+    merged = _merged(db, exercise.id).get(exercise.id, [])
     return schemas.Exercise.model_validate(
         {
             **_columns(exercise),
             "custom": exercise.user_id is not None,
+            "also_known_as": [e.name for e in merged],
+            "lasts": resistance.last_sets(db, user).get(exercise.id, {}),
+            "versions": [
+                {"name": e.name, "resistance": e.default_resistance, "instructions": e.instructions}
+                for e in merged
+            ],
             "note": note.note if note else None,
         }
     )
@@ -134,18 +183,31 @@ def list_exercises(
     """Built-in and custom exercises, sorted by name.
 
     `search` matches part of the name, also ignoring case, punctuation and plurals, so
-    "bird-dogs" finds "Bird dog".
+    "bird-dogs" finds "Bird dog". The name of a merged exercise finds the one it's in.
     """
-    query = _visible_to(user).order_by(func.lower(Exercise.name), Exercise.id)
+    query = (
+        _visible_to(user)
+        .where(Exercise.merged_into_id.is_(None))
+        .order_by(func.lower(Exercise.name), Exercise.id)
+    )
     if custom_only:
         query = query.where(Exercise.user_id == user.id)
     if search:
         key = exercise_name_key(search)
-        conditions = [Exercise.name.icontains(search.strip(), autoescape=True)]
-        if key:
-            conditions.append(Exercise.name_key.contains(key, autoescape=True))
-        query = query.where(or_(*conditions))
-    return [_summary(e) for e in db.scalars(query)]
+
+        def named(e) -> ColumnElement[bool]:
+            matches = e.name.icontains(search.strip(), autoescape=True)
+            return matches | e.name_key.contains(key, autoescape=True) if key else matches
+
+        old = aliased(Exercise)
+        query = query.where(
+            named(Exercise)
+            | Exercise.id.in_(
+                select(old.merged_into_id).where(old.merged_into_id.is_not(None), named(old))
+            )
+        )
+    merged, lasts = _merged(db), resistance.last_sets(db, user)
+    return [_summary(e, merged, lasts) for e in db.scalars(query)]
 
 
 @router.get("/{exercise_id}")
@@ -156,8 +218,10 @@ def get_exercise(db: Db, user: CurrentUser, exercise_id: uuid.UUID) -> schemas.E
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_exercise(db: Db, user: CurrentUser, body: schemas.ExerciseCreate) -> schemas.Exercise:
     _check_name_free(db, user, body.name)
-    fields = body.model_dump(exclude_none=True)
-    _check_band(db, user, body.band_kind_id, body.tracks_weight)
+    fields = _with_resistances(body.model_dump(exclude_none=True))
+    _check_band(
+        db, user, body.band_kind_id, fields["tracks_weight"], choice=bool(fields["resistances"])
+    )
     exercise = Exercise(user_id=user.id, source=ExerciseSource.custom, **fields)
     db.add(exercise)
     db.commit()
@@ -172,11 +236,25 @@ def update_exercise(
     changes = body.model_dump(exclude_unset=True)
     if "name" in changes:
         _check_name_free(db, user, changes["name"], ignore_id=exercise.id)
+    if changes.get("resistances", exercise.resistances):  # the choice decides tracks_weight
+        changes |= _with_resistances(
+            {
+                "resistances": exercise.resistances,
+                "default_resistance": exercise.default_resistance,
+            }
+            | changes
+        )
+    elif exercise.resistances:
+        changes |= {"resistances": [], "default_resistance": None}
+    else:
+        changes.pop("resistances", None)
+        changes.pop("default_resistance", None)
     _check_band(
         db,
         user,
         changes.get("band_kind_id", exercise.band_kind_id),
         changes.get("tracks_weight", exercise.tracks_weight),
+        choice=bool(changes.get("resistances", exercise.resistances)),
     )
     for key, value in changes.items():
         setattr(exercise, key, value)
@@ -217,6 +295,7 @@ def duplicate_exercise(
         source=ExerciseSource.custom,
         based_on_exercise_id=original.id,
         name=name,
+        link_group=original.link_group,
         **copied,
     )
     db.add(exercise)
