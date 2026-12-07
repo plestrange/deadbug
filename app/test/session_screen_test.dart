@@ -394,6 +394,24 @@ void main() {
     expect(find.text('Goblet squat'), findsOneWidget);
   });
 
+  testWidgets('the rest between rounds is a slim card, many rounds too', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      rests: true,
+      blocks: [
+        block('Core', 'circuit', 12, [exercise('Dead bug', targetReps: 8)]),
+      ],
+    );
+    await tester.tap(find.text('Done'));
+    await tester.pump();
+    expect(find.text('Round 1 done'), findsOneWidget);
+    expect(find.text('Core · Round 2 of 12'), findsOneWidget);
+    expect(find.text('Reps'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the rest before a new block shows the whole block', (
     tester,
   ) async {
