@@ -393,7 +393,7 @@ extension SessionFlow on Session {
   }
 
   /// Add an exercise that wasn't in the plan to the end of [block], with
-  /// nothing logged yet. [duringWorkout] gives it your timer settings and, in
+  /// nothing logged yet. [duringWorkout] gives it the block's timings and, in
   /// a circuit, has it join the round you're on; afterwards it needs neither.
   SessionExercise addExercise(
     SessionBlock block, {
@@ -431,13 +431,34 @@ extension SessionFlow on Session {
       bandKindId: bandKindId,
       targetBandId: bandKindId == null ? null : targetBandId,
       notes: notes,
-      leadInS: duringWorkout ? defaultLeadInS : 0,
-      switchSidesS: duringWorkout ? defaultSwitchSidesS : 0,
-      restAfterExerciseS: duringWorkout ? defaultRestAfterExerciseS : 0,
+      leadInS: duringWorkout
+          ? _usual(block, (e) => e.leadInS) ?? defaultLeadInS
+          : 0,
+      switchSidesS: duringWorkout
+          ? _usual(block, (e) => e.switchSidesS) ?? defaultSwitchSidesS
+          : 0,
+      restAfterExerciseS: duringWorkout
+          ? _usual(block, (e) => e.restAfterExerciseS) ??
+                defaultRestAfterExerciseS
+          : 0,
       firstRound: duringWorkout ? _roundNow(block) : 1,
     );
     block.exercises.add(added);
     return added;
+  }
+
+  /// The timing most of [block]'s exercises have (the later one on a tie), so
+  /// one exercise with its own setting doesn't decide. Null if it has none.
+  int? _usual(SessionBlock block, int Function(SessionExercise) timing) {
+    final counts = <int, int>{};
+    int? usual;
+    for (final e in block.exercises) {
+      if (e.status == 'swapped_out') continue; // its replacement counts
+      final value = timing(e);
+      final count = counts[value] = (counts[value] ?? 0) + 1;
+      if (usual == null || count >= counts[usual]!) usual = value;
+    }
+    return usual;
   }
 
   /// The round [block] is on: where you are, if that's in it; else its first
