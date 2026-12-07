@@ -24,8 +24,10 @@ class PlanScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final schedule = ref.watch(scheduleProvider);
-    // Until it loads, nothing shows as done.
-    final history = ref.watch(historyProvider).value ?? History(const []);
+    final shown = ref.watch(shownHistoryProvider);
+    final history = shown.value ?? History(const []);
+    // Don't show today as not done before knowing what was done.
+    final waiting = !shown.hasValue && !shown.hasError;
     final today = ref.watch(todayProvider);
     return Scaffold(
       appBar: AppBar(
@@ -45,16 +47,20 @@ class PlanScreen extends ConsumerWidget {
         ],
       ),
       body: AsyncBody(
-        value: schedule,
+        value: waiting ? const AsyncLoading<Schedule>() : schedule,
         onRetry: () => ref.invalidate(scheduleProvider),
         builder: (s) {
-          final missed = missedToOffer(
-            s,
-            history,
-            today: today,
-            firstDayOfWeek: MaterialLocalizations.of(context)
-                .firstDayOfWeekIndex,
-          );
+          // An older copy may lack a run or workout done since, so nothing is
+          // called missed until the server has answered.
+          final missed = !shown.hasValue || !history.upToDate
+              ? const <PlanEntry>[]
+              : missedToOffer(
+                  s,
+                  history,
+                  today: today,
+                  firstDayOfWeek: MaterialLocalizations.of(context)
+                      .firstDayOfWeekIndex,
+                );
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(historyProvider);
