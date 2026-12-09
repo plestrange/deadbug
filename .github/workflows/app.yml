@@ -92,6 +92,7 @@ jobs:
       # Version codes must go up; start past the hand-installed builds (version code 1).
       - run: >-
           flutter build apk --release --dart-define-from-file=prod.json
+          --dart-define=APP_BUILD=${{ github.run_number }}
           --target-platform android-arm64,android-x64
           ${{ env.RELEASE == 'true' && format('--build-number {0}', github.run_number) || '' }}
         timeout-minutes: 20

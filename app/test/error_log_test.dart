@@ -57,6 +57,32 @@ void main() {
     expect(entries.first.message, 'error 5');
   });
 
+  test(
+    'lines stay unsent until marked, and again when they count up',
+    () async {
+      await log.record('async', 'boom', null);
+      await log.record('async', 'other', null);
+      final first = await log.unsent();
+      expect([for (final e in first) e.message], ['boom', 'other']);
+
+      await log.record('async', 'other', null); // counts up while uploading
+      await log.markSent(first);
+      final [left] = await log.unsent();
+      expect((left.message, left.count, left.id), ('other', 2, first.last.id));
+    },
+  );
+
+  test('lines kept before uploads began get an id that stays', () async {
+    await SharedPreferencesAsync().setString(
+      'error_log',
+      '[{"time": "2026-12-03T09:00:00.000", "kind": "async", "message": "old"}]',
+    );
+    final [old] = await log.unsent();
+    await log.markSent([old]);
+    expect(await log.unsent(), isEmpty);
+    expect((await log.entries()).single.id, old.id);
+  });
+
   test('opening says where it was last time and when', () async {
     await log.seen('/session/abc');
     now = DateTime(2026, 12, 3, 11);
