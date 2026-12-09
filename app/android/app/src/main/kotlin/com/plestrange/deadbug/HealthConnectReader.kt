@@ -142,7 +142,8 @@ class HealthConnectReader(private val context: Context) {
             .put("started_at", s.startTime.toString())
             .put("ended_at", s.endTime.toString())
             .put("utc_offset_s", s.startZoneOffset?.totalSeconds ?: JSONObject.NULL)
-            .put("duration_s", duration.seconds)
+            // To the nearest second, as Garmin Connect shows it: 629.7 s is 10:30.
+            .put("duration_s", (duration.toMillis() + 500) / 1000)
             .put("distance_m", distance ?: JSONObject.NULL)
             .put("distance_estimated", estimated)
             .put(

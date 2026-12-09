@@ -11,6 +11,7 @@ class ActivitySummary {
     required this.durationS,
     this.distanceM,
     this.distanceEstimated = false,
+    this.distanceEntered = false,
     this.heartRateAvg,
     this.feeling,
   });
@@ -24,6 +25,7 @@ class ActivitySummary {
         durationS: json['duration_s'],
         distanceM: (json['distance_m'] as num?)?.toDouble(),
         distanceEstimated: json['distance_estimated'] ?? false,
+        distanceEntered: json['distance_entered'] ?? false,
         heartRateAvg: json['heart_rate_avg'],
         feeling: json['feeling'],
       );
@@ -41,6 +43,9 @@ class ActivitySummary {
 
   /// Worked out from speed readings because none was recorded.
   final bool distanceEstimated;
+
+  /// Typed in by you on an imported one whose distance was estimated.
+  final bool distanceEntered;
   final int? heartRateAvg;
   final String? feeling;
 
@@ -56,6 +61,12 @@ class ActivitySummary {
 }
 
 const _metersPer = {'mi': 1609.344, 'km': 1000.0};
+
+/// [n] miles or kilometres, in metres.
+double metersFrom(double n, String unit) => n * _metersPer[unit]!;
+
+/// [meters] in miles or kilometres.
+double metersTo(double meters, String unit) => meters / _metersPer[unit]!;
 
 /// e.g. "0.62 mi", "12.4 km": two decimals under 10.
 String formatDistance(double meters, String unit) {
@@ -106,6 +117,7 @@ class Activity extends ActivitySummary {
     required super.durationS,
     super.distanceM,
     super.distanceEstimated,
+    super.distanceEntered,
     super.heartRateAvg,
     super.feeling,
     required this.sourceApp,
@@ -128,6 +140,7 @@ class Activity extends ActivitySummary {
       durationS: s.durationS,
       distanceM: s.distanceM,
       distanceEstimated: s.distanceEstimated,
+      distanceEntered: s.distanceEntered,
       heartRateAvg: s.heartRateAvg,
       feeling: s.feeling,
       sourceApp: json['source_app'],
@@ -159,6 +172,10 @@ class Activity extends ActivitySummary {
   /// Added by hand in deadbug rather than imported: it can be edited and
   /// deleted.
   bool get manual => sourceApp == manualApp;
+
+  /// Imported without a measured distance: you can type in the one the
+  /// watch's own app shows.
+  bool get distanceTypable => !manual && (distanceEstimated || distanceEntered);
 }
 
 /// source_app for runs and rides added by hand.

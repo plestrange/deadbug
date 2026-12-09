@@ -4,7 +4,7 @@ import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from deadbug_api import schemas
@@ -73,9 +73,21 @@ def import_activities(
         return []
     rows = [{**a.model_dump(), "user_id": user.id} for a in body]
     stmt = insert(Activity).values(rows)
+    new = stmt.excluded
+    # A distance you typed in stays until the watch sends one it measured.
+    keep = and_(
+        Activity.distance_entered,
+        (new.distance_m.is_(None)) | new.distance_estimated,
+    )
     stmt = stmt.on_conflict_do_update(
         index_elements=["user_id", "source_record_id"],
-        set_={f: stmt.excluded[f] for f in MEASURED} | {"updated_at": func.now()},
+        set_={f: new[f] for f in MEASURED}
+        | {
+            "distance_m": case((keep, Activity.distance_m), else_=new.distance_m),
+            "distance_estimated": case((keep, False), else_=new.distance_estimated),
+            "distance_entered": keep,
+            "updated_at": func.now(),
+        },
     ).returning(Activity.id)
     ids = list(db.scalars(stmt))
     db.commit()
@@ -140,10 +152,22 @@ def update_activity(
     db: Db, user: CurrentUser, activity_id: uuid.UUID, body: schemas.ActivityUpdate
 ) -> schemas.Activity:
     """Set how it felt, notes, or hide it from History (it won't be imported again).
-    Activities added by hand can also have what was measured changed."""
+    Activities added by hand can also have what was measured changed, and an
+    imported one whose distance was estimated can have its distance typed in."""
     activity = _get(db, user, activity_id)
     sent = body.model_fields_set
     measured = sent.intersection(EDITABLE)
+    if (
+        measured == {"distance_m"}
+        and activity.source_app != MANUAL_APP
+        and (activity.distance_estimated or activity.distance_entered)
+    ):
+        if body.distance_m is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "distance_m can't be empty")
+        activity.distance_m = body.distance_m
+        activity.distance_estimated = False
+        activity.distance_entered = True
+        measured = set()
     if measured and activity.source_app != MANUAL_APP:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

@@ -699,6 +699,7 @@ class ActivitySummary(ApiModel):
     duration_s: int
     distance_m: float | None
     distance_estimated: bool
+    distance_entered: bool
     heart_rate_avg: int | None
     feeling: Feeling | None
 

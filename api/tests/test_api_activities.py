@@ -184,3 +184,35 @@ def test_delete_one_added_by_hand(client: TestClient) -> None:
     assert client.delete(f"/activities/{added['id']}").status_code == 204
     assert client.get("/activities").json() == []
     assert client.get(f"/activities/{added['id']}").status_code == 404
+
+
+def test_type_in_an_estimated_distance(client: TestClient) -> None:
+    [imported] = client.post("/activities/import", json=[run()]).json()
+    url = f"/activities/{imported['id']}"
+    edited = client.patch(url, json={"distance_m": 1867.0}).json()
+    assert edited["distance_m"] == 1867.0
+    assert edited["distance_estimated"] is False
+    assert edited["distance_entered"] is True
+    assert client.patch(url, json={"distance_m": None}).status_code == 422
+    # Only the distance: the rest still comes from the watch.
+    assert client.patch(url, json={"distance_m": 1800.0, "duration_s": 60}).status_code == 422
+
+    # Importing again keeps it while the watch still has no measured distance...
+    [again] = client.post("/activities/import", json=[run(duration_s=386)]).json()
+    assert again["distance_m"] == 1867.0
+    assert (again["distance_entered"], again["duration_s"]) == (True, 386)
+    # ...and can still be changed.
+    assert client.patch(url, json={"distance_m": 1870.0}).json()["distance_m"] == 1870.0
+
+    # A measured one replaces it.
+    [measured] = client.post(
+        "/activities/import", json=[run(distance_m=1880.0, distance_estimated=False)]
+    ).json()
+    assert (measured["distance_m"], measured["distance_entered"]) == (1880.0, False)
+    assert client.patch(url, json={"distance_m": 1900.0}).status_code == 422
+
+
+def test_a_measured_distance_cant_be_typed_over(client: TestClient) -> None:
+    [imported] = client.post("/activities/import", json=[run(distance_estimated=False)]).json()
+    response = client.patch(f"/activities/{imported['id']}", json={"distance_m": 1.0})
+    assert response.status_code == 422
