@@ -451,16 +451,14 @@ void main() {
       expect(find.text('Tuesday PT'), findsOneWidget);
     });
 
-    testWidgets('a laptop shows the calendar with details beside it', (
+    testWidgets('a computer opens on the calendar, the day below it', (
       tester,
     ) async {
       await pump(tester, const Size(1280, 800));
       expect(find.text('October 2026'), findsOneWidget);
       await tester.tap(find.text('20'));
       await tester.pumpAndSettle();
-      expect(find.text('Tuesday, October 20, 2026'), findsOneWidget);
-      expect(find.text('Dead bug'), findsOneWidget); // the details, inline
-      expect(find.text('33%'), findsOneWidget); // 1 of its 3 rounds
+      expect(find.text('Tuesday PT'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Previous month'));
       await tester.pumpAndSettle();

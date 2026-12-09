@@ -19,6 +19,7 @@ import 'plan/run_plan_screen.dart';
 import 'plan/template_screen.dart';
 import 'progress/exercise_progress_screen.dart';
 import 'progress/progress_screen.dart';
+import 'screens/app_tabs.dart';
 import 'screens/common.dart';
 import 'screens/exercise_edit_screen.dart';
 import 'screens/exercise_screen.dart';
@@ -39,18 +40,21 @@ final router = GoRouter(
   routes: [
     GoRoute(
       path: '/sign-in',
-      builder: (context, state) => const SignInScreen(),
+      builder: (context, state) => const PageColumn(child: SignInScreen()),
     ),
     // Reached from the Workouts menu and the exercise editor.
-    GoRoute(path: '/bands', builder: (context, state) => const BandsScreen()),
+    GoRoute(
+      path: '/bands',
+      builder: (context, state) => const PageColumn(child: BandsScreen()),
+    ),
     GoRoute(
       path: '/errors',
-      builder: (context, state) => const ErrorLogScreen(),
+      builder: (context, state) => const PageColumn(child: ErrorLogScreen()),
     ),
     GoRoute(
       path: '/session/:id',
       builder: (context, state) =>
-          SessionScreen(id: state.pathParameters['id']!),
+          PageColumn(child: SessionScreen(id: state.pathParameters['id']!)),
     ),
     StatefulShellRoute.indexedStack(
       builder: (context, state, shell) => _TabsScaffold(shell: shell),
@@ -225,39 +229,14 @@ class _TabsScaffold extends ConsumerWidget {
     ref.watch(reminderSyncProvider);
     // Load your bands early, so a workout has them without signal.
     ref.listen(bandsProvider, (_, _) {});
-    return _tabs();
+    return _tabsScaffold();
   }
 
-  Widget _tabs() => KeyboardOnlyWhileTyping(
-    child: Scaffold(
-      body: shell,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: shell.currentIndex,
-        onDestinationSelected: (i) =>
-            shell.goBranch(i, initialLocation: i == shell.currentIndex),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.today_outlined),
-            selectedIcon: Icon(Icons.today),
-            label: 'Plan',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.list_alt_outlined),
-            selectedIcon: Icon(Icons.list_alt),
-            label: 'Workouts',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.fitness_center_outlined),
-            selectedIcon: Icon(Icons.fitness_center),
-            label: 'Exercises',
-          ),
-          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-          NavigationDestination(
-            icon: Icon(Icons.show_chart),
-            label: 'Progress',
-          ),
-        ],
-      ),
+  Widget _tabsScaffold() => KeyboardOnlyWhileTyping(
+    child: AppTabs(
+      current: shell.currentIndex,
+      onTab: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+      child: shell,
     ),
   );
 }

@@ -15,10 +15,8 @@ import '../screens/common.dart';
 import '../theme.dart';
 import 'history.dart';
 import 'log_past_dialog.dart';
-import 'past_session_screen.dart';
 
 /// Wide enough to show a day's workouts beside the calendar.
-const _wideWidth = 840.0;
 
 /// Room below a list so the Add button doesn't cover its end.
 const _belowButton = EdgeInsets.only(bottom: 88);
@@ -118,10 +116,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         _month = DateTime(today.year, today.month);
       });
     });
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= _wideWidth;
-        final view = _view ?? (wide ? HistoryView.calendar : HistoryView.list);
+    // A computer opens on the calendar, a phone on the list.
+    final computer = MediaQuery.sizeOf(context).width >= railWidth;
+    final view = _view ?? (computer ? HistoryView.calendar : HistoryView.list);
+    return Builder(
+      builder: (context) {
         return Scaffold(
           appBar: AppBar(
             title: const Text('History'),
@@ -175,7 +174,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                       today: _today,
                                       month: _month,
                                       day: _day,
-                                      wide: wide,
                                       onMonth: (m) =>
                                           setState(() => _month = m),
                                       onDay: (d) => setState(() => _day = d),
@@ -735,14 +733,13 @@ class _PiePainter extends CustomPainter {
 }
 
 /// A month grid with a dot on each workout day, and the chosen day's
-/// workouts: beside the grid on a wide screen, below it otherwise.
+/// workouts below it.
 class _CalendarView extends ConsumerWidget {
   const _CalendarView({
     required this.history,
     required this.today,
     required this.month,
     required this.day,
-    required this.wide,
     required this.onMonth,
     required this.onDay,
   });
@@ -751,7 +748,6 @@ class _CalendarView extends ConsumerWidget {
   final DateTime today;
   final DateTime month;
   final DateTime day;
-  final bool wide;
   final ValueChanged<DateTime> onMonth;
   final ValueChanged<DateTime> onDay;
 
@@ -786,48 +782,16 @@ class _CalendarView extends ConsumerWidget {
       child: Text('No workouts on $dayLabel.', textAlign: TextAlign.center),
     );
 
-    if (!wide) {
-      return RefreshIndicator(
-        onRefresh: () => _refresh(ref),
-        child: ListView(
-          padding: _belowButton,
-          children: [
-            grid,
-            if (onThisDay.isEmpty) none,
-            for (final e in onThisDay) _tileFor(e),
-          ],
-        ),
-      );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 400,
-          child: RefreshIndicator(
-            onRefresh: () => _refresh(ref),
-            child: ListView(children: [grid]),
-          ),
-        ),
-        const VerticalDivider(width: 1),
-        Expanded(
-          child: ListView(
-            padding: _belowButton,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: Text(
-                  dayLabel,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              if (onThisDay.isEmpty) none,
-              for (final e in onThisDay)
-                e is SessionSummary ? PastSessionPane(id: e.id) : _tileFor(e),
-            ],
-          ),
-        ),
-      ],
+    return RefreshIndicator(
+      onRefresh: () => _refresh(ref),
+      child: ListView(
+        padding: _belowButton,
+        children: [
+          grid,
+          if (onThisDay.isEmpty) none,
+          for (final e in onThisDay) _tileFor(e),
+        ],
+      ),
     );
   }
 }
