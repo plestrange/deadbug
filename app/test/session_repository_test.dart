@@ -189,6 +189,27 @@ void main() {
     expect((await restarted.pending()).keys, [session.id]);
   });
 
+  test('tapping Start again while it starts makes one session', () async {
+    final taps = await Future.wait([repo.start('w1'), repo.start('w1')]);
+    await repo.sync();
+    expect(taps[0].id, taps[1].id);
+    expect((await repo.unfinished()).map((s) => s.id), [taps[0].id]);
+    expect(server.uploads.keys, [taps[0].id]);
+  });
+
+  test('Resume offers the one last worked on, not the newest', () async {
+    final worked = await repo.start('w1');
+    final empty = await repo.start(
+      'w1',
+      now: DateTime.now().add(const Duration(seconds: 1)),
+    );
+    logRound(worked, 1);
+    worked.blocks.first.exercises.first.sets.single.completedAt = DateTime.now()
+        .add(const Duration(minutes: 5));
+    await repo.save(worked, sync: false);
+    expect((await repo.unfinished()).map((s) => s.id), [worked.id, empty.id]);
+  });
+
   test('starting another workout pauses the running one', () async {
     final first = await repo.start('w1');
     final second = await repo.start('w1');

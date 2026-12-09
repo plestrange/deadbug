@@ -191,7 +191,8 @@ void main() {
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
     expect(find.text('Hide'), findsOneWidget);
-    expect(find.text('Edit'), findsNothing);
+    expect(find.widgetWithText(PopupMenuItem<String>, 'Edit'), findsNothing);
+    expect(find.widgetWithText(PopupMenuItem<String>, 'Delete'), findsNothing);
     expect(find.text('Added by hand.'), findsNothing);
   });
 }

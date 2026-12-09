@@ -138,6 +138,93 @@ class ActivityScreen extends ConsumerWidget {
   }
 }
 
+/// Type in the distance the watch's own app shows, for a run whose distance
+/// was only estimated.
+Future<void> _editDistance(
+  BuildContext context,
+  WidgetRef ref,
+  Activity a,
+  String unit,
+) async {
+  final n = await showDialog<double>(
+    context: context,
+    builder: (context) => _DistanceDialog(
+      initial: a.distanceM == null ? null : metersTo(a.distanceM!, unit),
+      unit: unit,
+    ),
+  );
+  if (n == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await ref.read(apiClientProvider).patch('/activities/${a.id}', {
+      'distance_m': metersFrom(n, unit),
+    });
+    ref.invalidate(activityProvider(a.id));
+    ref.invalidate(historyProvider);
+  } on ApiException catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+  }
+}
+
+class _DistanceDialog extends StatefulWidget {
+  const _DistanceDialog({required this.initial, required this.unit});
+
+  final double? initial;
+  final String unit;
+
+  @override
+  State<_DistanceDialog> createState() => _DistanceDialogState();
+}
+
+class _DistanceDialogState extends State<_DistanceDialog> {
+  late final _field = TextEditingController(
+    text: widget.initial?.toStringAsFixed(2) ?? '',
+  );
+
+  double? get _value {
+    final n = double.tryParse(_field.text.trim().replaceAll(',', '.'));
+    return n != null && n > 0 && n < 1000 ? n : null;
+  }
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    void save() {
+      if (_value case final n?) Navigator.pop(context, n);
+    }
+
+    return AlertDialog(
+      title: const Text('Distance'),
+      content: TextField(
+        controller: _field,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          suffixText: widget.unit,
+          helperText: 'As your watch\'s app shows it',
+        ),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => save(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _value == null ? null : save,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
 class _ActivityDetails extends ConsumerWidget {
   const _ActivityDetails(this.a);
 
@@ -210,14 +297,24 @@ class _ActivityDetails extends ConsumerWidget {
                   _Stat(speed.value, speed.label),
                 ],
               ),
-              if (a.distanceEstimated)
+              if (a.distanceTypable)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Distance worked out from your speed: none was recorded.',
-                    style: text.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          a.distanceEntered ? 'Distance entered by you.' : 'Distance worked out from your speed: none was recorded.',
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _editDistance(context, ref, a, unit),
+                        child: const Text('Edit'),
+                      ),
+                    ],
                   ),
                 ),
             ],

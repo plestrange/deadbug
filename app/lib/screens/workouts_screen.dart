@@ -628,13 +628,57 @@ class _ArchivedSection extends ConsumerWidget {
 }
 
 /// A workout that's running or paused on this phone.
-class _ResumeCard extends StatelessWidget {
+class _ResumeCard extends ConsumerWidget {
   const _ResumeCard(this.session);
 
   final Session session;
 
+  /// Throw away a workout you won't finish, e.g. a second copy started by
+  /// mistake. Needs signal, like deleting from History.
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final sets = session.blocks
+        .expand((b) => b.exercises)
+        .fold(0, (n, e) => n + e.sets.length);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete this ${session.name}?'),
+        content: Text(
+          sets == 0
+              ? 'Nothing has been logged in it.'
+              : 'Its $sets logged ${sets == 1 ? 'set goes' : 'sets go'} too.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await ref.read(sessionRepositoryProvider).delete(session.id);
+      ref.invalidate(unfinishedSessionsProvider);
+    } on ApiException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e.statusCode == 0 ? 'No signal: not deleted.' : e.message,
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final step = session.current;
@@ -650,6 +694,7 @@ class _ResumeCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => context.go('/session/${session.id}'),
+        onLongPress: () => _delete(context, ref),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Row(

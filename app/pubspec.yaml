@@ -24,6 +24,7 @@ dependencies:
   url_launcher: ^6.3.3
   uuid: ^4.6.0
   vibration: ^3.2.1
+  wakelock_plus: ^1.8.2
 
 dev_dependencies:
   flutter_test:

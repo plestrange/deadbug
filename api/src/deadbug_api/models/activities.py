@@ -46,6 +46,8 @@ class Activity(UUIDPk, Timestamps, Base):
     distance_m: Mapped[float | None] = mapped_column(Double)
     # Worked out from speed readings because none was recorded.
     distance_estimated: Mapped[bool] = mapped_column(server_default="false")
+    # Typed in on an imported one whose distance was estimated; kept on re-import.
+    distance_entered: Mapped[bool] = mapped_column(server_default="false")
     elevation_gain_m: Mapped[float | None] = mapped_column(Double)
     calories_kcal: Mapped[int | None]
     heart_rate_avg: Mapped[int | None]

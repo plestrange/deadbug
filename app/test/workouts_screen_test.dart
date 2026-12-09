@@ -95,6 +95,15 @@ void main() {
     expect(find.text('Shared'), findsNWidgets(2)); // only the stretch block
     expect(find.text('Straight sets × 3'), findsOneWidget);
     expect(find.text('Start'), findsNWidgets(2));
+
+    // Long press to delete it: without signal it stays.
+    await tester.longPress(find.text('Resume Morning PT'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this Morning PT?'), findsOneWidget);
+    expect(find.text('Nothing has been logged in it.'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('No signal: not deleted.'), findsOneWidget);
   });
 
   testWidgets('long press a card to archive or delete it', (tester) async {

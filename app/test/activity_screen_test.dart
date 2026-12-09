@@ -43,9 +43,11 @@ Map<String, dynamic> run({String? feeling, String? notes}) => {
 void main() {
   late List<Map<String, dynamic>> patches;
   late FakeLauncher launcher;
+  late Map<String, dynamic> served;
 
   setUp(() {
     patches = [];
+    served = run();
     launcher = FakeLauncher();
     UrlLauncherPlatform.instance = launcher;
   });
@@ -82,8 +84,16 @@ void main() {
               httpClient: MockClient((request) async {
                 if (request.method == 'PATCH') {
                   patches.add(jsonDecode(request.body));
+                  if (patches.last['distance_m'] case final num m) {
+                    served = {
+                      ...served,
+                      'distance_m': m,
+                      'distance_estimated': false,
+                      'distance_entered': true,
+                    };
+                  }
                 }
-                return http.Response(jsonEncode(run()), 200);
+                return http.Response(jsonEncode(served), 200);
               }),
             ),
           ),
@@ -150,5 +160,28 @@ void main() {
     expect(patches.last, {'hidden': true});
     expect(find.text('History'), findsOneWidget);
     expect(find.text('Hid the run'), findsOneWidget);
+  });
+
+  testWidgets('type in the distance Garmin shows', (tester) async {
+    await pump(tester);
+    await tester.tap(find.widgetWithText(TextButton, 'Edit'));
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    expect(tester.widget<TextField>(field).controller!.text, '0.60');
+    await tester.enterText(field, '1.16');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(patches.last['distance_m'], closeTo(1866.84, 0.01));
+    expect(find.text('1.16 mi'), findsOneWidget);
+    expect(find.text('Distance entered by you.'), findsOneWidget);
+  });
+
+  testWidgets('a measured distance has nothing to edit', (tester) async {
+    served = {...run(), 'distance_estimated': false};
+    await pump(tester);
+    expect(find.widgetWithText(TextButton, 'Edit'), findsNothing);
   });
 }

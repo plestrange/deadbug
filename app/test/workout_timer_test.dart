@@ -115,6 +115,23 @@ void main() {
     expect(h.phase, 'hold Plank r1'); // no second countdown after a rest
   });
 
+  test('skipping the rest before a hold goes to its get-ready', () {
+    final h = Harness([
+      block('Core', 'circuit', 1, [
+        exercise('Bird dog', targetReps: 10),
+        hold('Plank'),
+      ]),
+    ]);
+    final step = h.session.current!;
+    h.session.log(step, h.session.prefill(step));
+    h.timer.stepLogged(step);
+    h.wait(10);
+    h.timer.finishNow(); // Skip rest
+    expect(h.phase, 'getReady Plank r1');
+    h.wait(5);
+    expect(h.phase, 'hold Plank r1');
+  });
+
   test('rests: between exercises, rounds and blocks', () {
     final h = Harness([
       block('A', 'circuit', 2, [

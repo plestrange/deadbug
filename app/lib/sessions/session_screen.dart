@@ -47,9 +47,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Values? _values;
   WorkoutStep? _valuesFor;
 
-  /// The last thing logged or skipped: how to describe it, and how to take
-  /// it back, for Undo.
-  (String, void Function(Session))? _lastLogged;
+  /// What's been logged or skipped on this screen, oldest first: how to
+  /// describe each, and how to take it back. Undo works back through them.
+  final _undos = <(String, void Function(Session))>[];
 
   WorkoutTimer? _timer;
   Timer? _ticker;
@@ -90,6 +90,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _timer?.dispose();
     _cues.dispose();
     letGo();
+    keepScreenOn(false);
     SystemChrome.setPreferredOrientations([]); // the rest of the app rotates
     super.dispose();
   }
@@ -103,7 +104,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         final step = session.steps.firstWhere(
           (s) => s.exercise.sets.contains(log),
         );
-        _lastLogged = (_describe(step, log), (s) => s.undo(log));
+        _undos.add((_describe(step, log), (s) => s.undo(log)));
         _valuesFor = null;
         _change((_) {});
       },
@@ -124,6 +125,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   void _onTimer() {
     if (!mounted) return;
     setState(() {});
+    // On while anything counts down: a hold, its get-ready, a rest.
+    keepScreenOn(_timer?.phase != null && !_timer!.isPaused);
     final session = _session!;
     if (!session.isRunning) return;
     final phase = _timer?.phase;
@@ -218,25 +221,24 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     await _change((s) => logged.addAll(s.log(step, values)));
     _valuesFor = null;
     setState(
-      () => _lastLogged = (
+      () => _undos.add((
         _describe(step, logged.first, bothSides: logged.length > 1),
         (s) {
           for (final log in logged.reversed) {
             s.undo(log);
           }
         },
-      ),
+      )),
     );
     HapticFeedback.mediumImpact();
     _timer?.stepLogged(step);
   }
 
-  /// Take back the last log or skip. Shown on screen rather than in a
-  /// snackbar, which would cover the Done button.
+  /// Take back the last log or skip; Undo then offers the one before. Shown
+  /// on screen rather than in a snackbar, which would cover the Done button.
   Future<void> _undo() async {
-    final (_, revert) = _lastLogged!;
+    final (_, revert) = _undos.removeLast();
     _valuesFor = null;
-    _lastLogged = null;
     _timer?.cancel();
     await _change(revert);
   }
@@ -252,7 +254,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     );
     _valuesFor = null;
     _timer?.cancel();
-    _lastLogged = (
+    _undos.add((
       'skip · ${e.exerciseName}',
       (s) {
         e.status = status;
@@ -261,7 +263,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ..resumeRound = round
           ..resumeSide = side;
       },
-    );
+    ));
     await _change((s) => s.skip(e));
   }
 
@@ -568,7 +570,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ? _AllDone(
                 session: session,
                 onFinish: _finish,
-                lastLogged: _lastLogged?.$1,
+                lastLogged: _undos.lastOrNull?.$1,
                 onUndo: _undo,
               )
             : _StepView(
@@ -585,7 +587,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 onSwap: () => _swap(step.exercise),
                 onResistance: (r) => _switchTo(step.exercise, r),
                 onPauseForLater: _pause,
-                lastLogged: _lastLogged?.$1,
+                lastLogged: _undos.lastOrNull?.$1,
                 onUndo: _undo,
               ),
       ),

@@ -326,6 +326,24 @@ void main() {
     expect((await repo.pending()).keys, [session.id]); // waiting for signal
   });
 
+  testWidgets('Undo works back through everything logged', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Done')); // Clamshell
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done')); // Goblet squat
+    await tester.pumpAndSettle();
+    expect(find.text('Undo Goblet squat · 10 reps · 35 lb'), findsOneWidget);
+    await tester.tap(find.textContaining('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo Clamshell (each side) · 12 reps'), findsOneWidget);
+    await tester.tap(find.textContaining('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Undo'), findsNothing);
+    expect(find.text('Clamshell'), findsOneWidget);
+    final saved = await stored();
+    expect(saved.blocks.first.exercises.expand((e) => e.sets), isEmpty);
+  });
+
   testWidgets('undo a skip', (tester) async {
     await open(tester);
     await tester.tap(find.text('Skip exercise'));
