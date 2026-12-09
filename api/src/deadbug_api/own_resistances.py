@@ -13,7 +13,8 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from deadbug_api.models import Exercise
-from deadbug_api.names import exercise_name_key
+from deadbug_api.names import exercise_name_key, tidy_exercise_name
+from deadbug_api.seed import free_exercise_db
 from deadbug_api.seed.merges import FIELDS, MERGED_INTO
 
 # Name: (new name, link group, what it can be done with)
@@ -47,7 +48,7 @@ WHERE be.exercise_id = e.id AND e.name = :name AND e.user_id IS NULL
 ]
 
 _IN_USE = text("""
-SELECT e.name, e.user_id IS NOT NULL AS own,
+SELECT e.name, e.source_ref, e.user_id IS NOT NULL AS own,
   (SELECT string_agg(DISTINCT w.name, ', ') FROM workouts w
      JOIN workout_blocks wb ON wb.workout_id = w.id AND wb.deleted_at IS NULL
      JOIN block_exercises be ON be.block_id = wb.block_id AND be.deleted_at IS NULL
@@ -63,15 +64,18 @@ GROUP BY e.id ORDER BY lower(e.name)
 
 def preview(db: Session) -> list[str]:
     """What changes, for exercises in a current workout or with logged sets."""
+    # The merge list goes by the source's names, which the import may have changed since.
+    source_names = {raw["id"]: tidy_exercise_name(raw["name"]) for raw in free_exercise_db.load()}
     lines = []
-    for name, own, workouts, sets, weighted in db.execute(_IN_USE):
+    for name, ref, own, workouts, sets, weighted in db.execute(_IN_USE):
         if not workouts and not sets:
             continue
         new, offered = name, None
         if own and name in OWN:
             new, _, offered = OWN[name]
-        elif not own and name in FIELDS:
-            shown = FIELDS[MERGED_INTO.get(name, name)]
+        elif not own and source_names.get(ref, name) in FIELDS:
+            source = source_names.get(ref, name)
+            shown = FIELDS[MERGED_INTO.get(source, source)]
             new, offered = shown.get("name", name), shown.get("resistances")
         change = f"{name} -> {new}" if new != name else name
         if new in SAID and weighted:

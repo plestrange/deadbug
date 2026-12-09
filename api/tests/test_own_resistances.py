@@ -51,3 +51,13 @@ def test_past_weights_are_recorded_as_said(db: DbSession, client: TestClient) ->
     ]
     assert db.scalar(select(SessionExercise.resistance)) == "medicine_ball"
     assert db.scalar(select(BlockExercise.resistance)) == "medicine_ball"
+
+
+def test_preview_still_right_after_the_import(db: DbSession, client: TestClient) -> None:
+    # The import renamed it to a name the merge list uses for the machine one.
+    calf = builtin_exercise(db, "Standing calf raise", ref="Standing_Dumbbell_Calf_Raise")
+    save_workout(client, {"exercise_id": str(calf.id)})
+    assert preview(db) == [
+        "Standing calf raise  [bodyweight, dumbbell, kettlebell, band]"
+        "  0 sets, 0 with a weight; workouts: Legs"
+    ]
