@@ -1,0 +1,86 @@
+import 'dart:convert';
+
+import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/errors/error_log.dart';
+import 'package:deadbug/errors/error_upload.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+void main() {
+  late ErrorLog log;
+  late List<List<dynamic>> posted;
+  late bool online;
+
+  setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    log = ErrorLog(
+      SharedPreferencesAsync(),
+      () => DateTime.utc(2026, 12, 8, 17),
+    );
+    posted = [];
+    online = true;
+  });
+
+  ApiClient api() => ApiClient(
+    baseUrl: 'http://api',
+    apiKey: 'key',
+    httpClient: MockClient((request) async {
+      if (!online) throw http.ClientException('No signal');
+      expect((request.method, request.url.path), ('POST', '/app-errors'));
+      posted.add(jsonDecode(request.body));
+      return http.Response('', 204);
+    }),
+  );
+
+  test('sends new lines once, with the build', () async {
+    await log.seen('/workouts');
+    await log.record('async', 'boom', null);
+    expect(await uploadErrors(api(), log, appBuild: '212'), 1);
+    final [line] = posted.single;
+    expect(line, {
+      'id': isNotEmpty,
+      'time': '2026-12-08T17:00:00.000Z',
+      'kind': 'async',
+      'message': 'boom',
+      'route': '/workouts',
+      'stack': null,
+      'count': 1,
+      'app_build': '212',
+    });
+
+    expect(await uploadErrors(api(), log), 0);
+    expect(posted, hasLength(1));
+  });
+
+  test('a line that counts up goes again with the same id', () async {
+    await log.record('async', 'boom', null);
+    await uploadErrors(api(), log);
+    await log.record('async', 'boom', null);
+    await uploadErrors(api(), log);
+    expect(posted[1].single['id'], posted[0].single['id']);
+    expect(posted[1].single['count'], 2);
+  });
+
+  test('times go as UTC', () async {
+    log = ErrorLog(SharedPreferencesAsync(), () => DateTime(2026, 12, 8, 9));
+    await log.record('async', 'boom', null);
+    await uploadErrors(api(), log);
+    final sent = DateTime.parse(posted.single.single['time']);
+    expect(sent.isAtSameMomentAs(DateTime(2026, 12, 8, 9)), isTrue);
+    expect(posted.single.single['time'], endsWith('Z'));
+  });
+
+  test('without signal, lines wait for next time', () async {
+    await log.record('async', 'boom', null);
+    online = false;
+    expect(await uploadErrors(api(), log), 0);
+    expect(await log.entries(), hasLength(1)); // no line about the failure
+    online = true;
+    expect(await uploadErrors(api(), log), 1);
+  });
+}

@@ -1,0 +1,49 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../api/api_client.dart';
+import '../config.dart';
+import 'error_log.dart';
+
+/// Send the error log's new and changed lines to the API, so it can be read
+/// without the phone. Lines stay on the phone either way; ones that don't get
+/// through go next time. Returns how many went.
+Future<int> uploadErrors(
+  ApiClient api,
+  ErrorLog log, {
+  String appBuild = Config.appBuild,
+}) async {
+  var sent = 0;
+  try {
+    var batch = await log.unsent();
+    // The server takes 100 at a time; the log keeps 50, so one is enough.
+    batch = batch.take(100).toList();
+    if (batch.isEmpty) return 0;
+    await api.post('/app-errors', [
+      for (final e in batch)
+        {
+          ...e.toJson()..remove('sent'),
+          // The log keeps local times, without an offset.
+          'time': e.time.toUtc().toIso8601String(),
+          'app_build': appBuild.isEmpty ? null : appBuild,
+        },
+    ]);
+    await log.markSent(batch);
+    sent = batch.length;
+  } catch (e) {
+    // Not recorded in the log itself: no signal would add a line every time.
+    debugPrint('Error log upload failed: $e');
+  }
+  return sent;
+}
+
+/// Upload now, then every [every] while the app runs.
+Timer uploadErrorsEvery(
+  ApiClient Function() api,
+  ErrorLog log, {
+  Duration every = const Duration(minutes: 5),
+}) {
+  unawaited(uploadErrors(api(), log));
+  return Timer.periodic(every, (_) => uploadErrors(api(), log));
+}

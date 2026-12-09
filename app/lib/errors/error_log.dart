@@ -3,17 +3,23 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 /// One line of the error log: an uncaught error, or the app opening.
 class LoggedError {
-  const LoggedError({
+  LoggedError({
+    String? id,
     required this.time,
     required this.kind,
     required this.message,
     this.route,
     this.stack,
     this.count = 1,
-  });
+    this.sent = false,
+  }) : id = id ?? const Uuid().v4();
+
+  /// Stays the same as [count] goes up, so the server updates its copy.
+  final String id;
 
   final DateTime time;
 
@@ -30,9 +36,13 @@ class LoggedError {
   /// every frame).
   final int count;
 
+  /// Uploaded as it is now.
+  final bool sent;
+
   bool get opened => kind == 'opened';
 
   LoggedError again(DateTime at) => LoggedError(
+    id: id,
     time: at,
     kind: kind,
     message: message,
@@ -41,22 +51,39 @@ class LoggedError {
     count: count + 1,
   );
 
+  LoggedError _sent() => LoggedError(
+    id: id,
+    time: time,
+    kind: kind,
+    message: message,
+    route: route,
+    stack: stack,
+    count: count,
+    sent: true,
+  );
+
   Map<String, dynamic> toJson() => {
+    'id': id,
     'time': time.toIso8601String(),
     'kind': kind,
     'message': message,
     'route': route,
     'stack': stack,
     'count': count,
+    'sent': sent,
   };
 
   factory LoggedError.fromJson(Map<String, dynamic> json) => LoggedError(
+    // Lines kept before uploads began have no id: one made from the line
+    // stays the same until it's saved.
+    id: json['id'] ?? '${json['time']} ${json['kind']}',
     time: DateTime.parse(json['time']),
     kind: json['kind'],
     message: json['message'],
     route: json['route'],
     stack: json['stack'],
     count: json['count'] ?? 1,
+    sent: json['sent'] ?? false,
   );
 
   /// As text, for pasting into a message.
@@ -180,6 +207,23 @@ class ErrorLog {
           ),
         )
         .catchError((Object e) => debugPrint('Error log unavailable: $e'));
+  }
+
+  /// Lines not yet uploaded, or changed since, oldest first.
+  Future<List<LoggedError>> unsent() async => [
+    for (final e in await entries())
+      if (!e.sent) e,
+  ];
+
+  /// Note that [uploaded] reached the server. A line that has counted up
+  /// since stays unsent.
+  Future<void> markSent(Iterable<LoggedError> uploaded) {
+    final counts = {for (final e in uploaded) e.id: e.count};
+    return _change((list) {
+      for (var i = 0; i < list.length; i++) {
+        if (counts[list[i].id] == list[i].count) list[i] = list[i]._sent();
+      }
+    });
   }
 
   Future<void> clear() => _change((list) => list.clear());

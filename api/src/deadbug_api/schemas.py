@@ -874,3 +874,33 @@ class Schedule(ApiModel):
     slots: list[SlotOut] = Field(description="Template slots in force on or after `from`")
     days: list[DayOut] = Field(description="Days changed by hand, on or after `from`")
     run_plans: list[RunPlanOut] = Field(default=[], description="Every running plan")
+
+
+# The phone's error log
+
+AppErrorKind = Literal["flutter", "async", "opened"]
+
+
+class AppErrorIn(ApiModel):
+    """A line of the phone's error log. Sending the same id again updates it."""
+
+    id: str = Field(min_length=1, max_length=100)
+    time: datetime
+    kind: AppErrorKind
+    message: str = Field(max_length=20_000)
+    route: str | None = Field(None, max_length=2_000)
+    stack: str | None = Field(None, max_length=20_000)
+    count: int = Field(1, ge=1)
+    app_build: str | None = Field(None, max_length=50)
+
+
+class AppError(ApiModel):
+    id: str
+    time: datetime
+    kind: AppErrorKind
+    message: str
+    route: str | None
+    stack: str | None
+    count: int
+    app_build: str | None
+    received_at: datetime

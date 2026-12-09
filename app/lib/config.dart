@@ -9,6 +9,10 @@ class Config {
     defaultValue: 'http://localhost:8000',
   );
 
+  /// The CI run that built the app, sent with the error log; empty for
+  /// local builds.
+  static const appBuild = String.fromEnvironment('APP_BUILD');
+
   /// Development login, for a local API: sent instead of a sign-in token when Firebase
   /// isn't configured.
   static const devApiKey = String.fromEnvironment('DEV_API_KEY');

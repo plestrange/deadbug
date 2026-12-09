@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from deadbug_api.config import settings
 from deadbug_api.routers import (
     activities,
+    app_errors,
     bands,
     exercises,
     me,
@@ -30,6 +31,7 @@ app.include_router(progress.router)
 app.include_router(activities.router)
 app.include_router(schedule.router)
 app.include_router(bands.router)
+app.include_router(app_errors.router)
 
 
 @app.get("/health")

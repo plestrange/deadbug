@@ -9,6 +9,7 @@ import 'api/api_client.dart';
 import 'auth/auth.dart';
 import 'config.dart';
 import 'errors/error_log.dart';
+import 'errors/error_upload.dart';
 import 'history/history.dart' show checkToday, historyProvider;
 import 'router.dart';
 import 'theme.dart';
@@ -60,6 +61,7 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
     onResume: () {
       checkToday(ref);
       _import();
+      uploadErrors(ref.read(apiClientProvider), errorLog);
     },
   );
 
@@ -73,14 +75,17 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
       () => router.routerDelegate.currentConfiguration.uri.toString(),
     );
     _heartbeat = errorLog.heartbeat();
+    _uploads = uploadErrorsEvery(() => ref.read(apiClientProvider), errorLog);
     _import();
   }
 
   late final Timer _heartbeat;
+  late final Timer _uploads;
 
   @override
   void dispose() {
     _heartbeat.cancel();
+    _uploads.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
