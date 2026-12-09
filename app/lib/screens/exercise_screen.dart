@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
+import '../bands/bands.dart';
 import '../models/exercise.dart';
+import '../models/resistance.dart';
 import '../progress/progress.dart';
 import '../progress/progress_screen.dart' show Sparkline;
 import '../providers.dart';
@@ -97,7 +99,8 @@ class ExerciseScreen extends ConsumerWidget {
               children: [
                 Chip(label: Text(ex.metricsLabel)),
                 Chip(label: Text(sidesLabel(ex.defaultSides))),
-                if (ex.equipment != null) Chip(label: Text(ex.equipment!)),
+                if (ex.otherEquipment case final equipment?)
+                  Chip(label: Text(equipment)),
                 for (final m in ex.muscles) Chip(label: Text(m)),
               ],
             ),
@@ -121,20 +124,16 @@ class ExerciseScreen extends ConsumerWidget {
             if (ex.instructions == null)
               const Text('No instructions yet.')
             else
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (i, step)
-                          in ex.instructions!.split('\n').indexed)
-                        _Step(number: i + 1, text: step),
-                    ],
-                  ),
+              _Steps(ex.instructions!),
+            for (final v in ex.versions)
+              if (v.instructions case final steps?)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  shape: const Border(),
+                  title: Text(resistanceLabel(v.resistance)),
+                  subtitle: Text('From ${v.name}'),
+                  children: [_Steps(steps)],
                 ),
-              ),
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
@@ -239,7 +238,7 @@ class _ProgressCard extends ConsumerWidget {
         title: const Text('My progress'),
         subtitle: progress == null
             ? null
-            : Text('Best ${progress.format(progress.best)}'),
+            : Text('Best ${progress.bestLabel(ref.watch(knownBandsProvider))}'),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -254,6 +253,28 @@ class _ProgressCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Instructions, one numbered step per line.
+class _Steps extends StatelessWidget {
+  const _Steps(this.instructions);
+
+  final String instructions;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, step) in instructions.split('\n').indexed)
+            _Step(number: i + 1, text: step),
+        ],
+      ),
+    ),
+  );
 }
 
 /// One numbered step of the instructions.

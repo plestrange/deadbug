@@ -189,6 +189,8 @@ class EntryDraft {
     this.tracksBand = false,
     this.bandKindId,
     this.targetBandId,
+    this.resistance,
+    this.resistances = const [],
     this.notes,
     Map<String, int?>? timerOverrides,
   }) : timerOverrides = timerOverrides ?? {};
@@ -209,6 +211,8 @@ class EntryDraft {
     tracksBand: json['tracks_band'] ?? false,
     bandKindId: json['band_kind_id'],
     targetBandId: json['target_band_id'],
+    resistance: json['resistance'],
+    resistances: [...?(json['resistances'] as List?)?.cast<String>()],
     notes: json['notes'],
     timerOverrides: {for (final k in entryTimerFields) k: json[k]},
   );
@@ -236,9 +240,15 @@ class EntryDraft {
   String? targetWeightUnit;
   bool tracksBand;
 
-  /// The exercise's set of bands; null if it isn't done with one.
-  final String? bandKindId;
+  /// The set of bands to choose from. Null if it isn't done with one, or for a
+  /// built-in exercise until you pick a set.
+  String? bandKindId;
   String? targetBandId;
+
+  /// What the workout starts with, one of [resistances]: it decides whether
+  /// there's a weight or a band. Null with no choice.
+  String? resistance;
+  final List<String> resistances;
   String? notes;
   final Map<String, int?> timerOverrides;
 
@@ -255,6 +265,7 @@ class EntryDraft {
     'target_weight_unit': targetWeight == null ? null : targetWeightUnit,
     'tracks_band': tracksBand && bandKindId != null,
     'target_band_id': tracksBand ? targetBandId : null,
+    if (resistances.isNotEmpty) 'resistance': resistance,
     'sides': sides,
     'notes': (notes?.trim().isEmpty ?? true) ? null : notes!.trim(),
     ...timerOverrides,

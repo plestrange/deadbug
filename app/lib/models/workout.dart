@@ -1,6 +1,7 @@
 import '../bands/bands.dart';
 import '../editor/draft.dart' show showWeight;
 import 'folder.dart';
+import 'resistance.dart';
 
 /// A workout plan version, with its blocks and exercises.
 class WorkoutSummary {
@@ -120,6 +121,7 @@ class BlockExercise {
     this.tracksBand = false,
     this.bandKindId,
     this.targetBandId,
+    this.resistance,
     this.notes,
   });
 
@@ -135,6 +137,7 @@ class BlockExercise {
     tracksBand: json['tracks_band'] ?? false,
     bandKindId: json['band_kind_id'],
     targetBandId: json['target_band_id'],
+    resistance: json['resistance'],
     notes: json['notes'],
   );
 
@@ -149,6 +152,9 @@ class BlockExercise {
   final bool tracksBand;
   final String? bandKindId;
   final String? targetBandId;
+
+  /// What it's done with, for an exercise with a choice.
+  final String? resistance;
   final String? notes;
 
   /// e.g. "10–15 reps", "30 s", "8 reps · 20 s"
@@ -163,10 +169,15 @@ class BlockExercise {
             ? '$targetReps–$targetRepsMax reps'
             : '$targetReps reps',
       if (targetDurationS != null) '$targetDurationS s',
-      if (targetWeight != null)
-        showWeight(targetWeight!, targetWeightUnit!, unit),
-      if (tracksBand && targetBandId != null)
-        (bands ?? Bands.empty).label(targetBandId),
+      ?loadLabel(
+        resistance,
+        weight: targetWeight == null
+            ? null
+            : showWeight(targetWeight!, targetWeightUnit!, unit),
+        band: tracksBand && targetBandId != null
+            ? (bands ?? Bands.empty).label(targetBandId)
+            : null,
+      ),
     ];
     return parts.isEmpty ? 'No target' : parts.join(' · ');
   }

@@ -80,7 +80,8 @@ class _ExerciseRow extends ConsumerWidget {
                     children: [
                       Text(progress.name, style: text.titleMedium),
                       Text(
-                        'Best ${progress.show(progress.bestPoint, bands)} · '
+                        '${progress.hasLines ? '${progress.resistanceName} · best' : 'Best'} '
+                        '${progress.bestLabel(bands)} · '
                         'last ${l10n.formatShortMonthDay(last.startedAt.toLocal())}',
                         style: text.bodyMedium?.copyWith(
                           color: scheme.onSurfaceVariant,

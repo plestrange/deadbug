@@ -8,6 +8,7 @@ import '../api/api_client.dart';
 import '../bands/bands.dart';
 import '../folders/folders.dart';
 import '../models/exercise.dart';
+import '../models/resistance.dart';
 import '../providers.dart';
 import 'draft.dart';
 import 'entry_dialog.dart';
@@ -345,8 +346,10 @@ class _BlockEditorState extends State<_BlockEditor> {
     tracksDuration: e.tracksDuration,
     tracksWeight: e.tracksWeight,
     tracksDistance: e.tracksDistance,
-    tracksBand: e.bandKindId != null,
+    tracksBand: e.startsWithBand,
     bandKindId: e.bandKindId,
+    resistance: e.defaultResistance,
+    resistances: e.resistances,
   );
 
   @override
@@ -591,9 +594,15 @@ class _BlockEditorState extends State<_BlockEditor> {
           ? '${e.targetReps}–${e.targetRepsMax} reps'
           : '${e.targetReps} reps',
     if (e.tracksDuration && e.targetDurationS != null) '${e.targetDurationS} s',
-    if (e.tracksWeight && e.targetWeight != null)
-      formatWeight(e.targetWeight!, e.targetWeightUnit!),
-    if (e.tracksBand && e.targetBandId != null) bands.label(e.targetBandId),
+    ?loadLabel(
+      e.resistance,
+      weight: e.tracksWeight && e.targetWeight != null
+          ? formatWeight(e.targetWeight!, e.targetWeightUnit!)
+          : null,
+      band: e.tracksBand && e.targetBandId != null
+          ? bands.label(e.targetBandId)
+          : null,
+    ),
     if (e.sides != 'both_together') sidesLabel(e.sides),
     if (e.notes?.trim().isNotEmpty ?? false) e.notes!.trim(),
   ].join(' · ');

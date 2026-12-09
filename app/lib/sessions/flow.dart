@@ -12,6 +12,7 @@
 /// Everything here works on a [Session] in place; the caller saves it.
 library;
 
+import '../models/resistance.dart';
 import 'session.dart';
 
 class WorkoutStep {
@@ -57,6 +58,7 @@ class Values {
     this.weight,
     this.weightUnit,
     this.bandId,
+    this.resistance,
   });
 
   int? reps;
@@ -64,6 +66,9 @@ class Values {
   double? weight;
   String? weightUnit;
   String? bandId;
+
+  /// What it's done with, for an exercise with a choice.
+  String? resistance;
 }
 
 /// A timed hold: duration only, with a target. Anything with reps waits for
@@ -132,25 +137,34 @@ extension SessionFlow on Session {
   /// next; before that, the plan's target, else what you did last time. A
   /// hold's time always starts at its target: stopping one short isn't a new
   /// plan. A band with none of those is left for the screen to start at the
-  /// lightest of its set.
+  /// lightest of its set. After switching to another resistance, only sets
+  /// done with that one carry on.
   Values prefill(WorkoutStep step) {
     final e = step.exercise;
-    final earlier = ([
-      ...e.sets,
-    ]..sort((a, b) => a.completedAt.compareTo(b.completedAt))).lastOrNull;
+    final logged = [...e.sets]
+      ..sort((a, b) => a.completedAt.compareTo(b.completedAt));
+    final earlier = logged
+        .where((s) => s.resistance == e.resistance)
+        .lastOrNull;
     final last = e.last;
     final earlierWeight = earlier?.weight;
     return Values(
-      reps: e.tracksReps ? earlier?.reps ?? e.targetReps ?? last?.reps : null,
+      resistance: e.resistance,
+      reps: e.tracksReps
+          ? earlier?.reps ??
+                e.targetReps ??
+                last?.reps ??
+                logged.lastOrNull?.reps
+          : null,
       durationS: e.tracksDuration
           ? e.targetDurationS ?? earlier?.durationS ?? last?.durationS
           : null,
       weight: e.tracksWeight
-          ? earlierWeight ?? e.targetWeight ?? last?.weight
+          ? earlierWeight ?? e.weightTarget ?? last?.weight
           : null,
       weightUnit: e.tracksWeight
           ? (earlierWeight != null ? earlier!.weightUnit : null) ??
-                (e.targetWeight != null ? e.targetWeightUnit : null) ??
+                (e.weightTarget != null ? e.targetWeightUnit : null) ??
                 last?.weightUnit ??
                 defaultWeightUnit
           : null,
@@ -178,6 +192,7 @@ extension SessionFlow on Session {
       weight: values.weight,
       weightUnit: values.weight == null ? null : values.weightUnit,
       bandId: values.bandId,
+      resistance: values.resistance,
       completedAt: (now ?? DateTime.now()).toUtc(),
     );
     step.exercise.sets.add(log);
@@ -253,9 +268,16 @@ extension SessionFlow on Session {
     required bool tracksWeight,
     required String sides,
     String? bandKindId,
+    String? resistance,
+    List<String> resistances = const [],
+    Map<String, LastTime> lasts = const {},
   }) {
     final block = blocks.firstWhere((b) => b.exercises.contains(original));
     final wasCurrent = current?.exercise.id == original.id;
+    // With a choice, what you're already using if it can be done with that.
+    final using = resistances.contains(original.resistance)
+        ? original.resistance
+        : resistance;
     final replacement = SessionExercise(
       id: newId(),
       exerciseId: exerciseId,
@@ -264,9 +286,13 @@ extension SessionFlow on Session {
       sides: sides,
       tracksReps: tracksReps,
       tracksDuration: tracksDuration,
-      tracksWeight: tracksWeight,
-      tracksBand: bandKindId != null,
+      tracksWeight: using == null ? tracksWeight : isWeighted(using),
+      tracksBand: using == null ? bandKindId != null : using == 'band',
       bandKindId: bandKindId,
+      resistance: using,
+      resistances: resistances,
+      lasts: lasts,
+      last: lasts[using ?? ''],
       // The same band, if it's from the same set.
       targetBandId: bandKindId == original.bandKindId
           ? original.targetBandId
@@ -340,6 +366,7 @@ extension SessionFlow on Session {
           weight: values.weight,
           weightUnit: values.weight == null ? null : values.weightUnit,
           bandId: values.bandId,
+          resistance: values.resistance,
           completedAt: _lastSetTime(e) ?? endedAt ?? startedAt,
         ),
       );
@@ -349,7 +376,8 @@ extension SessionFlow on Session {
         ..durationS = values.durationS
         ..weight = values.weight
         ..weightUnit = values.weight == null ? null : values.weightUnit
-        ..bandId = values.bandId;
+        ..bandId = values.bandId
+        ..resistance = values.resistance;
     }
     _updateStatus(e);
   }
@@ -369,7 +397,7 @@ extension SessionFlow on Session {
     final rows = rowsOf(e);
     final round = rows.isEmpty ? 1 : rows.last.$1 + 1;
     final last =
-        (e.sets.toList()
+        (e.sets.where((s) => s.resistance == e.resistance).toList()
               ..sort((a, b) => a.completedAt.compareTo(b.completedAt)))
             .lastOrNull;
     for (final side in sidesOf(e)) {
@@ -382,11 +410,12 @@ extension SessionFlow on Session {
           durationS: e.tracksDuration
               ? last?.durationS ?? e.targetDurationS
               : null,
-          weight: e.tracksWeight ? last?.weight ?? e.targetWeight : null,
+          weight: e.tracksWeight ? last?.weight ?? e.weightTarget : null,
           weightUnit: e.tracksWeight
               ? last?.weightUnit ?? e.targetWeightUnit ?? defaultWeightUnit
               : null,
           bandId: e.tracksBand ? last?.bandId ?? e.targetBandId : null,
+          resistance: e.resistance,
         ),
       );
     }
@@ -410,6 +439,9 @@ extension SessionFlow on Session {
     String? targetWeightUnit,
     String? bandKindId,
     String? targetBandId,
+    String? resistance,
+    List<String> resistances = const [],
+    Map<String, LastTime> lasts = const {},
     String? notes,
     bool duringWorkout = false,
   }) {
@@ -427,9 +459,15 @@ extension SessionFlow on Session {
       targetDurationS: targetDurationS,
       targetWeight: targetWeight,
       targetWeightUnit: targetWeight == null ? null : targetWeightUnit,
-      tracksBand: bandKindId != null,
+      tracksBand: resistance == null
+          ? bandKindId != null
+          : resistance == 'band',
       bandKindId: bandKindId,
       targetBandId: bandKindId == null ? null : targetBandId,
+      resistance: resistance,
+      resistances: resistances,
+      lasts: lasts,
+      last: lasts[resistance ?? ''],
       notes: notes,
       leadInS: duringWorkout
           ? _usual(block, (e) => e.leadInS) ?? defaultLeadInS

@@ -36,7 +36,7 @@ One-arm row | | dumbbell kettlebell band | One-arm dumbbell row = dumbbell; One-
 Reverse curl | reverse curl | dumbbell kettlebell band plate | Standing dumbbell reverse curl = dumbbell; Reverse plate curl = plate
 Standing calf raise | standing calf raise | bodyweight dumbbell kettlebell band | Standing dumbbell calf raise = dumbbell; Calf raise (with bands) = band
 Goblet squat | squat | dumbbell kettlebell plate | Goblet squat = kettlebell
-Split squat | | bodyweight dumbbell kettlebell | Split squat with dumbbells = dumbbell
+Split squat | | bodyweight dumbbell kettlebell | Split squat with dumbbells = dumbbell; Split squat = bodyweight
 Rear lunge | | bodyweight dumbbell kettlebell | Dumbbell rear lunge = dumbbell
 Lunge | lunge | bodyweight dumbbell kettlebell | Dumbbell lunge = dumbbell
 Walking lunge | walking lunge | bodyweight dumbbell kettlebell | Bodyweight walking lunge = bodyweight
@@ -44,11 +44,12 @@ Step-up | step-up | bodyweight dumbbell kettlebell | Dumbbell step-up = dumbbell
 Squat to a bench | squat to a bench | bodyweight dumbbell kettlebell | Dumbbell squat to a bench = dumbbell
 Plie squat | | bodyweight dumbbell kettlebell | Plie dumbbell squat = dumbbell
 Jump squat | jump squat | bodyweight dumbbell kettlebell | Freehand jump squat = bodyweight
-Glute bridge | glute bridge | bodyweight dumbbell kettlebell band plate | Butt lift (bridge) = bodyweight
+Good morning | good morning | bodyweight dumbbell kettlebell band plate medicine_ball | Good morning = bodyweight; Band good morning = band
+Glute bridge | glute bridge | bodyweight dumbbell kettlebell band plate medicine_ball | Butt lift (bridge) = bodyweight
 Single-leg glute bridge | | bodyweight dumbbell kettlebell plate | Single-leg glute bridge = bodyweight
 One-legged deadlift | | bodyweight dumbbell kettlebell | Kettlebell one-legged deadlift = kettlebell
 Stiff-legged deadlift | stiff-legged deadlift | dumbbell kettlebell band | Stiff-legged dumbbell deadlift = dumbbell
-One-arm swing | | dumbbell kettlebell | One-arm kettlebell swing = kettlebell
+One-arm swing | swing | dumbbell kettlebell | One-arm kettlebell swing = kettlebell
 One-arm push press | push press | dumbbell kettlebell | One-arm kettlebell push press = kettlebell
 One-arm shoulder press | | dumbbell kettlebell band | Dumbbell one-arm shoulder press = dumbbell
 Thruster | | dumbbell kettlebell | Kettlebell thruster = kettlebell
@@ -92,7 +93,8 @@ lying triceps extension: EZ-bar skullcrusher; Lying triceps press; Cable lying t
 seated lateral raise: Seated side lateral raise; Cable seated lateral raise
 deadlift: Barbell deadlift; Trap bar deadlift; Cable deadlift
 stiff-legged deadlift: Stiff-legged barbell deadlift; Smith machine stiff-legged deadlift
-good morning: Good morning; Band good morning
+good morning: Stiff leg barbell good morning; Good morning off pins
+swing: Pull through; Band good morning (pull through)
 lunge: Barbell lunge
 walking lunge: Barbell walking lunge
 jump squat: Weighted jump squat
@@ -111,10 +113,21 @@ russian twist: Cable Russian twist
 reverse fly: Reverse fly; Back fly (with bands)
 """
 
+# The source's Good morning is a barbell one; this one is held in your hands.
+_GOOD_MORNING = "\n".join(
+    [
+        "Stand with your feet hip-width apart and your knees slightly bent. Hold the weight"
+        " against your chest, or put your hands behind your head.",
+        "Brace your core and keep your back flat.",
+        "Push your hips back and lean forward until your torso is nearly parallel to the floor,"
+        " or as far as your back stays flat.",
+        "Drive your hips forward to stand back up, squeezing your glutes at the top.",
+    ]
+)
+
 # The plain name went to the version you can pick up.
 _RENAMED = {
     "Standing calf raise": "Machine standing calf raise",
-    "Split squat": "Split squat jump (stretch)",  # what its instructions describe
 }
 
 
@@ -147,6 +160,7 @@ def _parse() -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
             else:
                 into[name] = first
             add(name, values)
+    fields["Good morning"] |= {"instructions": _GOOD_MORNING, "equipment": None}
     for name, new_name in _RENAMED.items():
         add(name, {"name": new_name})
     for line in _LINKS.strip().splitlines():

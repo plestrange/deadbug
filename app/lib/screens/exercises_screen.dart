@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../bands/bands.dart';
 import '../models/exercise.dart';
 import '../progress/progress.dart';
 import '../progress/progress_screen.dart' show Sparkline;
@@ -156,14 +157,15 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
 }
 
 /// An exercise: what it tracks, and your best and trend once you've done it.
-class _ExerciseCard extends StatelessWidget {
+class _ExerciseCard extends ConsumerWidget {
   const _ExerciseCard(this.exercise, {this.progress});
 
   final Exercise exercise;
   final ExerciseProgress? progress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bands = ref.watch(knownBandsProvider);
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final p = progress;
@@ -171,7 +173,7 @@ class _ExerciseCard extends StatelessWidget {
       exercise.metricsLabel,
       if (exercise.defaultSides != 'both_together')
         sidesLabel(exercise.defaultSides),
-      if (exercise.equipment != null) exercise.equipment!,
+      ?exercise.otherEquipment,
     ].join(' · ');
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -216,7 +218,7 @@ class _ExerciseCard extends StatelessWidget {
                   const SizedBox(width: 12),
                   Semantics(
                     label:
-                        'Best ${p.format(p.best)}, '
+                        'Best ${p.bestLabel(bands)}, '
                         '${switch (p.trend) {
                           Trend.up => 'up from last time',
                           Trend.down => 'down from last time',
@@ -229,7 +231,9 @@ class _ExerciseCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            p.format(p.best),
+                            p.measure == 'band'
+                                ? bands.label(p.bestPoint.bandId)
+                                : p.format(p.best),
                             style: text.titleMedium?.copyWith(
                               fontWeight: FontWeight.w800,
                               fontFeatures: const [

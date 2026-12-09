@@ -4,9 +4,11 @@ import 'package:go_router/go_router.dart';
 
 import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
+import '../bands/resistance_widgets.dart';
 import '../editor/draft.dart' show formatWeight;
 import '../editor/pickers.dart';
 import '../models/exercise.dart';
+import '../models/resistance.dart';
 import '../screens/common.dart';
 import '../sessions/flow.dart';
 import '../sessions/number_row.dart';
@@ -125,8 +127,9 @@ class _EditorState extends ConsumerState<_Editor> {
             weight: log.weight,
             weightUnit: log.weightUnit ?? _session.defaultWeightUnit,
             bandId: log.bandId,
+            resistance: log.resistance ?? e.resistance,
           );
-    if (e.tracksBand && values.bandId == null) {
+    if (values.resistance == null && e.tracksBand && values.bandId == null) {
       values.bandId = ref.read(knownBandsProvider).lightest(e.bandKindId)?.id;
     }
     final result = await showDialog<_SetResult>(
@@ -153,10 +156,11 @@ class _EditorState extends ConsumerState<_Editor> {
   SessionBlock _blockOf(SessionExercise e) =>
       _session.blocks.firstWhere((b) => b.exercises.contains(e));
 
-  Future<Exercise?> _pick() => pickExercise(context);
+  Future<Exercise?> _pick({String? insteadOf}) =>
+      pickExercise(context, insteadOf: insteadOf);
 
   Future<void> _swap(SessionExercise e) async {
-    final picked = await _pick();
+    final picked = await _pick(insteadOf: e.exerciseId);
     if (picked == null) return;
     _change(
       () => _session.swap(
@@ -168,6 +172,9 @@ class _EditorState extends ConsumerState<_Editor> {
         tracksWeight: picked.tracksWeight,
         sides: picked.defaultSides,
         bandKindId: picked.bandKindId,
+        resistance: picked.defaultResistance,
+        resistances: picked.resistances,
+        lasts: picked.lasts,
       ),
     );
   }
@@ -185,6 +192,9 @@ class _EditorState extends ConsumerState<_Editor> {
         tracksWeight: picked.tracksWeight,
         sides: picked.defaultSides,
         bandKindId: picked.bandKindId,
+        resistance: picked.defaultResistance,
+        resistances: picked.resistances,
+        lasts: picked.lasts,
       ),
     );
   }
@@ -476,12 +486,49 @@ class _SetDialog extends ConsumerStatefulWidget {
 }
 
 class _SetDialogState extends ConsumerState<_SetDialog> {
+  late String? _bandKindId =
+      widget.exercise.bandKindId ??
+      ref.read(knownBandsProvider).kindOf(widget.values.bandId)?.id;
+
+  Future<void> _switchTo(String resistance) async {
+    final v = widget.values;
+    if (resistance == 'band') {
+      final bands = ref.read(knownBandsProvider);
+      final kind = await bandKindFor(
+        context,
+        bands,
+        kindId: _bandKindId,
+        lastBandId: widget.exercise.lasts['band']?.bandId,
+      );
+      if (kind == null || !mounted) return;
+      _bandKindId = kind;
+      v.bandId ??= bands.lightest(kind)?.id;
+    }
+    setState(() {
+      // A dumbbell's weight isn't the kettlebell's.
+      if (resistance != v.resistance) v.weight = null;
+      v.resistance = resistance;
+    });
+  }
+
+  void _save() {
+    final v = widget.values;
+    if (v.resistance != null) {
+      if (!isWeighted(v.resistance)) v.weight = null;
+      if (v.resistance != 'band') v.bandId = null;
+    }
+    Navigator.pop(context, _SetResult.save);
+  }
+
   @override
   Widget build(BuildContext context) {
     final e = widget.exercise;
     final v = widget.values;
+    final choice = v.resistance != null;
+    final weight = choice ? isWeighted(v.resistance) : e.tracksWeight;
+    final band = choice ? v.resistance == 'band' : e.tracksBand;
     final measured =
-        e.tracksReps || e.tracksDuration || e.tracksWeight || e.tracksBand;
+        e.tracksReps || e.tracksDuration || weight || band || choice;
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
@@ -490,6 +537,15 @@ class _SetDialogState extends ConsumerState<_SetDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (!measured) const Text('Nothing to measure: it\'s done or not.'),
+            if (choice && e.resistances.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ResistanceChips(
+                  offered: e.resistances,
+                  selected: v.resistance,
+                  onSelected: _switchTo,
+                ),
+              ),
             if (e.tracksReps)
               NumberRow(
                 label: 'Reps',
@@ -506,7 +562,7 @@ class _SetDialogState extends ConsumerState<_SetDialog> {
                 format: (n) => '${n.toInt()}',
                 onChanged: (n) => setState(() => v.durationS = n?.toInt()),
               ),
-            if (e.tracksWeight) ...[
+            if (weight) ...[
               NumberRow(
                 label: 'Weight',
                 value: v.weight,
@@ -527,10 +583,15 @@ class _SetDialogState extends ConsumerState<_SetDialog> {
                 ],
               ),
             ],
-            if (e.tracksBand && e.bandKindId != null)
+            if (band && _bandKindId == null)
+              OutlinedButton(
+                onPressed: () => _switchTo('band'),
+                child: const Text('Choose your bands'),
+              ),
+            if (band && _bandKindId != null)
               BandCard(
                 bands: ref.watch(knownBandsProvider),
-                kindId: e.bandKindId!,
+                kindId: _bandKindId!,
                 bandId: v.bandId,
                 onChanged: (id) => setState(() => v.bandId = id),
               ),
@@ -547,10 +608,7 @@ class _SetDialogState extends ConsumerState<_SetDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _SetResult.save),
-          child: const Text('Save'),
-        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
       ],
     );
   }
