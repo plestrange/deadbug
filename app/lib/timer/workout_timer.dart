@@ -157,17 +157,31 @@ class WorkoutTimer extends ChangeNotifier {
   }
 
   /// End the current countdown now: skip a rest, or end a hold early (it's
-  /// logged with the time actually held).
+  /// logged with the time actually held). A rest skipped before a hold goes
+  /// to its get-ready countdown, since the rest was cut short.
   void finishNow() {
     final p = _phase;
     if (p == null) return;
     if (p.kind == PhaseKind.hold) {
       final held = p.totalS - remaining.inSeconds;
       _logHold(p.step, held);
+    } else if (_isRest(p.kind) && _holdIsNext) {
+      _phase = null;
+      startHold();
     } else {
       _complete(p);
     }
   }
+
+  bool get _holdIsNext {
+    final next = session.current;
+    return next != null && isHold(next);
+  }
+
+  static bool _isRest(PhaseKind kind) =>
+      kind == PhaseKind.rest ||
+      kind == PhaseKind.roundRest ||
+      kind == PhaseKind.blockRest;
 
   void pause() {
     final p = _phase;

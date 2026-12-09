@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 bool get _supported =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -65,6 +66,20 @@ Future<void> _keepAlive(String title, String text) async {
     ),
     callback: _startHandler,
   );
+}
+
+bool? _screenOn;
+
+/// Keep the screen from dimming while [on], e.g. during a hold, so the
+/// countdown stays in view. Failing quietly, like the notification.
+Future<void> keepScreenOn(bool on) async {
+  if (_screenOn == on) return;
+  _screenOn = on;
+  try {
+    await WakelockPlus.toggle(enable: on);
+  } catch (e) {
+    debugPrint('Keeping the screen on unavailable: $e');
+  }
 }
 
 /// Stop the notification, e.g. when the workout is paused or finished.
