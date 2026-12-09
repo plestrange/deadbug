@@ -18,6 +18,23 @@ import 'timer/workout_timer.dart' show PhaseKind;
 
 /// The palette, for the rare widget that needs a colour the scheme lacks.
 abstract final class DeadBugColors {
+  /// Progress lines by what was lifted. Neighbours stay apart for
+  /// colour-blind eyes.
+  static const resistanceLines = {
+    'dumbbell': Color(0xFF257DE0),
+    'kettlebell': Color(0xFFF47230),
+    'plate': Color(0xFF00B894),
+    'medicine_ball': Color(0xFFF2A600),
+    'weight': Color(0xFFEE7FAC),
+  };
+  static const resistanceLinesDark = {
+    'dumbbell': Color(0xFF338CED),
+    'kettlebell': Color(0xFFE76624),
+    'plate': Color(0xFF00A888),
+    'medicine_ball': Color(0xFFD28E05),
+    'weight': Color(0xFFE24D8B),
+  };
+
   static const seed = Color(0xFF2E7D6B);
   static const ground = Color(0xFFF5F4EF);
   static const card = Color(0xFFFFFFFF);

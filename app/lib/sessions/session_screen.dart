@@ -10,11 +10,13 @@ import '../editor/draft.dart'
     show EntryDraft, convertWeight, formatWeight, showWeight;
 import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
+import '../bands/resistance_widgets.dart';
 import '../editor/entry_dialog.dart';
 import '../editor/pickers.dart';
 import '../history/history.dart'
     show History, historyProvider, savedHistoryProvider;
 import '../models/exercise.dart' show sidesLabel;
+import '../models/resistance.dart';
 import '../plan/plan.dart';
 import '../plan/plan_providers.dart';
 import '../screens/workout_screen.dart' show startWorkout;
@@ -95,6 +97,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   void _startTimer(Session session) {
     final timer = WorkoutTimer(
       session,
+      valuesFor: _currentValues, // a weight or band changed before the hold
       onLogged: (log) {
         // A hold finished by itself: save it, and offer Undo.
         final step = session.steps.firstWhere(
@@ -179,6 +182,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     // The first time, with no band in the workout: the lightest, once the
     // bands have loaded.
     final values = _values!;
+    final e = step.exercise;
+    if (e.tracksBand && e.bandKindId == null) {
+      // A built-in exercise has no set of its own: last time's.
+      e.bandKindId = ref.read(knownBandsProvider).kindOf(e.last?.bandId)?.id;
+    }
     if (step.exercise.tracksBand && values.bandId == null) {
       values.bandId = ref
           .read(knownBandsProvider)
@@ -186,6 +194,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ?.id;
     }
     return values;
+  }
+
+  /// Do [e] with something else for the rest of this workout.
+  Future<void> _switchTo(SessionExercise e, String resistance) async {
+    String? kind;
+    if (resistance == 'band') {
+      kind = await bandKindFor(
+        context,
+        ref.read(knownBandsProvider),
+        kindId: e.bandKindId,
+        lastBandId: e.lasts['band']?.bandId,
+      );
+      if (kind == null || !mounted) return;
+    }
+    _valuesFor = null;
+    await _change((_) => e.switchTo(resistance, bandKindId: kind));
   }
 
   Future<void> _done(WorkoutStep step) async {
@@ -246,8 +270,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         (bothSides ? ' (each side)' : _sideText(log.side)),
     if (log.reps != null) '${log.reps} reps',
     if (log.durationS != null) '${log.durationS} s',
-    if (log.weight != null) formatWeight(log.weight!, log.weightUnit!),
-    if (log.bandId != null) ref.read(knownBandsProvider).label(log.bandId),
+    ?loadLabel(
+      log.resistance,
+      weight: log.weight == null
+          ? null
+          : formatWeight(log.weight!, log.weightUnit!),
+      band: log.bandId == null
+          ? null
+          : ref.read(knownBandsProvider).label(log.bandId),
+    ),
   ].join(' · ');
 
   Future<void> _swap(SessionExercise original) async {
@@ -255,6 +286,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       context,
       title: 'Swap ${original.exerciseName} for…',
       note: 'Today only. ${_session!.name} stays the same.',
+      insteadOf: original.exerciseId,
     );
     if (picked == null) return;
     _timer?.cancel();
@@ -268,6 +300,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         tracksWeight: picked.tracksWeight,
         sides: picked.defaultSides,
         bandKindId: picked.bandKindId,
+        resistance: picked.defaultResistance,
+        resistances: picked.resistances,
+        lasts: picked.lasts,
       ),
     );
     _valuesFor = null;
@@ -291,8 +326,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       tracksDuration: picked.tracksDuration,
       tracksWeight: picked.tracksWeight,
       targetWeightUnit: session.defaultWeightUnit,
-      tracksBand: picked.bandKindId != null,
+      tracksBand: picked.startsWithBand,
       bandKindId: picked.bandKindId,
+      resistance: picked.defaultResistance,
+      resistances: picked.resistances,
     );
     if (!await editEntry(context, entry, needsHoldTime: true)) return;
     final notes = entry.notes?.trim() ?? '';
@@ -310,8 +347,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         targetDurationS: entry.targetDurationS,
         targetWeight: entry.targetWeight,
         targetWeightUnit: entry.targetWeightUnit,
-        bandKindId: entry.tracksBand ? entry.bandKindId : null,
+        bandKindId: entry.tracksBand || entry.resistances.isNotEmpty
+            ? entry.bandKindId
+            : null,
         targetBandId: entry.targetBandId,
+        resistance: entry.resistance,
+        resistances: entry.resistances,
+        lasts: picked.lasts,
         notes: notes.isEmpty ? null : notes,
         duringWorkout: true,
       ),
@@ -541,6 +583,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 onDone: () => _done(step),
                 onSkip: () => _skip(step.exercise),
                 onSwap: () => _swap(step.exercise),
+                onResistance: (r) => _switchTo(step.exercise, r),
                 onPauseForLater: _pause,
                 lastLogged: _lastLogged?.$1,
                 onUndo: _undo,
@@ -672,6 +715,7 @@ class _StepView extends StatelessWidget {
     required this.onDone,
     required this.onSkip,
     required this.onSwap,
+    required this.onResistance,
     required this.onPauseForLater,
     required this.onUndo,
     this.lastLogged,
@@ -690,6 +734,7 @@ class _StepView extends StatelessWidget {
   final VoidCallback onDone;
   final VoidCallback onSkip;
   final VoidCallback onSwap;
+  final ValueChanged<String> onResistance;
   final VoidCallback onPauseForLater;
   final VoidCallback onUndo;
 
@@ -971,6 +1016,17 @@ class _StepView extends StatelessWidget {
                       ),
                     ),
                   const SizedBox(height: 20),
+                  if (showNumbers && e.resistances.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: ResistanceChips(
+                        key: ValueKey(e.id),
+                        offered: e.resistances,
+                        selected: e.resistance,
+                        usual: {e.plannedResistance, ...e.lasts.keys},
+                        onSelected: onResistance,
+                      ),
+                    ),
                   if (showNumbers && !hold && e.tracksReps)
                     NumberCard(
                       label: 'Reps',
@@ -1047,6 +1103,11 @@ class _StepView extends StatelessWidget {
                           onChanged();
                         },
                       ),
+                    ),
+                  if (showNumbers && e.tracksBand && e.bandKindId == null)
+                    OutlinedButton(
+                      onPressed: () => onResistance('band'),
+                      child: const Text('Choose your bands'),
                     ),
                   if (showNumbers && e.tracksBand && e.bandKindId != null)
                     BandCard(
@@ -1584,9 +1645,15 @@ class _NextBlock extends ConsumerWidget {
     if (e.tracksDuration && e.targetDurationS != null)
       '${e.targetDurationS} s hold',
     if (e.sides != 'both_together') sidesLabel(e.sides).toLowerCase(),
-    if (e.tracksWeight && e.targetWeight != null)
-      formatWeight(e.targetWeight!, e.targetWeightUnit ?? ''),
-    if (e.tracksBand && e.targetBandId != null) bands.label(e.targetBandId),
+    ?loadLabel(
+      e.resistance,
+      weight: e.tracksWeight && e.weightTarget != null
+          ? formatWeight(e.weightTarget!, e.targetWeightUnit ?? '')
+          : null,
+      band: e.tracksBand && e.targetBandId != null
+          ? bands.label(e.targetBandId)
+          : null,
+    ),
   ].join(' · ');
 
   @override

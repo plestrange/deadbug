@@ -11,14 +11,21 @@ import '../screens/common.dart';
 ///
 /// On a phone it slides up from the bottom, within thumb reach mid-workout;
 /// on a wider screen it's a dialog. [note] says what picking will do, e.g.
-/// that a swap is for today only.
+/// that a swap is for today only. For a swap, [insteadOf] is the exercise being
+/// replaced: the same movement on other equipment comes first.
 Future<Exercise?> pickExercise(
   BuildContext context, {
   String title = 'Add exercise',
   String? note,
+  String? insteadOf,
 }) {
   final phone = MediaQuery.sizeOf(context).width < 600;
-  final picker = _ExercisePicker(title: title, note: note, sheet: phone);
+  final picker = _ExercisePicker(
+    title: title,
+    note: note,
+    insteadOf: insteadOf,
+    sheet: phone,
+  );
   if (!phone) {
     return showDialog<Exercise>(context: context, builder: (_) => picker);
   }
@@ -32,10 +39,16 @@ Future<Exercise?> pickExercise(
 }
 
 class _ExercisePicker extends ConsumerStatefulWidget {
-  const _ExercisePicker({required this.title, required this.sheet, this.note});
+  const _ExercisePicker({
+    required this.title,
+    required this.sheet,
+    this.note,
+    this.insteadOf,
+  });
 
   final String title;
   final String? note;
+  final String? insteadOf;
 
   /// A bottom sheet (phone) rather than a dialog.
   final bool sheet;
@@ -100,6 +113,22 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
         final exists = list.any(
           (e) => e.custom && exerciseNameKey(e.name) == key,
         );
+        final group = list
+            .where((e) => e.id == widget.insteadOf)
+            .firstOrNull
+            ?.linkGroup;
+        final linked = [
+          if (_search.isEmpty && group != null)
+            for (final e in list)
+              if (e.linkGroup == group && e.id != widget.insteadOf) e,
+        ];
+        Widget heading(String label) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          child: Text(
+            label,
+            style: text.labelLarge?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        );
         return ListView(
           padding: const EdgeInsets.only(bottom: 16),
           children: [
@@ -110,7 +139,10 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
                 enabled: !_creating,
                 onTap: _create,
               ),
-            for (final e in list.take(100))
+            if (linked.isNotEmpty) heading('Same movement'),
+            for (final (i, e) in linked.followedBy(list.take(100)).indexed) ...[
+              if (linked.isNotEmpty && i == linked.length)
+                heading('All exercises'),
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 20),
                 title: Text(e.name, style: text.titleMedium),
@@ -119,7 +151,7 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
                     e.metricsLabel,
                     if (e.defaultSides != 'both_together')
                       sidesLabel(e.defaultSides),
-                    if (e.equipment != null) e.equipment!,
+                    ?e.otherEquipment,
                   ].join(' · '),
                 ),
                 trailing: Row(
@@ -132,6 +164,7 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
                 ),
                 onTap: () => Navigator.pop(context, e),
               ),
+            ],
           ],
         );
       },

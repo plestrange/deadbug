@@ -95,6 +95,7 @@ class WorkoutTimer extends ChangeNotifier {
     this.session, {
     required this.onLogged,
     required this.onCue,
+    this.valuesFor,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -103,6 +104,9 @@ class WorkoutTimer extends ChangeNotifier {
   /// Called after the timer logs a hold, so the session gets saved.
   final void Function(SetLog log) onLogged;
   final void Function(Cue cue, String? words) onCue;
+
+  /// What a hold logs besides its time; the session's prefill if null.
+  final Values Function(WorkoutStep step)? valuesFor;
   final DateTime Function() _clock;
 
   Phase? _phase;
@@ -251,7 +255,7 @@ class WorkoutTimer extends ChangeNotifier {
   }
 
   void _logHold(WorkoutStep step, int seconds) {
-    final values = session.prefill(step)..durationS = seconds;
+    final values = (valuesFor ?? session.prefill)(step)..durationS = seconds;
     final log = session.logSide(step, values, now: _clock());
     _phase = null;
     onLogged(log);

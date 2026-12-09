@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import '../api/api_client.dart';
 import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
+import '../bands/resistance_widgets.dart';
 import '../models/exercise.dart';
+import '../models/resistance.dart';
 import '../providers.dart';
 import 'common.dart';
 
@@ -58,7 +60,33 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
   late String? _bandKindId = widget.exercise.bandKindId;
   late bool _bandAssists = widget.exercise.bandAssists;
   late final Set<String> _muscles = {...widget.exercise.muscles};
+  late final Set<String> _resistances = {...widget.exercise.resistances};
+  late String? _usual = widget.exercise.defaultResistance;
   bool _saving = false;
+
+  /// What it can be done with, in the order offered.
+  List<String> get _offered => [
+    for (final r in allResistances)
+      if (_resistances.contains(r)) r,
+  ];
+
+  /// Add or take away something it can be done with. A band asks which set.
+  Future<void> _offer(String resistance, bool on) async {
+    if (resistance == 'band' && on && _bandKindId == null) {
+      final kind = await pickBandKind(context);
+      if (kind == null || !mounted) return;
+      _bandKindId = kind;
+    }
+    setState(() {
+      on ? _resistances.add(resistance) : _resistances.remove(resistance);
+      if (!_resistances.contains('band') &&
+          (resistance == 'band' || _resistances.isNotEmpty)) {
+        _bandKindId = null;
+      }
+      if (!_resistances.contains(_usual)) _usual = _offered.firstOrNull;
+      if (_resistances.isNotEmpty) _weight = isWeighted(_usual);
+    });
+  }
 
   /// The library's muscle names, head to toe, so the Exercises filters
   /// match. Anything else already on the exercise is kept and offered too.
@@ -110,6 +138,8 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         'tracks_weight': _weight,
         'tracks_distance': _distance,
         'band_kind_id': _bandKindId,
+        'resistances': _offered,
+        'default_resistance': _usual,
         'band_assists': _bandKindId != null && _bandAssists,
         'equipment': _blankToNull(_equipment.text),
         'instructions': _blankToNull(_instructions.text),
@@ -170,28 +200,30 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         Text('Tracks', style: text.titleMedium),
         _metric('Reps', _reps, (v) => _reps = v),
         _metric('Time', _duration, (v) => _duration = v),
-        _metric('Weight', _weight, (v) {
-          _weight = v;
-          if (v) _bandKindId = null; // a band or a weight
-        }),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Band'),
-          subtitle: const Text('Log which colour band you used'),
-          value: _bandKindId != null,
-          onChanged: (on) async {
-            if (on!) {
-              final kind = await pickBandKind(context);
-              if (kind == null) return;
-              setState(() {
-                _bandKindId = kind;
-                _weight = false;
-              });
-            } else {
-              setState(() => _bandKindId = null);
-            }
-          },
-        ),
+        if (_resistances.isEmpty)
+          _metric('Weight', _weight, (v) {
+            _weight = v;
+            if (v) _bandKindId = null; // a band or a weight
+          }),
+        if (_resistances.isEmpty)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Band'),
+            subtitle: const Text('Log which colour band you used'),
+            value: _bandKindId != null,
+            onChanged: (on) async {
+              if (on!) {
+                final kind = await pickBandKind(context);
+                if (kind == null) return;
+                setState(() {
+                  _bandKindId = kind;
+                  _weight = false;
+                });
+              } else {
+                setState(() => _bandKindId = null);
+              }
+            },
+          ),
         if (_bandKindId != null)
           _BandSettings(
             kindId: _bandKindId!,
@@ -200,6 +232,39 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
             onAssists: (a) => setState(() => _bandAssists = a),
           ),
         _metric('Distance', _distance, (v) => _distance = v),
+        const SizedBox(height: 24),
+        Text('Can be done with', style: text.titleMedium),
+        Text(
+          'Pick more than one to switch between them during a workout. Each '
+          'remembers its own weight.',
+          style: text.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final r in allResistances)
+              FilterChip(
+                label: Text(resistanceLabel(r)),
+                selected: _resistances.contains(r),
+                onSelected: (on) => _offer(r, on),
+              ),
+          ],
+        ),
+        if (_resistances.length > 1) ...[
+          const SizedBox(height: 16),
+          Text('Usually', style: text.titleSmall),
+          const SizedBox(height: 4),
+          ResistanceChips(
+            offered: _offered,
+            selected: _usual,
+            onSelected: (r) => setState(() {
+              _usual = r;
+              _weight = isWeighted(r);
+            }),
+          ),
+        ],
         const SizedBox(height: 24),
         Text('Muscles', style: text.titleMedium),
         const SizedBox(height: 8),

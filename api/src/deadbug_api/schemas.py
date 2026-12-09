@@ -22,7 +22,31 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+NonNegative = Annotated[int, Field(ge=0)]
+# A weight as people enter it: up to 2 decimals, sent and returned as a JSON number.
+Weight = Annotated[
+    Decimal,
+    Field(ge=0, lt=100_000, max_digits=7, decimal_places=2),
+    PlainSerializer(float, return_type=float),
+]
+
+# What an exercise is done with; see deadbug_api.resistance.
+Resistance = Literal[
+    "bodyweight", "dumbbell", "kettlebell", "band", "plate", "medicine_ball", "weight"
+]
+
 # Exercises
+
+
+class LastTime(ApiModel):
+    """Your most recent logged set of an exercise, for pre-filling a new one."""
+
+    reps: int | None
+    duration_s: int | None
+    weight: Weight | None
+    weight_unit: WeightUnit | None
+    band_id: uuid.UUID | None = None
+    completed_at: datetime
 
 
 class ExerciseSummary(ApiModel):
@@ -36,11 +60,29 @@ class ExerciseSummary(ApiModel):
     band_kind_id: uuid.UUID | None = Field(description="Done with a band from this set")
     band_assists: bool = Field(description="The band helps, so a lighter one is progress")
     default_sides: Sides
+    resistances: list[Resistance] = Field(description="What it can be done with; often empty")
+    default_resistance: Resistance | None
+    link_group: str | None = Field(
+        description="Shared with the same movement on other equipment, to offer first in Swap"
+    )
+    also_known_as: list[str] = Field([], description="Names of exercises merged into this one")
+    lasts: dict[str, LastTime] = Field(
+        {}, description='Your most recent set with each resistance; "" without one'
+    )
     equipment: str | None
     muscles: list[str]
 
 
+class ExerciseVersion(ApiModel):
+    """How to do it with another resistance, from an exercise merged into this one."""
+
+    name: str
+    resistance: Resistance
+    instructions: str | None
+
+
 class Exercise(ExerciseSummary):
+    versions: list[ExerciseVersion] = []
     description: str | None
     instructions: str | None
     based_on_exercise_id: uuid.UUID | None
@@ -59,6 +101,8 @@ class ExerciseCreate(ApiModel):
     band_kind_id: uuid.UUID | None = None
     band_assists: bool = False
     default_sides: Sides = Sides.both_together
+    resistances: list[Resistance] = []
+    default_resistance: Resistance | None = Field(None, description="Defaults to the first")
     equipment: str | None = None
     muscles: list[str] = []
 
@@ -76,6 +120,8 @@ class ExerciseUpdate(ApiModel):
     band_kind_id: uuid.UUID | None = None
     band_assists: bool | None = None
     default_sides: Sides | None = None
+    resistances: list[Resistance] | None = None
+    default_resistance: Resistance | None = None
     equipment: str | None = None
     muscles: list[str] | None = None
 
@@ -90,14 +136,6 @@ class NoteBody(ApiModel):
 
 
 # Workout plans
-
-NonNegative = Annotated[int, Field(ge=0)]
-# A weight as people enter it: up to 2 decimals, sent and returned as a JSON number.
-Weight = Annotated[
-    Decimal,
-    Field(ge=0, lt=100_000, max_digits=7, decimal_places=2),
-    PlainSerializer(float, return_type=float),
-]
 
 
 class BlockExerciseIn(ApiModel):
@@ -115,6 +153,9 @@ class BlockExerciseIn(ApiModel):
     target_weight: Weight | None = Field(None, description="In target_weight_unit")
     target_weight_unit: WeightUnit | None = None
     target_band_id: uuid.UUID | None = None
+    resistance: Resistance | None = Field(
+        None, description="What to start with; decides whether it has a weight or a band"
+    )
     sides: Sides | None = None
     lead_in_s_override: NonNegative | None = None
     switch_sides_s_override: NonNegative | None = None
@@ -230,6 +271,8 @@ class BlockExerciseOut(ApiModel):
     target_weight_unit: WeightUnit | None
     target_weight_kg: Annotated[Decimal, PlainSerializer(float, return_type=float)] | None
     target_band_id: uuid.UUID | None
+    resistance: Resistance | None
+    resistances: list[Resistance] = Field(description="What the exercise can be done with")
     sides: Sides
     lead_in_s_override: int | None
     switch_sides_s_override: int | None
@@ -402,6 +445,7 @@ class SessionExerciseFields(ApiModel):
     target_weight: Weight | None = None
     target_weight_unit: WeightUnit | None = None
     target_band_id: uuid.UUID | None = None
+    resistance: Resistance | None = Field(None, description="In use now; each set logs its own")
     sides: Sides
     lead_in_s: NonNegative
     switch_sides_s: NonNegative
@@ -427,21 +471,16 @@ class SessionBlockFields(ApiModel):
     rest_after_block_s: NonNegative
 
 
-class LastTime(ApiModel):
-    """Your most recent logged set of an exercise, for pre-filling a new one."""
-
-    reps: int | None
-    duration_s: int | None
-    weight: Weight | None
-    weight_unit: WeightUnit | None
-    band_id: uuid.UUID | None = None
-    completed_at: datetime
-
-
 class TemplateExercise(SessionExerciseFields):
     source_block_exercise_id: uuid.UUID
     exercise_name: str
-    last: LastTime | None = Field(description="Your most recent set of this exercise")
+    resistances: list[Resistance] = Field([], description="What it can be done with")
+    last: LastTime | None = Field(
+        description="Your most recent set of this exercise, with the resistance it starts with"
+    )
+    lasts: dict[str, LastTime] = Field(
+        {}, description='Your most recent set with each resistance; "" without one'
+    )
 
 
 class TemplateBlock(SessionBlockFields):
@@ -472,6 +511,7 @@ class SetLogIn(ApiModel):
     weight: Weight | None = Field(None, description="In weight_unit, as entered")
     weight_unit: WeightUnit | None = None
     band_id: uuid.UUID | None = None
+    resistance: Resistance | None = None
     completed_at: datetime
 
     @model_validator(mode="after")
@@ -518,6 +558,7 @@ class SetLogOut(SetLogIn):
 
 class SessionExerciseOut(SessionExerciseIn):
     exercise_name: str
+    resistances: list[Resistance] = []
     sets: list[SetLogOut]
 
 
@@ -571,17 +612,33 @@ class ProgressPointDetail(ProgressPoint):
     sets: list[SetLogOut]
 
 
-class ExerciseProgress(ApiModel):
-    exercise_id: uuid.UUID
-    name: str
+class ProgressLine(ApiModel):
+    """One exercise's progress, or its progress with one resistance."""
+
+    resistance: Resistance | None = None
     measure: Literal["weight", "band", "duration", "reps"]
     weight_unit: WeightUnit | None
     band_assists: bool = Field(False, description="Measured by band: a lighter band is better")
     points: list[ProgressPoint] = Field(description="Oldest first")
 
 
-class ExerciseProgressDetail(ExerciseProgress):
+class ExerciseProgress(ProgressLine):
+    """For an exercise done with several things, each has its own line in `lines`, most
+    recently used first; the fields here repeat the first."""
+
+    exercise_id: uuid.UUID
+    name: str
+    lines: list[ProgressLine] = []
+
+
+class ProgressLineDetail(ProgressLine):
     points: list[ProgressPointDetail]
+
+
+class ExerciseProgressDetail(ProgressLineDetail):
+    exercise_id: uuid.UUID
+    name: str
+    lines: list[ProgressLineDetail] = []
 
 
 # Activities: runs and rides recorded on a watch, imported from Health Connect.

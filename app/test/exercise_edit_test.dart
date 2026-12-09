@@ -116,15 +116,12 @@ void main() {
   testWidgets('pick the muscles your exercise works', (tester) async {
     patches.clear();
     tester.view
-      ..physicalSize = const Size(390, 844)
+      ..physicalSize = const Size(390, 1600)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app('/exercises/mine/edit'));
     await tester.pumpAndSettle();
 
-    // Scroll the chips clear of the pinned Save button.
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
-    await tester.pumpAndSettle();
     for (final m in ['Triceps', 'Chest', 'Shoulders', 'Triceps']) {
       await tester.tap(find.text(m)); // the last one changes your mind
       await tester.pumpAndSettle();
@@ -134,6 +131,27 @@ void main() {
 
     // Lowercase, as the library stores them, in head-to-toe order.
     expect(patches.single['muscles'], ['shoulders', 'chest']);
+  });
+
+  testWidgets('say what your exercise can be done with', (tester) async {
+    patches.clear();
+    tester.view
+      ..physicalSize = const Size(390, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app('/exercises/mine/edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Weight'), findsOneWidget);
+    await tester.tap(find.text('Kettlebell'));
+    await tester.tap(find.text('Bodyweight'));
+    await tester.pumpAndSettle();
+    expect(find.text('Weight'), findsNothing); // the choice decides
+    expect(find.text('Usually'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(patches.single['resistances'], ['bodyweight', 'kettlebell']);
+    expect(patches.single['default_resistance'], 'kettlebell');
+    expect(patches.single['tracks_weight'], true);
   });
 
   testWidgets('built-in exercises offer a duplicate instead of editing', (

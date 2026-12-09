@@ -10,6 +10,7 @@ import '../activities/activity.dart';
 import '../api/api_client.dart';
 import '../bands/bands.dart';
 import '../editor/draft.dart';
+import '../models/resistance.dart';
 import '../sessions/flow.dart' show SessionFlow;
 import '../sessions/local_store.dart' show OutboxEntry;
 import '../sessions/session.dart';
@@ -333,8 +334,8 @@ String describeSetList(List<SetLog> sets, {String? unit, Bands? bands}) {
   ].join(' · ');
 }
 
-/// e.g. "Left 12 reps 35 lb", "Green 12 reps", "30 s"; without the side if
-/// [withSide] is false. A band is named from [bands].
+/// e.g. "Left 12 reps 35 lb kettlebell", "Green 12 reps", "30 s"; without the
+/// side if [withSide] is false. A band is named from [bands].
 String describeSet(
   SetLog s, {
   bool withSide = true,
@@ -350,5 +351,8 @@ String describeSet(
   if (s.bandId != null) (bands ?? Bands.empty).label(s.bandId),
   if (s.reps != null) '${s.reps} reps',
   if (s.durationS != null) '${s.durationS} s',
-  if (s.weight != null) showWeight(s.weight!, s.weightUnit!, unit),
+  if (s.weight != null)
+    ?loadLabel(s.resistance, weight: showWeight(s.weight!, s.weightUnit!, unit))
+  else if (s.bandId == null)
+    ?loadLabel(s.resistance)?.toLowerCase(),
 ].join(' ');

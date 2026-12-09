@@ -1,3 +1,6 @@
+import '../sessions/session.dart' show LastTime;
+import 'resistance.dart';
+
 /// An exercise in the library, built-in or custom.
 class Exercise {
   Exercise({
@@ -15,6 +18,11 @@ class Exercise {
     this.bandAssists = false,
     this.instructions,
     this.note,
+    this.resistances = const [],
+    this.defaultResistance,
+    this.linkGroup,
+    this.lasts = const {},
+    this.versions = const [],
   });
 
   /// Works for both the list (summary) and detail responses.
@@ -33,6 +41,18 @@ class Exercise {
     bandAssists: json['band_assists'] ?? false,
     instructions: json['instructions'],
     note: json['note'],
+    resistances: [...?(json['resistances'] as List?)?.cast<String>()],
+    defaultResistance: json['default_resistance'],
+    linkGroup: json['link_group'],
+    lasts: LastTime.mapFromJson(json['lasts']),
+    versions: [
+      for (final v in json['versions'] as List? ?? const [])
+        (
+          name: v['name'],
+          resistance: v['resistance'],
+          instructions: v['instructions'],
+        ),
+    ],
   );
 
   final String id;
@@ -54,14 +74,39 @@ class Exercise {
   final String? instructions;
   final String? note;
 
-  /// e.g. "Reps · Weight"
+  /// What it can be done with, and what it usually is; empty with no choice.
+  final List<String> resistances;
+  final String? defaultResistance;
+
+  /// Shared with the same movement on other equipment, e.g. a barbell.
+  final String? linkGroup;
+
+  /// Your most recent set with each resistance; '' without one.
+  final Map<String, LastTime> lasts;
+
+  /// How to do it with another resistance, from exercises merged into it.
+  final List<({String name, String resistance, String? instructions})> versions;
+
+  /// It starts with a band.
+  bool get startsWithBand =>
+      resistances.isEmpty ? bandKindId != null : defaultResistance == 'band';
+
+  /// e.g. "Reps · Weight", "Reps · Bodyweight, dumbbell, kettlebell"
   String get metricsLabel => [
     if (tracksReps) 'Reps',
     if (tracksDuration) 'Time',
-    if (tracksWeight) 'Weight',
-    if (bandKindId != null) 'Band',
+    if (resistances.isEmpty && tracksWeight) 'Weight',
+    if (resistances.isEmpty && bandKindId != null) 'Band',
     if (tracksDistance) 'Distance',
+    if (resistances.isNotEmpty)
+      [
+        resistanceLabel(resistances.first),
+        for (final r in resistances.skip(1)) resistanceLabel(r).toLowerCase(),
+      ].join(', '),
   ].join(' · ');
+
+  /// What to call for besides [resistances], which say it better.
+  String? get otherEquipment => resistances.isEmpty ? equipment : null;
 }
 
 String sidesLabel(String sides) => switch (sides) {

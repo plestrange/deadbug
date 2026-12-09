@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../bands/bands.dart';
-import '../editor/draft.dart' show formatWeight;
+import '../editor/draft.dart' show convertWeight, formatWeight;
+import '../models/resistance.dart';
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
 
@@ -58,6 +59,8 @@ class ExerciseProgress {
     required this.points,
     this.weightUnit,
     this.bandAssists = false,
+    this.resistance,
+    this.lines = const [],
   });
 
   factory ExerciseProgress.fromJson(Map<String, dynamic> json) =>
@@ -67,13 +70,83 @@ class ExerciseProgress {
         measure: json['measure'],
         weightUnit: json['weight_unit'],
         bandAssists: json['band_assists'] ?? false,
+        resistance: json['resistance'],
         points: [
           for (final p in json['points'] as List) ProgressPoint.fromJson(p),
+        ],
+        lines: [
+          for (final line in json['lines'] as List? ?? const [])
+            ExerciseProgress.fromJson({
+              ...line,
+              'exercise_id': json['exercise_id'],
+              'name': json['name'],
+            }),
         ],
       );
 
   final String exerciseId;
   final String name;
+
+  /// What this is the progress with, for an exercise with a choice.
+  final String? resistance;
+
+  /// One for each resistance you've used, most recent first. The rest of this
+  /// object repeats the first.
+  final List<ExerciseProgress> lines;
+
+  /// More than one to tell apart.
+  bool get hasLines => lines.length > 1;
+
+  String? get resistanceName =>
+      resistance == null ? null : resistanceLabel(resistance!);
+
+  /// The lines by chart: weights share one, and each of the others, which
+  /// don't compare, has its own.
+  List<List<ExerciseProgress>> get charts {
+    if (!hasLines) {
+      return [
+        [this],
+      ];
+    }
+    final weights = [
+      for (final l in lines)
+        if (l.measure == 'weight') l,
+    ];
+    return [
+      if (weights.isNotEmpty) weights,
+      for (final l in lines)
+        if (l.measure != 'weight') [l],
+    ];
+  }
+
+  /// A weight's [value] in [unit], to share a chart.
+  double valueIn(String? unit, double value) =>
+      measure != 'weight' || unit == null || weightUnit == null
+      ? value
+      : convertWeight(value, weightUnit!, unit);
+
+  /// Every workout with every set, whatever it was done with. Oldest first.
+  List<({String sessionId, DateTime startedAt, List<SetLog> sets})>
+  get workouts {
+    final byId =
+        <String, ({String sessionId, DateTime startedAt, List<SetLog> sets})>{};
+    for (final p in hasLines ? lines.expand((l) => l.points) : points) {
+      byId
+          .putIfAbsent(
+            p.sessionId,
+            () => (sessionId: p.sessionId, startedAt: p.startedAt, sets: []),
+          )
+          .sets
+          .addAll(p.sets);
+    }
+    for (final w in byId.values) {
+      w.sets.sort((a, b) => a.completedAt.compareTo(b.completedAt));
+    }
+    return byId.values.toList()
+      ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
+  }
+
+  String bestLabel(Bands bands) => show(bestPoint, bands);
 
   /// weight (heaviest), band (heaviest, then most reps), duration (longest
   /// hold) or reps (most in a set).

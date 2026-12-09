@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../history/history.dart';
 import '../screens/common.dart';
+import '../theme.dart';
 import 'progress.dart';
 import 'progress_screen.dart';
 
@@ -55,8 +56,8 @@ class _Progress extends ConsumerWidget {
     final l10n = MaterialLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final bands = ref.watch(knownBandsProvider);
-    final points = progress.points;
-    final first = points.first.startedAt.toLocal();
+    final workouts = progress.workouts;
+    final first = workouts.first.startedAt.toLocal();
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 800),
@@ -67,29 +68,39 @@ class _Progress extends ConsumerWidget {
               spacing: 32,
               runSpacing: 12,
               children: [
-                _Stat('Best', progress.show(progress.bestPoint, bands)),
-                _Stat(
-                  'Last time',
-                  progress.show(points.last, bands),
-                  trailing: TrendIcon(progress.trend),
-                ),
+                if (!progress.hasLines) ...[
+                  _Stat('Best', progress.bestLabel(bands)),
+                  _Stat(
+                    'Last time',
+                    progress.show(progress.points.last, bands),
+                    trailing: TrendIcon(progress.trend),
+                  ),
+                ],
                 _Stat(
                   'Done',
-                  points.length == 1 ? 'Once' : '${points.length} times',
+                  workouts.length == 1 ? 'Once' : '${workouts.length} times',
                   detail: 'since ${l10n.formatShortDate(first)}',
                 ),
               ],
             ),
             const SizedBox(height: 24),
-            Text(
-              'Best set each workout (${progress.unitLabel})',
-              style: text.titleSmall,
-            ),
-            const SizedBox(height: 12),
-            SizedBox(height: 220, child: ProgressChart(progress, bands: bands)),
-            const SizedBox(height: 24),
+            for (final lines in progress.charts) ...[
+              if (progress.hasLines)
+                for (final line in lines)
+                  _LineSummary(line, bands: bands, keyed: lines.length > 1),
+              Text(
+                'Best set each workout (${lines.first.unitLabel})',
+                style: text.titleSmall,
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: progress.hasLines ? 180 : 220,
+                child: ProgressChart(lines, bands: bands),
+              ),
+              const SizedBox(height: 24),
+            ],
             Text('Every time', style: text.titleMedium),
-            for (final p in points.reversed)
+            for (final p in workouts.reversed)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(l10n.formatMediumDate(p.startedAt.toLocal())),
@@ -103,6 +114,59 @@ class _Progress extends ConsumerWidget {
     );
   }
 }
+
+/// "● Kettlebell   Best 35 lb · last 35 lb ↑": one line's numbers, and the
+/// chart's key when it shows more than one ([keyed]).
+class _LineSummary extends StatelessWidget {
+  const _LineSummary(this.line, {required this.bands, required this.keyed});
+
+  final ExerciseProgress line;
+  final Bands bands;
+  final bool keyed;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          if (keyed) ...[
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: lineColor(context, line),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Text(line.resistanceName ?? 'Other', style: text.titleMedium),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Best ${line.bestLabel(bands)} · '
+              'last ${line.show(line.points.last, bands)}',
+              textAlign: TextAlign.end,
+              style: text.bodyMedium,
+            ),
+          ),
+          const SizedBox(width: 4),
+          TrendIcon(line.trend),
+        ],
+      ),
+    );
+  }
+}
+
+/// A weight's line among others: always the same colour for the same thing.
+Color lineColor(BuildContext context, ExerciseProgress line) =>
+    Theme.of(context).brightness == Brightness.light
+    ? DeadBugColors.resistanceLines[line.resistance] ??
+          Theme.of(context).colorScheme.primary
+    : DeadBugColors.resistanceLinesDark[line.resistance] ??
+          Theme.of(context).colorScheme.primary;
 
 class _Stat extends StatelessWidget {
   const _Stat(this.label, this.value, {this.detail, this.trailing});
@@ -134,11 +198,12 @@ class _Stat extends StatelessWidget {
   }
 }
 
-/// The best set from each workout, spaced by date, from zero.
+/// The best set from each workout, spaced by date, from zero. Several lines
+/// are weights with different things.
 class ProgressChart extends StatelessWidget {
-  const ProgressChart(this.progress, {super.key, this.bands});
+  const ProgressChart(this.lines, {super.key, this.bands});
 
-  final ExerciseProgress progress;
+  final List<ExerciseProgress> lines;
 
   /// Names the bands, for an exercise measured by band.
   final Bands? bands;
@@ -148,14 +213,27 @@ class ProgressChart extends StatelessWidget {
     final l10n = MaterialLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
-    final start = dayOf(progress.points.first.startedAt);
+    final progress = lines.first;
+    final unit = progress.weightUnit;
+    final start = dayOf(
+      lines
+          .map((l) => l.points.first.startedAt)
+          .reduce((a, b) => a.isBefore(b) ? a : b),
+    );
     double x(DateTime t) =>
         t.toLocal().difference(start).inMinutes / Duration.minutesPerDay;
     final spots = [
-      for (final p in progress.points) FlSpot(x(p.startedAt), p.value),
+      for (final l in lines)
+        [
+          for (final p in l.points)
+            FlSpot(x(p.startedAt), l.valueIn(unit, p.value)),
+        ],
     ];
     // At least a week wide, so one or two workouts don't fill the chart.
-    final days = max(7.0, spots.last.x.ceilToDouble());
+    final days = max(
+      7.0,
+      spots.map((s) => s.last.x).reduce(max).ceilToDouble(),
+    );
     // By band: one row per band in the set, each labelled with its colour.
     final byBand = progress.measure == 'band';
     final known = bands ?? Bands.empty;
@@ -164,8 +242,12 @@ class ProgressChart extends StatelessWidget {
       kind?.bands.length ?? 0,
       progress.points.map((p) => p.value).reduce(max).toInt(),
     );
-    final top = byBand ? bandRows + 0.5 : progress.best * 1.15;
+    final top = byBand
+        ? bandRows + 0.5
+        : lines.map((l) => l.valueIn(unit, l.best)).reduce(max) * 1.15;
     final interval = byBand ? 1.0 : _niceStep(top);
+    Color color(ExerciseProgress l) =>
+        lines.length > 1 ? lineColor(context, l) : colors.primary;
     Color dotColor(int i) {
       final band = known.band(progress.points[i].bandId);
       return band == null ? colors.primary : band.color;
@@ -250,27 +332,29 @@ class ProgressChart extends StatelessWidget {
             getTooltipItems: (touched) => [
               for (final t in touched)
                 LineTooltipItem(
-                  '${progress.show(progress.points[t.spotIndex], known)}\n'
-                  '${l10n.formatShortMonthDay(progress.points[t.spotIndex].startedAt.toLocal())}',
+                  '${lines.length > 1 ? '${lines[t.barIndex].resistanceName} ' : ''}'
+                  '${lines[t.barIndex].show(lines[t.barIndex].points[t.spotIndex], known)}\n'
+                  '${l10n.formatShortMonthDay(lines[t.barIndex].points[t.spotIndex].startedAt.toLocal())}',
                   TextStyle(color: colors.onInverseSurface),
                 ),
             ],
           ),
         ),
         lineBarsData: [
-          LineChartBarData(
-            spots: spots,
-            color: colors.primary,
-            barWidth: 3,
-            dotData: FlDotData(
-              getDotPainter: (_, _, _, i) => FlDotCirclePainter(
-                radius: byBand ? 6 : 4,
-                color: byBand ? dotColor(i) : colors.primary,
-                strokeWidth: byBand ? 1.5 : 0,
-                strokeColor: colors.outline,
+          for (final (i, l) in lines.indexed)
+            LineChartBarData(
+              spots: spots[i],
+              color: color(l),
+              barWidth: 3,
+              dotData: FlDotData(
+                getDotPainter: (_, _, _, i) => FlDotCirclePainter(
+                  radius: byBand ? 6 : 4,
+                  color: byBand ? dotColor(i) : color(l),
+                  strokeWidth: byBand ? 1.5 : 0,
+                  strokeColor: colors.outline,
+                ),
               ),
             ),
-          ),
         ],
       ),
       duration: Duration.zero,

@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
+import '../bands/resistance_widgets.dart';
 import '../models/exercise.dart';
+import '../models/resistance.dart';
 import '../providers.dart';
 import 'draft.dart';
 
@@ -38,12 +40,13 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
   late bool _duration = widget.entry.tracksDuration;
   late bool _weight = widget.entry.tracksWeight;
   late String? _weightUnit = widget.entry.targetWeightUnit;
-  late final _targetWeight = TextEditingController(
-    text: switch (widget.entry.targetWeight) {
-      null => '',
-      final w => formatWeight(w, '').trim(),
-    },
-  );
+  late final _targetWeight = TextEditingController(text: _savedWeight);
+  String get _savedWeight => switch (widget.entry.targetWeight) {
+    null => '',
+    final w => formatWeight(w, '').trim(),
+  };
+  late String? _resistance = widget.entry.resistance;
+  late String? _bandKindId = widget.entry.bandKindId;
   late bool _band = widget.entry.tracksBand;
   late String? _targetBand = widget.entry.targetBandId;
   late String _sides = widget.entry.sides;
@@ -71,6 +74,8 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
       ..targetWeightUnit = _unit
       ..tracksBand = _band
       ..targetBandId = _band ? _targetBand : null
+      ..bandKindId = _bandKindId
+      ..resistance = _resistance
       ..notes = _notes.text;
     if (e.targetRepsMax != null && e.targetReps == null) {
       e.targetReps = e.targetRepsMax;
@@ -84,6 +89,18 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
       _weightUnit ??
       (ref.read(meProvider).value?['default_weight_unit'] as String?) ??
       'lb';
+
+  /// Start with [resistance]. A target weight is only for the one it was set
+  /// with.
+  void _startWith(String resistance) => setState(() {
+    if (resistance == _resistance) return;
+    _resistance = resistance;
+    _weight = isWeighted(resistance);
+    _band = resistance == 'band';
+    _targetWeight.text = resistance == widget.entry.resistance
+        ? _savedWeight
+        : '';
+  });
 
   Widget _number(
     TextEditingController controller,
@@ -112,9 +129,12 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
           : Align(alignment: Alignment.centerLeft, child: BandLabel(band)),
       trailing: const Icon(Icons.chevron_right),
       onTap: () async {
+        final kind = await bandKindFor(context, bands, kindId: _bandKindId);
+        if (kind == null || !mounted) return;
+        _bandKindId = kind;
         final picked = await pickBand(
           context,
-          bands.kind(widget.entry.bandKindId),
+          bands.kind(kind),
           current: _targetBand,
           allowNone: true,
           title: 'Target band',
@@ -181,12 +201,26 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
                         ? 'Needed for the timer'
                         : null,
                   ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Weight'),
-                  value: _weight,
-                  onChanged: (v) => setState(() => _weight = v!),
-                ),
+                if (widget.entry.resistances.isEmpty)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Weight'),
+                    value: _weight,
+                    onChanged: (v) => setState(() => _weight = v!),
+                  )
+                else ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Starts with',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  ResistanceChips(
+                    offered: widget.entry.resistances,
+                    selected: _resistance,
+                    onSelected: _startWith,
+                  ),
+                ],
                 if (_weight)
                   Wrap(
                     spacing: 12,
@@ -217,7 +251,9 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
                         ),
                     ],
                   ),
-                if (widget.entry.bandKindId != null) ...[
+                if (widget.entry.resistances.isNotEmpty) ...[
+                  if (_band) _targetBandTile(),
+                ] else if (widget.entry.bandKindId != null) ...[
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Band'),

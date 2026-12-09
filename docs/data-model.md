@@ -124,6 +124,10 @@ Built-in exercises seeded from [free-exercise-db](https://github.com/yuhonas/fre
 | `band_assists` | boolean | The band helps (e.g. assisted pull-ups), so a lighter one is progress |
 | `default_sides` | `sides` | Pre-fills a new entry in a workout, e.g. clamshell = `each_side`, bird dog = `alternating` |
 | `equipment` | text | e.g. band, dumbbell, none |
+| `resistances` | text[] | What it can be done with: `bodyweight`, `dumbbell`, `kettlebell`, `band`, `plate`, `medicine_ball`, `weight`. Empty when there's no choice (added 2026-12-07) |
+| `default_resistance` | text, null | What it usually is. On a merged exercise, what it was done with |
+| `merged_into_id` | uuid, null | FK → `exercises`. Only the resistance differed: show that one instead. Nothing that points here is rewritten, so clearing it undoes the merge |
+| `link_group` | text, null | Shared with the same movement on other equipment (barbell, cable, machine), which Swap offers first |
 | `muscles` | text[] | Stored as JSON text in the phone's SQLite copy |
 | `source` | `exercise_source` | |
 | `source_ref` | text, null | The ID in the source dataset, used for re-imports. A re-import never touches custom exercises or notes |
@@ -238,6 +242,8 @@ One exercise inside a block version, with its targets and timing.
 
 Added 2026-10-13 (migration `add weight columns`, brought forward from phase 2): `target_weight_kg` (numeric(9,4), null) and `target_weight_unit` (`weight_unit`, null), the unit the target was written in. Both or neither. The API takes and returns the weight in the entered unit and converts with `deadbug_api.units`.
 Added 2026-12-01: `tracks_band` (boolean; defaults to whether the exercise has a set of bands) and `target_band_id` (uuid, null → `bands`), the band this workout starts at, from the exercise's set.
+
+Added 2026-12-07: `resistance` (text, null), what the workout starts with. It decides `tracks_weight` and `tracks_band`, and the target weight is for it.
 Phase 3 (running and cycling): `target_distance_m` (int, null) and `target_distance_unit` (`distance_unit`, null). Pace is calculated, not stored.
 
 ## Sessions and logs
@@ -296,6 +302,7 @@ Copy of a block exercise for today. Swaps, skips and reordering change this row,
 | `tracks_reps`, `tracks_duration`, `tracks_weight`, `tracks_distance` | boolean | Copied from the plan; editable for today |
 | `target_reps`, `target_reps_max`, `target_duration_s` | int, null | Copied from the plan; editable for today. Also `target_weight_kg` and `target_weight_unit`, as on `block_exercises`; phase 3 adds distance |
 | `tracks_band`, `band_kind_id`, `target_band_id` | boolean / uuid, null | Copied when the workout starts: the exercise's set of bands (so the phone offers its colours offline) and the workout's band (added 2026-12-01) |
+| `resistance` | text, null | What it's being done with now; switching lasts for the rest of the workout. `set_logs.resistance` records each set's (added 2026-12-07) |
 | `sides` | `sides` | Copied from the plan; editable for today |
 | `lead_in_s` | int | Resolved: exercise override → block override → account default |
 | `switch_sides_s` | int | Resolved, same chain |
@@ -464,6 +471,7 @@ Irregular plurals (calves) and accents aren't merged. The rules live in code: Py
 | 2026-11-14 | Straight sets fall back to a separate `default_rest_between_sets_s` (2:30), since heavier lifts rest longer than a circuit's rounds |
 | 2026-11-18 | Runs and rides can be added by hand (POST /activities), for ones done without the watch or that Garmin never wrote to Health Connect. They're `activities` rows with `source_app` = `deadbug` and a generated `source_record_id`; only these can have their measurements edited or be deleted, while imported ones are hidden |
 | 2026-12-01 | Resistance bands: sets of bands (`band_kinds`, `bands`) lightest first, an exercise names its set, workouts set a target band and each set logs its band. Colours rank only within a set. Progress by band goes band first, then reps; an assisting band counts lighter as better |
+| 2026-12-07 | Exercises that differ only by something you could pick up instead are one exercise with a choice of `resistances`; each set logs its own, and each has its own last weight and progress line. Barbell, cable and machine versions stay separate, linked by `link_group`. Merging is resolved when reading, never by rewriting rows |
 | 2026-11-30 | The Plan tab: a weekly template (`schedule_slots`, each in force for a date range) and days changed by hand (`schedule_days`/`schedule_items`), stored whole so template edits leave them alone. The phone does the filling-in and matching, so it works offline from its saved copy |
 | 2026-11-27 | Folders group workouts and blocks in their lists: one shared set, one folder per item, collapsible headings A–Z. `folder_id` sits on each version but isn't plan content, so a move needs no new version |
 | 2026-10-12 | Built-in library imported from free-exercise-db as text only; its images have unknown origin and aren't used |

@@ -153,6 +153,8 @@ class BlockExercise(UUIDPk, Timestamps, Base):
     target_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
     target_weight_unit: Mapped[WeightUnit | None] = mapped_column(weight_unit)
     target_band_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("bands.id"), index=True)
+    # What to start with, for an exercise that can be done with several things.
+    resistance: Mapped[str | None] = mapped_column(Text)
     sides: Mapped[Sides] = mapped_column(sides, server_default="both_together")
     lead_in_s_override: Mapped[int | None]
     switch_sides_s_override: Mapped[int | None]

@@ -7,6 +7,8 @@ library;
 
 import 'package:uuid/uuid.dart';
 
+import '../models/resistance.dart';
+
 const _uuid = Uuid();
 String newId() => _uuid.v4();
 
@@ -192,9 +194,14 @@ class SessionExercise {
     this.status = 'pending',
     this.replacesSessionExerciseId,
     this.firstRound = 1,
-    this.last,
+    this.resistance,
+    String? plannedResistance,
+    this.resistances = const [],
+    this.lasts = const {},
+    this._last,
     List<SetLog>? sets,
-  }) : sets = sets ?? [];
+  }) : plannedResistance = plannedResistance ?? resistance,
+       sets = sets ?? [];
 
   /// A stored exercise keeps its id; a template exercise is given one.
   factory SessionExercise.fromJson(Map<String, dynamic> json) =>
@@ -224,6 +231,10 @@ class SessionExercise {
         status: json['status'] ?? 'pending',
         replacesSessionExerciseId: json['replaces_session_exercise_id'],
         firstRound: json['first_round'] ?? 1,
+        resistance: json['resistance'],
+        plannedResistance: json['planned_resistance'],
+        resistances: [...?(json['resistances'] as List?)?.cast<String>()],
+        lasts: LastTime.mapFromJson(json['lasts']),
         last: json['last'] == null ? null : LastTime.fromJson(json['last']),
         sets: [
           for (final s in (json['sets'] as List?) ?? []) SetLog.fromJson(s),
@@ -265,9 +276,37 @@ class SessionExercise {
   /// Added partway through a circuit: it joins from this round on.
   int firstRound;
 
-  /// Your most recent set of this exercise before this session, if any.
-  final LastTime? last;
+  /// What it's being done with now, one of [resistances]; null for an
+  /// exercise with no choice.
+  String? resistance;
+
+  /// What it started with: the workout's, which its target weight is for.
+  final String? plannedResistance;
+  final List<String> resistances;
+
+  /// Your most recent set with each resistance before this session.
+  final Map<String, LastTime> lasts;
+  final LastTime? _last;
   final List<SetLog> sets;
+
+  /// Your most recent set of this exercise before this session, if any: with
+  /// the resistance in use.
+  LastTime? get last => resistance == null
+      ? _last
+      : lasts[resistance] ?? (resistance == plannedResistance ? _last : null);
+
+  /// The target weight, unless you've switched to something else.
+  double? get weightTarget =>
+      resistance == plannedResistance ? targetWeight : null;
+
+  /// Do it with [resistance] from now on. [bandKindId] is the set of bands to
+  /// use, if that's a band and the exercise has none of its own.
+  void switchTo(String resistance, {String? bandKindId}) {
+    this.resistance = resistance;
+    tracksWeight = isWeighted(resistance);
+    tracksBand = resistance == 'band';
+    this.bandKindId ??= bandKindId;
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -297,7 +336,14 @@ class SessionExercise {
     'status': status,
     'replaces_session_exercise_id': replacesSessionExerciseId,
     'first_round': firstRound,
-    'last': last?.toJson(), // phone-only
+    'resistance': resistance,
+    // Phone-only from here to the sets.
+    'planned_resistance': plannedResistance,
+    'resistances': resistances,
+    'lasts': {
+      for (final MapEntry(:key, :value) in lasts.entries) key: value.toJson(),
+    },
+    'last': _last?.toJson(),
     'sets': [for (final s in sets) s.toJson()],
   };
 }
@@ -314,6 +360,7 @@ class SetLog {
     this.weight,
     this.weightUnit,
     this.bandId,
+    this.resistance,
   });
 
   factory SetLog.fromJson(Map<String, dynamic> json) => SetLog(
@@ -325,6 +372,7 @@ class SetLog {
     weight: (json['weight'] as num?)?.toDouble(),
     weightUnit: json['weight_unit'],
     bandId: json['band_id'],
+    resistance: json['resistance'],
     completedAt: DateTime.parse(json['completed_at']),
   );
 
@@ -340,6 +388,9 @@ class SetLog {
   double? weight;
   String? weightUnit;
   String? bandId;
+
+  /// What it was done with, for an exercise with a choice.
+  String? resistance;
   DateTime completedAt;
 
   Map<String, dynamic> toJson() => {
@@ -351,6 +402,7 @@ class SetLog {
     'weight': weight,
     'weight_unit': weight == null ? null : weightUnit,
     'band_id': bandId,
+    'resistance': resistance,
     'completed_at': completedAt.toUtc().toIso8601String(),
   };
 }
@@ -372,6 +424,13 @@ class LastTime {
     weightUnit: json['weight_unit'],
     bandId: json['band_id'],
   );
+
+  /// The API's `lasts`: by resistance, "" without one.
+  static Map<String, LastTime> mapFromJson(dynamic json) => {
+    for (final MapEntry(:key, :value)
+        in (json as Map<String, dynamic>? ?? const {}).entries)
+      key: LastTime.fromJson(value),
+  };
 
   final int? reps;
   final int? durationS;
