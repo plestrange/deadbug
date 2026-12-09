@@ -93,6 +93,14 @@ class Session {
   final List<SessionBlock> blocks;
 
   bool get isRunning => status == 'in_progress';
+
+  /// When something was last logged, else when it started.
+  DateTime get lastActive => [
+    startedAt,
+    for (final b in blocks)
+      for (final e in b.exercises)
+        for (final s in e.sets) s.completedAt,
+  ].reduce((a, b) => a.isAfter(b) ? a : b);
   bool get isUnfinished => status == 'in_progress' || status == 'paused';
 
   /// The API's SessionIn, plus the id so a stored copy is self-contained.

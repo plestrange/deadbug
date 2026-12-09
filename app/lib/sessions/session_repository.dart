@@ -44,9 +44,19 @@ class SessionRepository {
 
   // Starting
 
+  /// Starts still under way, by workout version.
+  final _starting = <String, Future<Session>>{};
+
   /// Start the workout version [workoutId], from the phone's copy of its
-  /// template when there is one. Pauses the running session, if any.
-  Future<Session> start(String workoutId, {DateTime? now}) async {
+  /// template when there is one. Pauses the running session, if any. A
+  /// second tap while it's starting gets the same session, not another.
+  Future<Session> start(String workoutId, {DateTime? now}) =>
+      _starting[workoutId] ??= _start(workoutId, now: now).whenComplete(() {
+        // A block body: returning the removed future would wait on itself.
+        _starting.remove(workoutId);
+      });
+
+  Future<Session> _start(String workoutId, {DateTime? now}) async {
     final template = await _template(workoutId);
     for (final other in await unfinished()) {
       if (other.isRunning) {
@@ -133,8 +143,11 @@ class SessionRepository {
     return json == null ? null : Session.fromJson(json);
   }
 
-  /// Running and paused sessions, most recent first.
-  Future<List<Session>> unfinished() => _sessions((s) => s.isUnfinished);
+  /// Running and paused sessions, the one last worked on first: by the
+  /// latest set logged, else when it started.
+  Future<List<Session>> unfinished() async =>
+      (await _sessions((s) => s.isUnfinished))
+        ..sort((a, b) => b.lastActive.compareTo(a.lastActive));
 
   /// Finished sessions on this phone, most recent first.
   Future<List<Session>> finished() => _sessions((s) => !s.isUnfinished);
@@ -244,7 +257,7 @@ class SessionRepository {
 
 final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());
 
-/// Running and paused sessions on this phone, most recent first.
+/// Running and paused sessions on this phone, the one last worked on first.
 final unfinishedSessionsProvider = FutureProvider<List<Session>>(
   (ref) => ref.watch(sessionRepositoryProvider).unfinished(),
 );
