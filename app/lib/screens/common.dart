@@ -149,3 +149,28 @@ class RingPainter extends CustomPainter {
   bool shouldRepaint(RingPainter old) =>
       old.fraction != fraction || old.color != color || old.track != track;
 }
+
+/// How wide a screen's content gets: on a computer, every screen sits in a
+/// centred column this wide, title bar included.
+const pageWidth = 720.0;
+
+/// From this window width the tabs move to a rail down the left side.
+const railWidth = 840.0;
+
+/// A screen in the centred column: no change on a phone.
+class PageColumn extends StatelessWidget {
+  const PageColumn({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Theme.of(context).colorScheme.surface,
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: pageWidth),
+        child: child,
+      ),
+    ),
+  );
+}

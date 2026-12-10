@@ -52,54 +52,6 @@ class PastSessionScreen extends ConsumerWidget {
   }
 }
 
-/// The same details in a card headed by the workout's name, for showing beside
-/// the calendar: one card per workout, so a day's workouts stay apart.
-class PastSessionPane extends ConsumerWidget {
-  const PastSessionPane({super.key, required this.id});
-
-  final String id;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Card(
-    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-    child: Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 8),
-      child: AsyncBody(
-        value: ref.watch(pastSessionProvider(id)),
-        onRetry: () => ref.invalidate(pastSessionProvider(id)),
-        builder: (s) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 16, right: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      s.name,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Edit',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () => context.push('/history/$id/edit'),
-                  ),
-                  // Once it's deleted, History drops this card.
-                  _SessionMenu(s),
-                ],
-              ),
-            ),
-            // The date is in the day heading; inside a card, blocks are
-            // sections rather than cards of their own.
-            PastSessionDetails(s, showDate: false, inCard: true),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 /// More for a past session: for now, Delete.
 class _SessionMenu extends ConsumerWidget {
   const _SessionMenu(this.session, {this.onDeleted});
@@ -166,18 +118,9 @@ class _SessionMenu extends ConsumerWidget {
 }
 
 class PastSessionDetails extends ConsumerWidget {
-  const PastSessionDetails(
-    this.session, {
-    super.key,
-    this.showDate = true,
-    this.inCard = false,
-  });
+  const PastSessionDetails(this.session, {super.key});
 
   final Session session;
-  final bool showDate;
-
-  /// Already inside a card: no summary card, and blocks as plain sections.
-  final bool inCard;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -206,7 +149,7 @@ class PastSessionDetails extends ConsumerWidget {
                 100)
             .floor();
     final when = [
-      if (showDate) l10n.formatFullDate(started),
+      l10n.formatFullDate(started),
       l10n.formatTimeOfDay(TimeOfDay.fromDateTime(started)),
     ].join(' · ');
 
@@ -226,7 +169,7 @@ class PastSessionDetails extends ConsumerWidget {
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(when, style: inCard ? muted : text.titleSmall),
+        Text(when, style: text.titleSmall),
         const SizedBox(height: 10),
         Row(
           children: [
@@ -303,45 +246,33 @@ class PastSessionDetails extends ConsumerWidget {
         child: Text(
           '${block.name} · ${block.rounds} '
           '${block.flow == 'circuit' ? 'rounds' : 'sets each'}',
-          style: text.titleSmall?.copyWith(
-            color: inCard ? scheme.onSurfaceVariant : null,
-          ),
+          style: text.titleSmall,
         ),
       );
       final content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [header, ...rows],
       );
-      return inCard
-          ? content
-          : Card(
-              margin: const EdgeInsets.only(top: 12),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: content,
-              ),
-            );
+      return Card(
+        margin: const EdgeInsets.only(top: 12),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: content,
+        ),
+      );
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (inCard)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: summary,
-          )
-        else
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(padding: const EdgeInsets.all(16), child: summary),
-          ),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(padding: const EdgeInsets.all(16), child: summary),
+        ),
         if (session.notes case final notes?)
           Padding(
-            padding: inCard
-                ? const EdgeInsets.fromLTRB(16, 8, 16, 0)
-                : const EdgeInsets.only(top: 12),
+            padding: const EdgeInsets.only(top: 12),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
