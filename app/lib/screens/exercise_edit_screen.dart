@@ -79,6 +79,13 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
     }
     setState(() {
       on ? _resistances.add(resistance) : _resistances.remove(resistance);
+      // Bodyweight ± covers these two.
+      const covered = {'bodyweight', 'weight'};
+      if (on && resistance == loadedBodyweight) {
+        _resistances.removeAll(covered);
+      } else if (on && covered.contains(resistance)) {
+        _resistances.remove(loadedBodyweight);
+      }
       if (!_resistances.contains('band') &&
           (resistance == 'band' || _resistances.isNotEmpty)) {
         _bandKindId = null;
@@ -236,7 +243,8 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         Text('Can be done with', style: text.titleMedium),
         Text(
           'Pick more than one to switch between them during a workout. Each '
-          'remembers its own weight.',
+          'remembers its own weight. Bodyweight ± is for lifts like pull-ups, '
+          'where you add weight or get help.',
           style: text.bodySmall,
         ),
         const SizedBox(height: 8),

@@ -5,6 +5,10 @@ An exercise lists the resistances it can be done with; one you could just pick u
 machines aren't: those stay separate exercises, linked by link_group so Swap offers them
 first. An exercise with no resistances works as before, with a weight or a band or neither.
 
+Bodyweight lifts such as pull-ups are done with "loaded_bodyweight": a weight that's added,
+or below zero, assistance; none is plain bodyweight. For an exercise that offers it, it takes
+over from "bodyweight" and "weight", here when reading sets logged with those.
+
 A merged exercise keeps its row and everything that points at it; merged_into_id says which
 exercise to show instead, and default_resistance what it was done with. So nothing is
 rewritten, a merge is undone by clearing merged_into_id, and a phone still holding an old ID
@@ -22,7 +26,11 @@ from deadbug_api.models import Exercise, Session, SessionBlock, SessionExercise,
 from deadbug_api.models.exercises import RESISTANCES
 from deadbug_api.units import from_kg
 
+LOADED = "loaded_bodyweight"
 WEIGHTED = frozenset(RESISTANCES) - {"bodyweight", "band"}
+
+# What loaded_bodyweight takes over from.
+_NOW_LOADED = ("bodyweight", "weight")
 
 # The exercise as shown, for a row that may have been merged.
 shown_id = func.coalesce(Exercise.merged_into_id, Exercise.id)
@@ -38,9 +46,10 @@ def shown(db: DbSession, exercise: Exercise) -> Exercise:
 def in_use(exercise: Exercise, stored: str | None, *, weight: bool, band: bool = False):
     """What an entry in a workout is done with. [exercise] is the row it names, merged or not;
     one saved before resistances existed goes by whether it has a weight."""
-    if stored is not None:
-        return stored
     usual = exercise.default_resistance
+    if stored is not None:
+        loaded = LOADED in (usual, *(exercise.resistances or ()))
+        return LOADED if loaded and stored in _NOW_LOADED else stored
     if usual is None:
         return None
     if band and "band" in exercise.resistances:
@@ -60,7 +69,7 @@ def of_set() -> ColumnElement[str | None]:
         return literal(r) == any_(Exercise.resistances)
 
     usual = Exercise.default_resistance
-    return func.coalesce(
+    kind = func.coalesce(
         SetLog.resistance,
         SessionExercise.resistance,
         case(
@@ -81,6 +90,8 @@ def of_set() -> ColumnElement[str | None]:
             else_=usual,
         ),
     )
+    loaded = allows(LOADED) | (usual == LOADED)
+    return case((kind.in_(_NOW_LOADED) & loaded, LOADED), else_=kind)
 
 
 def last_sets(db: DbSession, user: User) -> dict[uuid.UUID, dict[str, dict[str, Any]]]:

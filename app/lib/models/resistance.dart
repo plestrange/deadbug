@@ -7,6 +7,7 @@ library;
 /// Every resistance, in the order they're offered.
 const allResistances = [
   'bodyweight',
+  loadedBodyweight,
   'dumbbell',
   'kettlebell',
   'band',
@@ -14,6 +15,10 @@ const allResistances = [
   'medicine_ball',
   'weight',
 ];
+
+/// A bodyweight lift such as a pull-up, with weight added or, below zero,
+/// assistance. It takes the place of bodyweight and added weight.
+const loadedBodyweight = 'loaded_bodyweight';
 
 /// Logged with a weight.
 bool isWeighted(String? resistance) =>
@@ -23,6 +28,7 @@ bool isWeighted(String? resistance) =>
 String resistanceLabel(String resistance) => switch (resistance) {
   'medicine_ball' => 'Medicine ball',
   'weight' => 'Added weight',
+  loadedBodyweight => 'Bodyweight ±',
   _ => resistance[0].toUpperCase() + resistance.substring(1),
 };
 
@@ -30,6 +36,8 @@ String resistanceLabel(String resistance) => switch (resistance) {
 /// known, "Bodyweight", or a band's name. Null with nothing to say.
 String? loadLabel(String? resistance, {String? weight, String? band}) {
   if (resistance == null || band != null) return weight ?? band;
+  // That says it all: "BW + 25 lb".
+  if (resistance == loadedBodyweight) return weight;
   final label = resistanceLabel(resistance);
   return weight == null ? label : '$weight ${label.toLowerCase()}';
 }

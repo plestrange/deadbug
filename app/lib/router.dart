@@ -29,6 +29,7 @@ import 'screens/exercises_screen.dart';
 import 'screens/workout_screen.dart';
 import 'screens/timer_settings_screen.dart';
 import 'screens/workouts_screen.dart';
+import 'weights/weight_settings_screen.dart';
 
 final router = GoRouter(
   initialLocation: '/plan',
@@ -100,6 +101,10 @@ final router = GoRouter(
                 GoRoute(
                   path: 'timers',
                   builder: (context, state) => const TimerSettingsScreen(),
+                ),
+                GoRoute(
+                  path: 'weights',
+                  builder: (context, state) => const WeightSettingsScreen(),
                 ),
                 // Before ':id', which would otherwise take "blocks".
                 GoRoute(

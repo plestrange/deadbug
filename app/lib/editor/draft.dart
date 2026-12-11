@@ -5,6 +5,7 @@
 /// plans.py for how the server decides which blocks get new versions.
 library;
 
+import '../models/resistance.dart';
 import '../models/folder.dart';
 
 int _nextKey = 0;
@@ -279,6 +280,25 @@ String formatWeight(double weight, String unit) {
       : weight.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
   return '$text $unit';
 }
+
+/// [weight] as lifted with [resistance]: "35 lb", or for a bodyweight lift
+/// "BW + 25 lb", "BW − 40 lb" or just "BW".
+String formatLift(String? resistance, double weight, String unit) {
+  if (resistance != loadedBodyweight) return formatWeight(weight, unit);
+  if (weight == 0) return 'BW';
+  final sign = weight < 0 ? '−' : '+';
+  return 'BW $sign ${formatWeight(weight.abs(), unit)}'.trim();
+}
+
+/// Like [formatLift], shown in [shownIn] when given.
+String showLift(
+  String? resistance,
+  double weight,
+  String unit, [
+  String? shownIn,
+]) => shownIn == null
+    ? formatLift(resistance, weight, unit)
+    : formatLift(resistance, convertWeight(weight, unit, shownIn), shownIn);
 
 /// Kilograms in a pound: exact, by definition (as in the API's units.py).
 const kgPerLb = 0.45359237;

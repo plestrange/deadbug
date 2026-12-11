@@ -28,8 +28,8 @@ Lateral raise | | dumbbell kettlebell band | Side lateral raise = dumbbell; Late
 Front raise | | dumbbell kettlebell band plate | Front two-dumbbell raise = dumbbell; Front dumbbell raise = dumbbell; Front plate raise = plate
 Squat | squat | bodyweight dumbbell kettlebell band | Bodyweight squat = bodyweight; Dumbbell squat = dumbbell; Squat (with bands) = band
 Crunch | | bodyweight dumbbell kettlebell plate medicine_ball | Crunch = bodyweight; Weighted crunch = medicine_ball
-Bench dip | | bodyweight weight | Bench dip = bodyweight; Weighted bench dip = weight
-Pull-up | | bodyweight band weight | Pull-up = bodyweight; Weighted pull-up = weight; Band assisted pull-up = band
+Bench dip | | loaded_bodyweight | Bench dip = loaded_bodyweight; Weighted bench dip = loaded_bodyweight
+Pull-up | | loaded_bodyweight band | Pull-up = loaded_bodyweight; Weighted pull-up = loaded_bodyweight; Band assisted pull-up = band
 Dumbbell bench press | bench press | dumbbell kettlebell band | Dumbbell bench press = dumbbell; Bench press (with bands) = band
 Bent-over row | bent-over row | dumbbell kettlebell band | Bent over two-dumbbell row = dumbbell; Two-arm kettlebell row = kettlebell
 One-arm row | | dumbbell kettlebell band | One-arm dumbbell row = dumbbell; One-arm kettlebell row = kettlebell
@@ -125,6 +125,20 @@ _GOOD_MORNING = "\n".join(
     ]
 )
 
+# Bodyweight lifts people add weight to, or take some off with a machine.
+_LOADED = [
+    "Chin-up",
+    "One-arm chin-up",
+    "Mixed-grip chin",
+    "Side to side chins",
+    "V-bar pull-up",
+    "Wide-grip rear pull-up",
+    "Dip (chest version)",
+    "Dip (triceps version)",
+    "Parallel bar dip",
+    "Ring dip",
+]
+
 # The plain name went to the version you can pick up.
 _RENAMED = {
     "Standing calf raise": "Machine standing calf raise",
@@ -160,6 +174,15 @@ def _parse() -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
             else:
                 into[name] = first
             add(name, values)
+    for name in _LOADED:
+        add(
+            name,
+            {
+                "resistances": ["loaded_bodyweight"],
+                "default_resistance": "loaded_bodyweight",
+                "tracks_weight": True,
+            },
+        )
     fields["Good morning"] |= {"instructions": _GOOD_MORNING, "equipment": None}
     for name, new_name in _RENAMED.items():
         add(name, {"name": new_name})

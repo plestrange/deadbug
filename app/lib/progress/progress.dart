@@ -7,7 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../api/api_client.dart';
 import '../bands/bands.dart';
-import '../editor/draft.dart' show convertWeight, formatWeight;
+import '../editor/draft.dart' show convertWeight, formatLift;
 import '../models/resistance.dart';
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
@@ -182,6 +182,9 @@ class ExerciseProgress {
   String? get resistanceName =>
       resistance == null ? null : resistanceLabel(resistance!);
 
+  /// A bodyweight lift: its weight is what's added, or below zero, help.
+  bool get loaded => resistance == loadedBodyweight;
+
   /// The lines by chart: weights share one, and each of the others, which
   /// don't compare, has its own.
   List<List<ExerciseProgress>> get charts {
@@ -192,12 +195,12 @@ class ExerciseProgress {
     }
     final weights = [
       for (final l in lines)
-        if (l.measure == 'weight' && l.points.isNotEmpty) l,
+        if (l.measure == 'weight' && !l.loaded && l.points.isNotEmpty) l,
     ];
     return [
       if (weights.isNotEmpty) weights,
       for (final l in lines)
-        if (l.measure != 'weight') [l],
+        if ((l.measure != 'weight' || l.loaded) && l.points.isNotEmpty) [l],
     ];
   }
 
@@ -291,7 +294,7 @@ class ExerciseProgress {
 
   /// e.g. "15 reps", "45 s", "35 lb"
   String format(double value) => switch (measure) {
-    'weight' => formatWeight(value, weightUnit ?? 'lb'),
+    'weight' => formatLift(resistance, value, weightUnit ?? 'lb'),
     'duration' => '${value.round()} s',
     _ => '${value.round()} reps',
   };

@@ -23,16 +23,24 @@ class ApiModel(BaseModel):
 
 
 NonNegative = Annotated[int, Field(ge=0)]
-# A weight as people enter it: up to 2 decimals, sent and returned as a JSON number.
+# A weight as people enter it: up to 2 decimals, sent and returned as a JSON number. Below
+# zero is assistance, only on a bodyweight lift (loaded_bodyweight).
 Weight = Annotated[
     Decimal,
-    Field(ge=0, lt=100_000, max_digits=7, decimal_places=2),
+    Field(gt=-100_000, lt=100_000, max_digits=7, decimal_places=2),
     PlainSerializer(float, return_type=float),
 ]
 
 # What an exercise is done with; see deadbug_api.resistance.
 Resistance = Literal[
-    "bodyweight", "dumbbell", "kettlebell", "band", "plate", "medicine_ball", "weight"
+    "bodyweight",
+    "dumbbell",
+    "kettlebell",
+    "band",
+    "plate",
+    "medicine_ball",
+    "weight",
+    "loaded_bodyweight",
 ]
 
 # Exercises
@@ -327,6 +335,17 @@ class WorkoutSummary(ApiModel):
 # Account
 
 
+Pounds = Annotated[float, Field(gt=0, le=1000)]
+
+
+class WeightSettings(ApiModel):
+    """Your gym's bars and plates, in lb, and where dumbbells go from 2.5 to 5 lb apart."""
+
+    bars: list[Pounds] = Field(min_length=1, max_length=20, description="The usual one first")
+    plates: list[Pounds] = Field(min_length=1, max_length=20)
+    dumbbell_switch: Pounds
+
+
 class Me(ApiModel):
     id: str
     email: str | None
@@ -339,6 +358,7 @@ class Me(ApiModel):
     default_rest_between_rounds_s: int
     default_rest_between_sets_s: int
     default_rest_after_block_s: int
+    weight_settings: WeightSettings | None = Field(description="Null for the app's defaults")
 
 
 class MeUpdate(ApiModel):
@@ -353,6 +373,7 @@ class MeUpdate(ApiModel):
     default_rest_between_rounds_s: NonNegative | None = None
     default_rest_between_sets_s: NonNegative | None = None
     default_rest_after_block_s: NonNegative | None = None
+    weight_settings: WeightSettings | None = None
 
     @model_validator(mode="after")
     def _distance_default(self) -> Self:
@@ -517,6 +538,8 @@ class SetLogIn(ApiModel):
     @model_validator(mode="after")
     def _checks(self) -> Self:
         _weight_pair(self.weight, self.weight_unit, "weight")
+        if self.weight is not None and self.weight < 0 and self.resistance != "loaded_bodyweight":
+            raise ValueError("Only a bodyweight lift can have a weight below zero")
         return self
 
 
@@ -672,7 +695,7 @@ class RepMaxIn(ApiModel):
         None, description="Required for an exercise with a choice; must be one it offers"
     )
     reps: int = Field(ge=1, le=20)
-    weight: Weight = Field(gt=0)
+    weight: Weight = Field(description="Above 0, except on a bodyweight lift")
     weight_unit: WeightUnit
     achieved_on: date
 

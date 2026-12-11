@@ -8,6 +8,7 @@ import '../bands/resistance_widgets.dart';
 import '../models/exercise.dart';
 import '../models/resistance.dart';
 import '../providers.dart';
+import '../weights/bodyweight.dart';
 import 'draft.dart';
 
 /// Edit one exercise's targets. Returns true if anything was saved.
@@ -43,9 +44,10 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
   late final _targetWeight = TextEditingController(text: _savedWeight);
   String get _savedWeight => switch (widget.entry.targetWeight) {
     null => '',
-    final w => formatWeight(w, '').trim(),
+    final w => formatWeight(w.abs(), '').trim(),
   };
   late String? _resistance = widget.entry.resistance;
+  late bool _assisted = (widget.entry.targetWeight ?? 0) < 0;
   late String? _bandKindId = widget.entry.bandKindId;
   late bool _band = widget.entry.tracksBand;
   late String? _targetBand = widget.entry.targetBandId;
@@ -70,7 +72,7 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
       ..targetRepsMax = _reps ? _int(_targetRepsMax) : null
       ..targetDurationS = _duration ? _int(_targetDuration) : null
       ..tracksWeight = _weight
-      ..targetWeight = _weight ? double.tryParse(_targetWeight.text) : null
+      ..targetWeight = _weight ? _target : null
       ..targetWeightUnit = _unit
       ..tracksBand = _band
       ..targetBandId = _band ? _targetBand : null
@@ -82,6 +84,14 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
       e.targetRepsMax = null;
     }
     Navigator.pop(context, true);
+  }
+
+  /// Below zero is assistance, on a bodyweight lift.
+  double? get _target {
+    final n = double.tryParse(_targetWeight.text);
+    return n != null && n > 0 && _assisted && _resistance == loadedBodyweight
+        ? -n
+        : n;
   }
 
   /// The unit for this target: as set before, else the account default.
@@ -221,6 +231,14 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
                     onSelected: _startWith,
                   ),
                 ],
+                if (_weight && _resistance == loadedBodyweight)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: AddedOrAssisted(
+                      assisted: _assisted,
+                      onChanged: (a) => setState(() => _assisted = a),
+                    ),
+                  ),
                 if (_weight)
                   Wrap(
                     spacing: 12,

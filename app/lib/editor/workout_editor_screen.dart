@@ -597,7 +597,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     ?loadLabel(
       e.resistance,
       weight: e.tracksWeight && e.targetWeight != null
-          ? formatWeight(e.targetWeight!, e.targetWeightUnit!)
+          ? formatLift(e.resistance, e.targetWeight!, e.targetWeightUnit!)
           : null,
       band: e.tracksBand && e.targetBandId != null
           ? bands.label(e.targetBandId)

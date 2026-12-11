@@ -16,6 +16,7 @@ class AccountMenu extends ConsumerWidget {
 
   static const _signOut = 'sign-out';
   static const _timers = 'timers';
+  static const _weights = 'weights';
   static const _bands = 'bands';
   static const _healthConnect = 'health-connect';
   static const _errors = 'errors';
@@ -70,6 +71,7 @@ class AccountMenu extends ConsumerWidget {
       onSelected: (value) => switch (value) {
         _signOut => signOut(),
         _timers => context.push('/workouts/timers'),
+        _weights => context.push('/workouts/weights'),
         _bands => context.push('/bands'),
         _errors => context.push('/errors'),
         'lb' || 'kg' || 'mi' || 'km' => _setUnit(context, ref, value),
@@ -119,6 +121,7 @@ class AccountMenu extends ConsumerWidget {
           ),
         const PopupMenuDivider(),
         const PopupMenuItem(value: _timers, child: Text('Timer settings')),
+        const PopupMenuItem(value: _weights, child: Text('Bars and plates')),
         const PopupMenuItem(value: _bands, child: Text('Bands')),
         if (hc.supported)
           CheckedPopupMenuItem(

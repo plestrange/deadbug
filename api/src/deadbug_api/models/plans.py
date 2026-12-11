@@ -127,7 +127,6 @@ class BlockExercise(UUIDPk, Timestamps, Base):
         ),
         CheckConstraint("target_reps >= 0 AND target_duration_s >= 0", name="targets_not_negative"),
         CheckConstraint("target_reps_max >= target_reps", name="rep_range_in_order"),
-        CheckConstraint("target_weight_kg >= 0", name="target_weight_not_negative"),
         CheckConstraint(
             "(target_weight_kg IS NULL) = (target_weight_unit IS NULL)",
             name="target_weight_has_unit",

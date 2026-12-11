@@ -90,11 +90,13 @@ def _copy_name(db: Db, user: User, name: str) -> str:
 def _with_resistances(fields: dict) -> dict:
     """With a choice of resistances, the one it starts with decides whether it has a weight."""
     offered = [r for r in RESISTANCES if r in fields["resistances"]]
+    if resistance.LOADED in offered:  # it covers these
+        offered = [r for r in offered if r not in ("bodyweight", "weight")]
     usual = fields.get("default_resistance")
     if not offered:
         return fields | {"resistances": [], "default_resistance": None}
     if usual not in offered:
-        usual = fields["resistances"][0]
+        usual = next(r for r in fields["resistances"] if r in offered)
     return fields | {
         "resistances": offered,
         "default_resistance": usual,

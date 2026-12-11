@@ -1,6 +1,6 @@
 # Workout Tracker — Requirements & Research
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-10_
 
 ## Status
 
@@ -30,9 +30,14 @@ Done since the last plan (all merged to main and deployed):
 
 Not yet tried on the phone: the morning reminder, running plans, the slim rest card, resistance types, One Start, and the background run-import notification (next run is its first real test).
 
-To pick up next (parked 2026-11-24; together the first heavier-lifting release):
-1. **Lifting progress:** an estimated 1RM line on a lift's Progress page (one point per workout, labelled "estimated"); a **rep-max table** below it (every rep count you've done, from logged sets plus manual entries with a date; a heavier set at more reps raises the rows for fewer reps you already have, never adds new ones; "+ Add a max"); a **Rep maxes** screen reached from Progress listing every lift with a max, most recent first, maxes as chips, tap for the lift's page; session volume. Bodyweight lifts use the added or assisted amount (less assistance is better).
-2. **Plate and weight helpers:** a plate calculator with a configurable gym set (bars 45 lb by default and 35 lb; plates 45, 25, 15, 10, 5, 2.5, 1, 0.5 lb); dumbbell steps of 2.5 lb at the light end and 5 lb above, with the switch point a setting (suggest 25 lb); bodyweight lifts as added (BW + 25) or assisted (BW − 40).
+- **Lifting progress** (PR #15, 2026-12-10): estimated 1RM and volume charts, a rep-max table per lift and a Rep maxes screen.
+
+On branch `feature/weight-helpers`, not merged yet:
+- **Plates** under a barbell lift's weight, with the fewest changes from what's already on the bar; **dumbbell steps** of 2.5 then 5 lb; a *Bars and plates* screen.
+- **Bodyweight ±** on pull-ups, chin-ups and dips (BW − 40 … BW … BW + 25). After merging, run the exercise seed on production to switch those lifts over.
+
+Nothing else is queued.
+
 Not now: suggested next weight and progression rules (no program chosen yet); tracking warm-up sets. Ideas, not ordered: exercise images (parked under the tag `archive/exercise-images`; restore with `git checkout -b feature/exercise-images archive/exercise-images`); faster run notifications through a Strava webhook that nudges the phone to import (if the 15-minute check feels too slow); find the cause of the freezes once the uploaded error log catches one.
 
 ### Library defaults (confirmed 2026-10-09)

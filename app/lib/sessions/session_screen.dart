@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../editor/draft.dart'
-    show EntryDraft, convertWeight, formatWeight, showWeight;
+    show EntryDraft, convertWeight, formatLift, showLift;
 import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
 import '../bands/resistance_widgets.dart';
@@ -28,6 +28,9 @@ import 'flow.dart';
 import 'number_row.dart';
 import 'session.dart';
 import 'session_repository.dart';
+import '../weights/plate_line.dart';
+import '../weights/weights.dart';
+import '../weights/bodyweight.dart';
 
 /// The guided workout screen: one step at a time, with a big Done button.
 class SessionScreen extends ConsumerStatefulWidget {
@@ -276,7 +279,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       log.resistance,
       weight: log.weight == null
           ? null
-          : formatWeight(log.weight!, log.weightUnit!),
+          : formatLift(log.resistance, log.weight!, log.weightUnit!),
       band: log.bandId == null
           ? null
           : ref.read(knownBandsProvider).label(log.bandId),
@@ -753,7 +756,6 @@ class _StepView extends StatelessWidget {
     final e = step.exercise;
     final all = session.steps;
     final done = all.where((s) => s.isDone).length;
-    final weightStep = values.weightUnit == 'kg' ? 2.5 : 5.0;
     final phase = timer.phase;
     final hold = isHold(step);
     // One Done logs every side of a rep exercise; a hold does one at a time.
@@ -1068,43 +1070,109 @@ class _StepView extends StatelessWidget {
                       },
                     ),
                   if (showNumbers && e.tracksWeight)
-                    NumberCard(
-                      label: 'Weight',
-                      hint: e.last?.weight == null
-                          ? null
-                          : 'Last ${showWeight(e.last!.weight!, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}'
-                                .trim(),
-                      unit: values.weightUnit,
-                      value: values.weight,
-                      step: weightStep,
-                      // Odd kettlebells and dumbbells: 1 lb or kg at a time.
-                      smallStep: 1,
-                      decimals: true,
-                      format: (v) => formatWeight(v, '').trim(),
-                      onChanged: (v) {
-                        values.weight = v;
-                        onChanged();
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final equipment = ref.watch(
+                          equipmentProvider(e.exerciseId),
+                        );
+                        final plain = e.resistance == null;
+                        final pounds = values.weightUnit != 'kg';
+                        final steps =
+                            (ref.watch(weightSettingsProvider).value ??
+                                    const WeightSettings())
+                                .dumbbellSteps(values.weight ?? 0);
+                        // Yours may say more, e.g. "barbell, bench".
+                        final dumbbell =
+                            pounds &&
+                            (e.resistance == 'dumbbell' ||
+                                plain &&
+                                    (equipment?.contains('dumbbell') ?? false));
+                        final barbell =
+                            pounds &&
+                            plain &&
+                            (equipment?.contains('barbell') ?? false);
+                        final loaded = e.resistance == loadedBodyweight;
+                        // Plain bodyweight, from before it could be added to, is none added.
+                        final lastWeight = e.last == null
+                            ? null
+                            : e.last!.weight ?? (loaded ? 0.0 : null);
+                        return NumberCard(
+                          label: 'Weight',
+                          hint: lastWeight == null
+                              ? null
+                              : 'Last ${showLift(e.resistance, lastWeight, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}',
+                          unit: loaded && values.weight == 0
+                              ? null
+                              : values.weightUnit,
+                          lowest: loaded ? null : 0,
+                          stepFormat: plainNumber,
+                          onType: loaded
+                              ? () => typeBodyweight(
+                                  context,
+                                  value: values.weight ?? 0,
+                                  onChanged: (v) {
+                                    values.weight = v;
+                                    onChanged();
+                                  },
+                                )
+                              : null,
+                          value: values.weight,
+                          step: dumbbell
+                              ? steps.up
+                              : pounds
+                              ? 5
+                              : 2.5,
+                          lowerStep: dumbbell ? steps.down : null,
+                          footer: barbell && values.weight != null
+                              ? PlateLine(
+                                  exerciseId: e.exerciseId,
+                                  weight: values.weight!,
+                                  lifted: [
+                                    for (final log
+                                        in [...e.sets]..sort(
+                                          (a, b) => a.completedAt.compareTo(
+                                            b.completedAt,
+                                          ),
+                                        ))
+                                      if (log.weight != null)
+                                        convertWeight(
+                                          log.weight!,
+                                          log.weightUnit ?? 'lb',
+                                          'lb',
+                                        ),
+                                  ],
+                                )
+                              : null,
+                          // Odd kettlebells and dumbbells: 1 lb or kg at a time.
+                          smallStep: 1,
+                          decimals: true,
+                          format: (v) => formatLift(e.resistance, v, '').trim(),
+                          onChanged: (v) {
+                            values.weight = v;
+                            onChanged();
+                          },
+                          trailing: SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(value: 'lb', label: Text('lb')),
+                              ButtonSegment(value: 'kg', label: Text('kg')),
+                            ],
+                            selected: {
+                              if (values.weightUnit != null) values.weightUnit!,
+                            },
+                            emptySelectionAllowed: true,
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onSelectionChanged: (picked) {
+                              if (picked.isEmpty) return;
+                              values.weightUnit = picked.first;
+                              onChanged();
+                            },
+                          ),
+                        );
                       },
-                      trailing: SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(value: 'lb', label: Text('lb')),
-                          ButtonSegment(value: 'kg', label: Text('kg')),
-                        ],
-                        selected: {
-                          if (values.weightUnit != null) values.weightUnit!,
-                        },
-                        emptySelectionAllowed: true,
-                        showSelectedIcon: false,
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onSelectionChanged: (picked) {
-                          if (picked.isEmpty) return;
-                          values.weightUnit = picked.first;
-                          onChanged();
-                        },
-                      ),
                     ),
                   if (showNumbers && e.tracksBand && e.bandKindId == null)
                     OutlinedButton(
@@ -1650,7 +1718,7 @@ class _NextBlock extends ConsumerWidget {
     ?loadLabel(
       e.resistance,
       weight: e.tracksWeight && e.weightTarget != null
-          ? formatWeight(e.weightTarget!, e.targetWeightUnit ?? '')
+          ? formatLift(e.resistance, e.weightTarget!, e.targetWeightUnit ?? '')
           : null,
       band: e.tracksBand && e.targetBandId != null
           ? bands.label(e.targetBandId)
@@ -1882,7 +1950,7 @@ String _recap(SessionExercise e, String unit) {
         'left' => 'L ',
         'right' => 'R ',
         _ => '',
-      }}${[if (s.weight != null) showWeight(s.weight!, s.weightUnit!, unit), if (s.reps != null) '${s.reps}', if (s.durationS != null) '${s.durationS} s'].join(' × ')}',
+      }}${[if (s.weight != null) showLift(s.resistance, s.weight!, s.weightUnit!, unit), if (s.reps != null) '${s.reps}', if (s.durationS != null) '${s.durationS} s'].join(' × ')}',
   ].join(' · ');
 }
 
