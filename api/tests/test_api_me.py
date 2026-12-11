@@ -25,3 +25,12 @@ def test_change_defaults(client: TestClient) -> None:
 
 def test_distance_default_is_km_or_mi(client: TestClient) -> None:
     assert client.patch("/me", json={"default_distance_unit": "m"}).status_code == 422
+
+
+def test_weight_settings(client: TestClient) -> None:
+    assert client.get("/me").json()["weight_settings"] is None
+    gym = {"bars": [45, 35], "plates": [45, 25, 2.5, 0.5], "dumbbell_switch": 25}
+    assert client.patch("/me", json={"weight_settings": gym}).json()["weight_settings"] == gym
+    assert client.get("/me").json()["weight_settings"] == gym
+    for bad in ({"plates": []}, {"bars": [0]}, {"dumbbell_switch": -1}):
+        assert client.patch("/me", json={"weight_settings": gym | bad}).status_code == 422

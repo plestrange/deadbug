@@ -327,6 +327,17 @@ class WorkoutSummary(ApiModel):
 # Account
 
 
+Pounds = Annotated[float, Field(gt=0, le=1000)]
+
+
+class WeightSettings(ApiModel):
+    """Your gym's bars and plates, in lb, and where dumbbells go from 2.5 to 5 lb apart."""
+
+    bars: list[Pounds] = Field(min_length=1, max_length=20, description="The usual one first")
+    plates: list[Pounds] = Field(min_length=1, max_length=20)
+    dumbbell_switch: Pounds
+
+
 class Me(ApiModel):
     id: str
     email: str | None
@@ -339,6 +350,7 @@ class Me(ApiModel):
     default_rest_between_rounds_s: int
     default_rest_between_sets_s: int
     default_rest_after_block_s: int
+    weight_settings: WeightSettings | None = Field(description="Null for the app's defaults")
 
 
 class MeUpdate(ApiModel):
@@ -353,6 +365,7 @@ class MeUpdate(ApiModel):
     default_rest_between_rounds_s: NonNegative | None = None
     default_rest_between_sets_s: NonNegative | None = None
     default_rest_after_block_s: NonNegative | None = None
+    weight_settings: WeightSettings | None = None
 
     @model_validator(mode="after")
     def _distance_default(self) -> Self:

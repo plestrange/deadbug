@@ -161,6 +161,85 @@ void main() {
     expect(saved.blocks.first.exercises.first.sets, isEmpty);
   });
 
+  Exercise libraryLift(String name, String equipment) => Exercise(
+    id: 'id-$name',
+    name: name,
+    custom: false,
+    tracksReps: true,
+    tracksDuration: false,
+    tracksWeight: true,
+    tracksDistance: false,
+    defaultSides: 'both_together',
+    equipment: equipment,
+    muscles: const [],
+  );
+
+  testWidgets('a barbell lift shows its plates, and switches bars', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      library: [libraryLift('Deadlift', 'barbell')],
+      blocks: [
+        block('Lifts', 'straight_sets', 2, [
+          exercise(
+            'Deadlift',
+            weight: true,
+            targetReps: 5,
+            targetWeight: 185,
+            targetWeightUnit: 'lb',
+          ),
+        ]),
+      ],
+    );
+    expect(find.text('45 lb bar · each side: 45 + 25'), findsOneWidget);
+    await tester.tap(find.byTooltip('More').last); // +5 lb
+    await tester.pumpAndSettle();
+    expect(find.text('45 lb bar · each side: 45 + 25 + 2.5'), findsOneWidget);
+
+    await tester.tap(find.textContaining('45 lb bar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('35 lb'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('35 lb bar · each side: 45 + 25 +'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('kg')); // the gym's plates are in lb
+    await tester.pumpAndSettle();
+    expect(find.textContaining('each side:'), findsNothing);
+  });
+
+  testWidgets('dumbbells go 2.5 lb at a time, then 5', (tester) async {
+    await open(
+      tester,
+      library: [libraryLift('Curl', 'dumbbell')],
+      blocks: [
+        block('Lifts', 'straight_sets', 2, [
+          exercise(
+            'Curl',
+            weight: true,
+            targetReps: 10,
+            targetWeight: 22.5,
+            targetWeightUnit: 'lb',
+          ),
+        ]),
+      ],
+    );
+    expect(find.textContaining('each side:'), findsNothing);
+    for (final shown in ['25', '30']) {
+      await tester.tap(find.byTooltip('More').last);
+      await tester.pumpAndSettle();
+      expect(find.text(shown), findsOneWidget);
+    }
+    for (final shown in ['25', '22.5']) {
+      await tester.tap(find.byTooltip('Less').last);
+      await tester.pumpAndSettle();
+      expect(find.text(shown), findsOneWidget);
+    }
+  });
+
   testWidgets('change the numbers before Done', (tester) async {
     await open(tester);
     await tester.tap(find.text('Done')); // Clamshell, both sides

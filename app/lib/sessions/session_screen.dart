@@ -28,6 +28,8 @@ import 'flow.dart';
 import 'number_row.dart';
 import 'session.dart';
 import 'session_repository.dart';
+import '../weights/plate_line.dart';
+import '../weights/weights.dart';
 
 /// The guided workout screen: one step at a time, with a big Done button.
 class SessionScreen extends ConsumerStatefulWidget {
@@ -753,7 +755,6 @@ class _StepView extends StatelessWidget {
     final e = step.exercise;
     final all = session.steps;
     final done = all.where((s) => s.isDone).length;
-    final weightStep = values.weightUnit == 'kg' ? 2.5 : 5.0;
     final phase = timer.phase;
     final hold = isHold(step);
     // One Done logs every side of a rep exercise; a hold does one at a time.
@@ -1068,43 +1069,77 @@ class _StepView extends StatelessWidget {
                       },
                     ),
                   if (showNumbers && e.tracksWeight)
-                    NumberCard(
-                      label: 'Weight',
-                      hint: e.last?.weight == null
-                          ? null
-                          : 'Last ${showWeight(e.last!.weight!, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}'
-                                .trim(),
-                      unit: values.weightUnit,
-                      value: values.weight,
-                      step: weightStep,
-                      // Odd kettlebells and dumbbells: 1 lb or kg at a time.
-                      smallStep: 1,
-                      decimals: true,
-                      format: (v) => formatWeight(v, '').trim(),
-                      onChanged: (v) {
-                        values.weight = v;
-                        onChanged();
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final equipment = ref.watch(
+                          equipmentProvider(e.exerciseId),
+                        );
+                        final plain = e.resistance == null;
+                        final pounds = values.weightUnit != 'kg';
+                        final steps =
+                            (ref.watch(weightSettingsProvider).value ??
+                                    const WeightSettings())
+                                .dumbbellSteps(values.weight ?? 0);
+                        // Yours may say more, e.g. "barbell, bench".
+                        final dumbbell =
+                            pounds &&
+                            (e.resistance == 'dumbbell' ||
+                                plain &&
+                                    (equipment?.contains('dumbbell') ?? false));
+                        final barbell =
+                            pounds &&
+                            plain &&
+                            (equipment?.contains('barbell') ?? false);
+                        return NumberCard(
+                          label: 'Weight',
+                          hint: e.last?.weight == null
+                              ? null
+                              : 'Last ${showWeight(e.last!.weight!, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}'
+                                    .trim(),
+                          unit: values.weightUnit,
+                          value: values.weight,
+                          step: dumbbell
+                              ? steps.up
+                              : pounds
+                              ? 5
+                              : 2.5,
+                          lowerStep: dumbbell ? steps.down : null,
+                          footer: barbell && values.weight != null
+                              ? PlateLine(
+                                  exerciseId: e.exerciseId,
+                                  weight: values.weight!,
+                                )
+                              : null,
+                          // Odd kettlebells and dumbbells: 1 lb or kg at a time.
+                          smallStep: 1,
+                          decimals: true,
+                          format: (v) => formatWeight(v, '').trim(),
+                          onChanged: (v) {
+                            values.weight = v;
+                            onChanged();
+                          },
+                          trailing: SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(value: 'lb', label: Text('lb')),
+                              ButtonSegment(value: 'kg', label: Text('kg')),
+                            ],
+                            selected: {
+                              if (values.weightUnit != null) values.weightUnit!,
+                            },
+                            emptySelectionAllowed: true,
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onSelectionChanged: (picked) {
+                              if (picked.isEmpty) return;
+                              values.weightUnit = picked.first;
+                              onChanged();
+                            },
+                          ),
+                        );
                       },
-                      trailing: SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(value: 'lb', label: Text('lb')),
-                          ButtonSegment(value: 'kg', label: Text('kg')),
-                        ],
-                        selected: {
-                          if (values.weightUnit != null) values.weightUnit!,
-                        },
-                        emptySelectionAllowed: true,
-                        showSelectedIcon: false,
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onSelectionChanged: (picked) {
-                          if (picked.isEmpty) return;
-                          values.weightUnit = picked.first;
-                          onChanged();
-                        },
-                      ),
                     ),
                   if (showNumbers && e.tracksBand && e.bandKindId == null)
                     OutlinedButton(

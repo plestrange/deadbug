@@ -1,4 +1,7 @@
+from typing import Any
+
 from sqlalchemy import CheckConstraint, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from deadbug_api.models.base import Base, Timestamps
@@ -36,3 +39,5 @@ class User(Timestamps, Base):
     # Straight sets: heavier lifts rest longer than a circuit's rounds.
     default_rest_between_sets_s: Mapped[int] = mapped_column(server_default="150")
     default_rest_after_block_s: Mapped[int] = mapped_column(server_default="90")
+    # Your gym's bars and plates, in lb (schemas.WeightSettings); null for the defaults.
+    weight_settings: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

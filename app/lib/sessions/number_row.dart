@@ -123,12 +123,20 @@ class NumberCard extends StatelessWidget {
     this.trailing,
     this.decimals = false,
     this.smallStep,
+    this.lowerStep,
+    this.footer,
   });
 
   final String label;
   final double? value;
   final double step;
   final double? smallStep;
+
+  /// How far − goes, if not [step].
+  final double? lowerStep;
+
+  /// Under the number, in the card: e.g. the plates to load.
+  final Widget? footer;
   final String Function(double) format;
   final ValueChanged<double?> onChanged;
   final String? hint;
@@ -206,7 +214,11 @@ class NumberCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                button(tooltip: 'Less', by: -step, icon: Icons.remove),
+                button(
+                  tooltip: 'Less',
+                  by: -(lowerStep ?? step),
+                  icon: Icons.remove,
+                ),
                 if (small != null)
                   button(
                     tooltip: 'A little less',
@@ -269,6 +281,7 @@ class NumberCard extends StatelessWidget {
                 button(tooltip: 'More', by: step, icon: Icons.add),
               ],
             ),
+            ?footer,
           ],
         ),
       ),
