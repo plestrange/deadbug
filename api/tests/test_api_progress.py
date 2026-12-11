@@ -166,3 +166,123 @@ def test_another_users_exercise_is_not_found(client: TestClient, db: DbSession) 
     theirs = custom_exercise(db, user(db, "someone-else"))
     db.flush()
     assert client.get(f"/progress/{theirs.id}").status_code == 404
+
+
+# Lifting: estimated 1RM, volume and rep maxes.
+
+
+def lb(reps: int, weight: float) -> dict[str, Any]:
+    return {"reps": reps, "weight": weight, "weight_unit": "lb"}
+
+
+def test_estimated_1rm_and_volume(client: TestClient, ex: dict[str, Exercise]) -> None:
+    workout(client, 0, (ex["squat"], [lb(5, 100), lb(3, 110), lb(15, 60)]))
+    workout(client, 1, (ex["squat"], [lb(15, 60)]))  # too many reps to estimate from
+    detail = client.get(f"/progress/{ex['squat'].id}").json()
+    first, second = detail["points"]
+    # Epley: 3 × 110 gives 110 × 1.1 = 121, more than 5 × 100's 116.67.
+    assert first["estimated_1rm"] == 121
+    assert first["volume"] == 5 * 100 + 3 * 110 + 15 * 60
+    assert (second["estimated_1rm"], second["volume"]) == (None, 900)
+    # Reps and holds have neither.
+    workout(client, 2, (ex["clamshell"], [{"reps": 10}]))
+    [point] = client.get(f"/progress/{ex['clamshell'].id}").json()["points"]
+    assert (point["estimated_1rm"], point["volume"]) == (None, None)
+
+
+def maxes(detail: dict[str, Any]) -> list[tuple[int, float]]:
+    return [(r["reps"], r["weight"]) for r in detail["rep_maxes"]]
+
+
+def test_rep_maxes_from_logged_sets(client: TestClient, ex: dict[str, Exercise]) -> None:
+    workout(client, 0, (ex["squat"], [lb(3, 180), lb(8, 150)]))
+    later = workout(client, 1, (ex["squat"], [lb(5, 185)]))
+    detail = client.get(f"/progress/{ex['squat'].id}").json()
+    # 5 × 185 raises the 3-rep max, but adds no row for 4 reps, never done.
+    assert maxes(detail) == [(3, 185), (5, 185), (8, 150)]
+    assert detail["rep_maxes"][0]["session_id"] == later
+    # Only on one lift's page, not the overview.
+    assert "rep_maxes" not in client.get("/progress").json()[0]
+
+
+def put_max(client: TestClient, exercise: Exercise, **body: Any) -> str:
+    max_id = new_id()
+    body = {
+        "exercise_id": str(exercise.id),
+        "weight_unit": "lb",
+        "achieved_on": "2026-01-05",
+    } | body
+    response = client.put(f"/rep-maxes/{max_id}", json=body)
+    assert response.status_code == 204, response.json()
+    return max_id
+
+
+def test_maxes_added_by_hand(client: TestClient, ex: dict[str, Exercise]) -> None:
+    ex["squat"].tracks_weight = True
+    workout(client, 0, (ex["squat"], [lb(5, 150)]))
+    tested = put_max(client, ex["squat"], reps=1, weight=200)
+    old = put_max(client, ex["squat"], reps=5, weight=140)  # lighter than one logged since
+    detail = client.get(f"/progress/{ex['squat'].id}").json()
+    assert maxes(detail) == [(1, 200), (5, 150)]
+    assert detail["rep_maxes"][0] == {
+        "reps": 1,
+        "weight": 200,
+        "rep_max_id": tested,
+        "achieved_on": "2026-01-05",
+        "session_id": None,
+        "started_at": None,
+    }
+
+    client.delete(f"/rep-maxes/{tested}")
+    assert maxes(client.get(f"/progress/{ex['squat'].id}").json()) == [(5, 150)]
+    assert client.delete(f"/rep-maxes/{tested}").status_code == 404
+    client.delete(f"/rep-maxes/{old}")
+    assert maxes(client.get(f"/progress/{ex['squat'].id}").json()) == [(5, 150)]
+
+
+def test_rep_maxes_screen(client: TestClient, ex: dict[str, Exercise]) -> None:
+    ex["squat"].tracks_weight = True
+    workout(client, 0, (ex["squat"], [lb(5, 150)]), (ex["clamshell"], [{"reps": 10}]))
+    put_max(client, ex["squat"], reps=1, weight=200, achieved_on="2026-12-01")
+    [squat] = client.get("/rep-maxes").json()
+    assert (squat["name"], squat["latest"]) == ("Goblet squat", "2026-12-01")
+    [line] = squat["lines"]
+    assert (line["resistance"], line["weight_unit"]) == (None, "lb")
+    assert maxes(line) == [(1, 200), (5, 150)]
+
+
+def test_a_max_needs_a_weighted_exercise(client: TestClient, ex: dict[str, Exercise]) -> None:
+    response = client.put(
+        f"/rep-maxes/{new_id()}",
+        json={
+            "exercise_id": str(ex["clamshell"].id),
+            "reps": 5,
+            "weight": 10,
+            "weight_unit": "lb",
+            "achieved_on": "2026-01-05",
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_rep_maxes_per_resistance(client: TestClient, ex: dict[str, Exercise]) -> None:
+    squat = ex["squat"]
+    squat.resistances = ["bodyweight", "dumbbell", "kettlebell"]
+    squat.default_resistance = "dumbbell"
+    workout(client, 0, (squat, [lb(8, 40) | {"resistance": "dumbbell"}]))
+    put_max(client, squat, reps=5, weight=53, resistance="kettlebell")
+    bad = client.put(
+        f"/rep-maxes/{new_id()}",
+        json={
+            "exercise_id": str(squat.id),
+            "resistance": "bodyweight",
+            "reps": 5,
+            "weight": 10,
+            "weight_unit": "lb",
+            "achieved_on": "2026-01-05",
+        },
+    )
+    assert bad.status_code == 422
+    detail = client.get(f"/progress/{squat.id}").json()
+    by = {line["resistance"]: maxes(line) for line in detail["lines"]}
+    assert by == {"dumbbell": [(8, 40)], "kettlebell": [(5, 53)]}

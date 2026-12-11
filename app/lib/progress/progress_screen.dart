@@ -40,8 +40,10 @@ class ProgressScreen extends ConsumerWidget {
                     constraints: const BoxConstraints(maxWidth: 800),
                     child: ListView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                      itemCount: exercises.length,
-                      itemBuilder: (context, i) => _ExerciseRow(exercises[i]),
+                      itemCount: exercises.length + 1,
+                      itemBuilder: (context, i) => i == 0
+                          ? const _RepMaxesLink()
+                          : _ExerciseRow(exercises[i - 1]),
                     ),
                   ),
                 ),
@@ -49,6 +51,24 @@ class ProgressScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Opens the Rep maxes screen: every lift's maxes together.
+class _RepMaxesLink extends StatelessWidget {
+  const _RepMaxesLink();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 12),
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      leading: const Icon(Icons.emoji_events_outlined),
+      title: const Text('Rep maxes'),
+      subtitle: const Text('Your heaviest for each rep count, every lift'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.go('/progress/rep-maxes'),
+    ),
+  );
 }
 
 class _ExerciseRow extends ConsumerWidget {

@@ -606,10 +606,30 @@ class ProgressPoint(ApiModel):
     band_id: uuid.UUID | None = Field(None, description="Measured by band: the best set's band")
     reps: int | None = Field(None, description="Measured by band: the best set's reps")
     duration_s: int | None = Field(None, description="Measured by band: the best set's hold")
+    estimated_1rm: float | None = Field(
+        None,
+        description="Measured by weight: the best set's estimated one-rep max (Epley), from"
+        " sets of 1 to 12 reps; null if none had that many",
+    )
+    volume: float | None = Field(
+        None, description="Measured by weight: weight × reps added up over every set"
+    )
 
 
 class ProgressPointDetail(ProgressPoint):
     sets: list[SetLogOut]
+
+
+class RepMaxRow(ApiModel):
+    """The heaviest weight for this many reps or more, in the line's weight_unit. From a
+    logged set (session_id, started_at) or one added by hand (rep_max_id, achieved_on)."""
+
+    reps: int
+    weight: float
+    session_id: uuid.UUID | None = None
+    started_at: datetime | None = None
+    rep_max_id: uuid.UUID | None = None
+    achieved_on: date | None = None
 
 
 class ProgressLine(ApiModel):
@@ -633,12 +653,43 @@ class ExerciseProgress(ProgressLine):
 
 class ProgressLineDetail(ProgressLine):
     points: list[ProgressPointDetail]
+    rep_maxes: list[RepMaxRow] = Field(
+        [], description="Measured by weight: one row per rep count done, fewest reps first"
+    )
 
 
 class ExerciseProgressDetail(ProgressLineDetail):
     exercise_id: uuid.UUID
     name: str
     lines: list[ProgressLineDetail] = []
+
+
+class RepMaxIn(ApiModel):
+    """A max added by hand, for the exercise as shown."""
+
+    exercise_id: uuid.UUID
+    resistance: Resistance | None = Field(
+        None, description="Required for an exercise with a choice; must be one it offers"
+    )
+    reps: int = Field(ge=1, le=20)
+    weight: Weight = Field(gt=0)
+    weight_unit: WeightUnit
+    achieved_on: date
+
+
+class RepMaxLine(ApiModel):
+    resistance: Resistance | None
+    weight_unit: WeightUnit
+    rep_maxes: list[RepMaxRow] = Field(description="Fewest reps first")
+
+
+class ExerciseRepMaxes(ApiModel):
+    """A lift's rep-max tables, one per thing it's done with."""
+
+    exercise_id: uuid.UUID
+    name: str
+    latest: date = Field(description="When its most recent max was set, in UTC")
+    lines: list[RepMaxLine]
 
 
 # Activities: runs and rides recorded on a watch, imported from Health Connect.

@@ -8,7 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../editor/draft.dart' show convertWeight;
 import '../history/history.dart';
+import '../sessions/session.dart';
+import 'rep_max_widgets.dart';
 import '../screens/common.dart';
 import '../theme.dart';
 import 'progress.dart';
@@ -29,7 +32,8 @@ class ExerciseProgressScreen extends ConsumerWidget {
       body: AsyncBody(
         value: progress,
         onRetry: () => ref.invalidate(exerciseProgressProvider(exerciseId)),
-        builder: (p) => p.points.isEmpty
+        builder: (p) =>
+            p.points.isEmpty && p.weightLines.every((l) => l.repMaxes.isEmpty)
             ? const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24),
@@ -57,7 +61,8 @@ class _Progress extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final bands = ref.watch(knownBandsProvider);
     final workouts = progress.workouts;
-    final first = workouts.first.startedAt.toLocal();
+    final estimate = progress.bestEstimate;
+    final chartHeight = progress.hasLines ? 180.0 : 220.0;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 800),
@@ -68,19 +73,27 @@ class _Progress extends ConsumerWidget {
               spacing: 32,
               runSpacing: 12,
               children: [
-                if (!progress.hasLines) ...[
+                if (!progress.hasLines && progress.points.isNotEmpty) ...[
                   _Stat('Best', progress.bestLabel(bands)),
                   _Stat(
                     'Last time',
                     progress.show(progress.points.last, bands),
                     trailing: TrendIcon(progress.trend),
                   ),
+                  if (estimate != null)
+                    _Stat(
+                      'Est. 1RM',
+                      progress.format(estimate),
+                      detail: 'best, estimated',
+                    ),
                 ],
-                _Stat(
-                  'Done',
-                  workouts.length == 1 ? 'Once' : '${workouts.length} times',
-                  detail: 'since ${l10n.formatShortDate(first)}',
-                ),
+                if (workouts.isNotEmpty)
+                  _Stat(
+                    'Done',
+                    workouts.length == 1 ? 'Once' : '${workouts.length} times',
+                    detail:
+                        'since ${l10n.formatShortDate(workouts.first.startedAt.toLocal())}',
+                  ),
               ],
             ),
             const SizedBox(height: 24),
@@ -88,23 +101,25 @@ class _Progress extends ConsumerWidget {
               if (progress.hasLines)
                 for (final line in lines)
                   _LineSummary(line, bands: bands, keyed: lines.length > 1),
-              Text(
-                'Best set each workout (${lines.first.unitLabel})',
-                style: text.titleSmall,
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: progress.hasLines ? 180 : 220,
-                child: ProgressChart(lines, bands: bands),
-              ),
-              const SizedBox(height: 24),
+              ..._charts(context, lines, bands, chartHeight),
             ],
-            Text('Every time', style: text.titleMedium),
+            for (final line in progress.weightLines)
+              RepMaxTable(progress, line),
+            AddMaxButton(progress),
+            const SizedBox(height: 16),
+            if (workouts.isNotEmpty)
+              Text('Every time', style: text.titleMedium),
             for (final p in workouts.reversed)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(l10n.formatMediumDate(p.startedAt.toLocal())),
-                subtitle: Text(describeSetList(p.sets, bands: bands)),
+                subtitle: Text(
+                  [
+                    describeSetList(p.sets, bands: bands),
+                    if (_volume(p.sets) case final v?)
+                      'volume ${wholeWithCommas(v.weight)} ${v.unit}',
+                  ].join(' · '),
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.go('/history/${p.sessionId}'),
               ),
@@ -113,6 +128,63 @@ class _Progress extends ConsumerWidget {
       ),
     );
   }
+
+  /// A weight's estimated 1RM and volume each workout; anything else's best
+  /// set.
+  List<Widget> _charts(
+    BuildContext context,
+    List<ExerciseProgress> lines,
+    Bands bands,
+    double height,
+  ) {
+    final text = Theme.of(context).textTheme;
+    Widget chart(String title, List<ExerciseProgress> lines) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(title, style: text.titleSmall),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: height,
+          child: ProgressChart(lines, bands: bands),
+        ),
+        const SizedBox(height: 24),
+      ],
+    );
+    List<ExerciseProgress> charting(double? Function(ProgressPoint) value) => [
+      for (final l in lines)
+        if (l.charting(value) case final c when c.points.isNotEmpty) c,
+    ];
+    final unit = lines.first.unitLabel;
+    if (lines.first.measure != 'weight') {
+      return [chart('Best set each workout ($unit)', lines)];
+    }
+    final estimates = charting((p) => p.estimated1rm);
+    final volumes = charting((p) => p.volume);
+    return [
+      estimates.isEmpty
+          ? chart('Heaviest set each workout ($unit)', lines)
+          : chart('Estimated 1RM each workout ($unit)', estimates),
+      if (volumes.isNotEmpty)
+        chart('Volume each workout ($unit, weight × reps)', volumes),
+    ];
+  }
+}
+
+/// A workout's weight × reps over every set, in the unit most of them show.
+({double weight, String unit})? _volume(List<SetLog> sets) {
+  final weighed = [
+    for (final s in sets)
+      if (s.weight != null && s.weightUnit != null && (s.reps ?? 0) > 0) s,
+  ];
+  if (weighed.isEmpty) return null;
+  final unit = weighed.first.weightUnit!;
+  return (
+    weight: weighed.fold(
+      0.0,
+      (sum, s) => sum + convertWeight(s.weight!, s.weightUnit!, unit) * s.reps!,
+    ),
+    unit: unit,
+  );
 }
 
 /// "● Kettlebell   Best 35 lb · last 35 lb ↑": one line's numbers, and the

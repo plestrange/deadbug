@@ -9,6 +9,7 @@ from deadbug_api.routers import (
     exercises,
     me,
     progress,
+    rep_maxes,
     schedule,
     sessions,
     workouts,
@@ -28,6 +29,7 @@ app.include_router(workouts.blocks)
 app.include_router(workouts.folders)
 app.include_router(sessions.router)
 app.include_router(progress.router)
+app.include_router(rep_maxes.router)
 app.include_router(activities.router)
 app.include_router(schedule.router)
 app.include_router(bands.router)
