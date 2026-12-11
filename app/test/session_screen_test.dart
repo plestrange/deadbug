@@ -206,6 +206,25 @@ void main() {
       findsOneWidget,
     );
 
+    // After a set at 190: what to change for 200.
+    await tester.tap(find.textContaining('35 lb bar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('45 lb'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Add '), findsNothing);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Add '), findsNothing); // same weight
+    await tester.tap(find.byTooltip('More').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Add 5 each side'), findsOneWidget);
+    expect(
+      find.text('45 lb bar · each side: 45 + 25 + 2.5 + 5'),
+      findsOneWidget,
+    );
+
     await tester.tap(find.text('kg')); // the gym's plates are in lb
     await tester.pumpAndSettle();
     expect(find.textContaining('each side:'), findsNothing);

@@ -3,13 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'weights.dart';
 
-/// "45 lb bar · each side: 45 + 25": how to load [weight] lb. Tap to switch
-/// bars, which sticks for this exercise.
+/// "45 lb bar · each side: 45 + 25": how to load [weight] lb. After a set,
+/// also what to change from what's already on the bar: "Add 25 each side".
+/// Tap to switch bars, which sticks for this exercise.
 class PlateLine extends ConsumerWidget {
-  const PlateLine({super.key, required this.exerciseId, required this.weight});
+  const PlateLine({
+    super.key,
+    required this.exerciseId,
+    required this.weight,
+    this.lifted = const [],
+  });
 
   final String exerciseId;
   final double weight;
+
+  /// The weights lifted so far this workout, in lb, oldest first.
+  final List<double> lifted;
 
   Future<void> _pick(
     BuildContext context,
@@ -42,7 +51,11 @@ class PlateLine extends ConsumerWidget {
         ref.watch(weightSettingsProvider).value ?? const WeightSettings();
     final chosen = ref.watch(barsProvider)[exerciseId];
     final bar = settings.bars.contains(chosen) ? chosen! : settings.bars.first;
-    final load = loadFor(weight, bar, settings.plates);
+    final loaded = loadedAfter(lifted, bar, settings.plates);
+    final load = reloadFor(weight, bar, settings.plates, loaded);
+    final change = lifted.isEmpty || load == null
+        ? null
+        : plateChange(loaded, load.side);
     final name = '${plainNumber(bar)} lb bar';
     final label = load == null
         ? 'Lighter than the $name'
@@ -54,6 +67,7 @@ class PlateLine extends ConsumerWidget {
               '(${plainNumber(load.total)} lb)',
           ].join(' ');
     final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
     return InkWell(
       onTap: settings.bars.length < 2
           ? null
@@ -65,10 +79,24 @@ class PlateLine extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Flexible(
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
+              child: Column(
+                children: [
+                  if (change != null)
+                    Text(
+                      change,
+                      textAlign: TextAlign.center,
+                      style: text.titleMedium?.copyWith(color: scheme.primary),
+                    ),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: change == null
+                        ? text.titleMedium
+                        : text.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                  ),
+                ],
               ),
             ),
             if (settings.bars.length > 1)

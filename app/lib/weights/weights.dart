@@ -66,7 +66,8 @@ class PlateLoad {
 
   final double bar;
 
-  /// Heaviest first.
+  /// From the inside out: heaviest first, unless it's built on plates already
+  /// there.
   final List<double> side;
 
   /// What the bar weighs loaded like this: what was asked for, or the
@@ -74,16 +75,88 @@ class PlateLoad {
   final double total;
 
   /// e.g. "45 + 2 × 10"
-  String get sideLabel {
-    final counts = <double, int>{};
-    for (final p in side) {
-      counts[p] = (counts[p] ?? 0) + 1;
+  String get sideLabel => platesLabel(side);
+}
+
+/// Plates in the order they go on: e.g. "45 + 2 × 10"
+String platesLabel(List<double> plates) {
+  final runs = <(double, int)>[];
+  for (final p in plates) {
+    if (runs.isNotEmpty && runs.last.$1 == p) {
+      runs.last = (p, runs.last.$2 + 1);
+    } else {
+      runs.add((p, 1));
     }
-    return [
-      for (final MapEntry(key: plate, value: n) in counts.entries)
-        n == 1 ? plainNumber(plate) : '$n × ${plainNumber(plate)}',
-    ].join(' + ');
   }
+  return [
+    for (final (plate, n) in runs)
+      n == 1 ? plainNumber(plate) : '$n × ${plainNumber(plate)}',
+  ].join(' + ');
+}
+
+/// Going from the plates [from] a side to [to]: e.g. "Take off 10, add 25
+/// each side". Null with nothing to change.
+String? plateChange(List<double> from, List<double> to) {
+  var kept = 0;
+  while (kept < from.length && kept < to.length && from[kept] == to[kept]) {
+    kept++;
+  }
+  final off = from.sublist(kept).reversed.toList();
+  final on = to.sublist(kept);
+  if (off.isEmpty && on.isEmpty) return null;
+  final change = [
+    if (off.isNotEmpty) 'take off ${platesLabel(off)}',
+    if (on.isNotEmpty) 'add ${platesLabel(on)}',
+  ].join(', ');
+  return '${change[0].toUpperCase()}${change.substring(1)} each side';
+}
+
+/// The plates for [weight] with the fewest put on or taken off, starting from
+/// [loaded] a side. Plates come off from the outside in.
+PlateLoad? reloadFor(
+  double weight,
+  double bar,
+  List<double> plates,
+  List<double> loaded,
+) {
+  final fresh = loadFor(weight, bar, plates);
+  if (fresh == null) return null;
+  PlateLoad? best;
+  var bestMoves = 0;
+  for (var keep = loaded.length; keep >= 0; keep--) {
+    final kept = loaded.sublist(0, keep);
+    final left = fresh.total - bar - 2 * kept.fold(0.0, (a, b) => a + b);
+    final rest = loadFor(left, 0, plates); // null if too much is on already
+    if (rest == null || (rest.total - left).abs() > 0.001) continue;
+    final moves = loaded.length - keep + rest.side.length;
+    final side = [...kept, ...rest.side];
+    if (best == null ||
+        moves < bestMoves ||
+        moves == bestMoves && side.length < best.side.length) {
+      best = PlateLoad(bar: bar, side: side, total: fresh.total);
+      bestMoves = moves;
+    }
+  }
+  return best ?? fresh;
+}
+
+/// What's on each side after lifting these [weights] in turn, changing as few
+/// plates as possible each time.
+List<double> loadedAfter(
+  Iterable<double> weights,
+  double bar,
+  List<double> plates,
+) {
+  var side = <double>[];
+  double? last;
+  for (final w in weights) {
+    if (w == last) continue;
+    last = w;
+    side = side.isEmpty
+        ? loadFor(w, bar, plates)?.side ?? side
+        : reloadFor(w, bar, plates, side)?.side ?? side;
+  }
+  return side;
 }
 
 /// The fewest plates a side that make [weight] on [bar], or come nearest

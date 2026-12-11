@@ -1108,6 +1108,20 @@ class _StepView extends StatelessWidget {
                               ? PlateLine(
                                   exerciseId: e.exerciseId,
                                   weight: values.weight!,
+                                  lifted: [
+                                    for (final log
+                                        in [...e.sets]..sort(
+                                          (a, b) => a.completedAt.compareTo(
+                                            b.completedAt,
+                                          ),
+                                        ))
+                                      if (log.weight != null)
+                                        convertWeight(
+                                          log.weight!,
+                                          log.weightUnit ?? 'lb',
+                                          'lb',
+                                        ),
+                                  ],
                                 )
                               : null,
                           // Odd kettlebells and dumbbells: 1 lb or kg at a time.
