@@ -1,6 +1,6 @@
 # Workout Tracker — Requirements & Research
 
-_Last updated: 2026-11-24_
+_Last updated: 2026-12-09_
 
 ## Status
 
@@ -15,17 +15,25 @@ _Last updated: 2026-11-24_
 - **Laptop (decided 2026-10-09):** Flutter web build in the browser, hosted on Firebase Hosting.
 - **Deploy setup (2026-10-20):** a dedicated GCP project with billing attached and a $5/month budget alert (emails at 50%, 90% and 100%; nothing is capped). Regions: Oregon for both, Cloud Run `us-west1` and Neon `aws-us-west-2`, to keep the API's database round trips short. The Neon API key lives outside the repo (`~/.config/deadbug/neon_api_key`, readable only by its owner); account and project IDs go in an untracked Terraform variables file, not in the code. Neon's API needs the organization ID on each call.
 
-### Next up (2026-11-30)
-Done since the last plan (all merged to main): Firebase upgrade; cardio (runs and rides imported from Health Connect, a Riding row in History, a Cardio tab with weekly totals); runs and rides **added by hand** (from Cardio or History's Add) for ones done without the watch or that Garmin never wrote to Health Connect; **rest between sets** (an account default, 2:30, for straight-sets blocks); weight **±1 buttons** during a workout and reps/weight **carrying on to later rounds**; outlined on-screen buttons and a red End.
+### Next up (2026-12-09)
+Done since the last plan (all merged to main and deployed):
+- **Folders** for workouts and blocks (2026-11-28).
+- **Plan tab** (PR #3, 2026-12-01): a weekly plan fills the days ahead; days can be changed by hand; missed items offered as *Do today* / *Dismiss*; a morning reminder; Cardio folded into History as *Totals*. Reverses the 2026-11-11 "cardio is history only" decision.
+- **Resistance bands** (PR #4, 2026-12-01): sets of bands lightest first, a band per set, lighter/heavier during a workout, Progress by band then reps.
+- **Running plans** (PR #7, 2026-12-04): several weeks of runs and rides laid out week by week, Sun–Sat (PR #8).
+- **Account menu on every tab** (PR #6).
+- **Error log** on the phone (PR #8), uploaded to the API automatically (PR #13, 2026-12-09), to chase the freezes.
+- **Slim rest card** for every rest, phone copies shown before the server answers, Missed card and date fixes (PR #9, 2026-12-07).
+- **Resistance types** (PR #10, 2026-12-09): one exercise, switch between bodyweight, dumbbell, kettlebell and so on; barbell, cable and machine versions linked instead.
+- **One Start** (PR #12, 2026-12-09): repeated Start taps no longer make copies of a workout; deeper Undo; screen stays on during holds.
+- **Web layout** (PR #14, 2026-12-09): screens in a centred column, tabs in a side rail on wide screens.
 
-Parked 2026-11-24, to pick up next (1–2 are the first heavier-lifting release):
+Not yet tried on the phone: the morning reminder, running plans, the slim rest card, resistance types, One Start, and the background run-import notification (next run is its first real test).
+
+To pick up next (parked 2026-11-24; together the first heavier-lifting release):
 1. **Lifting progress:** an estimated 1RM line on a lift's Progress page (one point per workout, labelled "estimated"); a **rep-max table** below it (every rep count you've done, from logged sets plus manual entries with a date; a heavier set at more reps raises the rows for fewer reps you already have, never adds new ones; "+ Add a max"); a **Rep maxes** screen reached from Progress listing every lift with a max, most recent first, maxes as chips, tap for the lift's page; session volume. Bodyweight lifts use the added or assisted amount (less assistance is better).
 2. **Plate and weight helpers:** a plate calculator with a configurable gym set (bars 45 lb by default and 35 lb; plates 45, 25, 15, 10, 5, 2.5, 1, 0.5 lb); dumbbell steps of 2.5 lb at the light end and 5 lb above, with the switch point a setting (suggest 25 lb); bodyweight lifts as added (BW + 25) or assisted (BW − 40).
-3. **Band colour** — built 2026-12-01 on branch `feature/band-colour`. Your **sets of bands** (mini loops, power bands, therapy bands), each lightest first, edited on a **Bands** screen (Workouts ⋮ menu, or from the exercise editor). An exercise is set to use one set of bands, and whether the band adds resistance or **assists**. A workout can set a **target band**; during a workout a **lighter / heavier** control picks the band, starting from earlier this workout, then the workout's band, then last time's, then the lightest. History shows each set's band; **Progress** charts the band, then reps on it. Requested 2026-11-24.
-4. ~~**Folders for workouts and blocks**~~ — done, merged 2026-11-28.
-5. ~~**Plan upcoming days**~~ — done, merged 2026-12-01. A **Plan** tab (first of five) lists today and every day after it, filled in from a **weekly plan** (template) or from a day's own items once it's changed by hand. Items are whole workouts, or runs/rides with an optional distance or time target. A workout counts as done when finished (ended early shows the History ring); a run or ride when any arrives that day. Missed items from this week (and always yesterday) are offered at the top: *Do today* or *Dismiss*. Items can be started (or resumed), moved, skipped, or have their target changed; + adds to any day. Template edits apply from today and leave hand-changed days alone. Finishing a planned workout returns to Plan and offers the next one planned today. A **morning reminder** at a time set on the phone (off by default, set in Weekly plan). **Cardio folded into History** as a third view, *Totals*. Reverses the 2026-11-11 "cardio is history only" decision.
-
-Not now: suggested next weight and progression rules (no program chosen yet); tracking warm-up sets. Ideas, not ordered: exercise images (parked under the tag `archive/exercise-images`; restore with `git checkout -b feature/exercise-images archive/exercise-images`).
+Not now: suggested next weight and progression rules (no program chosen yet); tracking warm-up sets. Ideas, not ordered: exercise images (parked under the tag `archive/exercise-images`; restore with `git checkout -b feature/exercise-images archive/exercise-images`); faster run notifications through a Strava webhook that nudges the phone to import (if the 15-minute check feels too slow); find the cause of the freezes once the uploaded error log catches one.
 
 ### Library defaults (confirmed 2026-10-09)
 | Area | Default |
