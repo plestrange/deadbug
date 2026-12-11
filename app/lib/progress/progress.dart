@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../api/api_client.dart';
 import '../bands/bands.dart';
@@ -21,6 +22,8 @@ class ProgressPoint {
     this.bandId,
     this.reps,
     this.durationS,
+    this.estimated1rm,
+    this.volume,
   });
 
   factory ProgressPoint.fromJson(Map<String, dynamic> json) => ProgressPoint(
@@ -31,6 +34,21 @@ class ProgressPoint {
     bandId: json['band_id'],
     reps: json['reps'],
     durationS: json['duration_s'],
+    estimated1rm: (json['estimated_1rm'] as num?)?.toDouble(),
+    volume: (json['volume'] as num?)?.toDouble(),
+  );
+
+  /// The same workout, with [value] standing for something else.
+  ProgressPoint withValue(double value) => ProgressPoint(
+    sessionId: sessionId,
+    startedAt: startedAt,
+    value: value,
+    sets: sets,
+    bandId: bandId,
+    reps: reps,
+    durationS: durationS,
+    estimated1rm: estimated1rm,
+    volume: volume,
   );
 
   final String sessionId;
@@ -47,6 +65,45 @@ class ProgressPoint {
 
   /// Every set logged that workout; only for one exercise's progress.
   final List<SetLog> sets;
+
+  /// Measured by weight: the best set's estimated one-rep max, from sets of
+  /// up to 12 reps; and weight × reps over every set.
+  final double? estimated1rm;
+  final double? volume;
+}
+
+/// The heaviest weight lifted for [reps] reps or more: from a logged set
+/// ([sessionId]) or one added by hand ([repMaxId]).
+class RepMaxRow {
+  RepMaxRow({
+    required this.reps,
+    required this.weight,
+    required this.on,
+    this.sessionId,
+    this.repMaxId,
+  });
+
+  factory RepMaxRow.fromJson(Map<String, dynamic> json) => RepMaxRow(
+    reps: json['reps'],
+    weight: (json['weight'] as num).toDouble(),
+    on: json['achieved_on'] != null
+        ? DateTime.parse(json['achieved_on'])
+        : DateTime.parse(json['started_at']).toLocal(),
+    sessionId: json['session_id'],
+    repMaxId: json['rep_max_id'],
+  );
+
+  final int reps;
+
+  /// In the line's weight unit.
+  final double weight;
+
+  /// The day it was lifted.
+  final DateTime on;
+  final String? sessionId;
+  final String? repMaxId;
+
+  bool get addedByHand => repMaxId != null;
 }
 
 enum Trend { up, down, flat }
@@ -61,6 +118,7 @@ class ExerciseProgress {
     this.bandAssists = false,
     this.resistance,
     this.lines = const [],
+    this.repMaxes = const [],
   });
 
   factory ExerciseProgress.fromJson(Map<String, dynamic> json) =>
@@ -82,7 +140,31 @@ class ExerciseProgress {
               'name': json['name'],
             }),
         ],
+        repMaxes: [
+          for (final r in json['rep_maxes'] as List? ?? const [])
+            RepMaxRow.fromJson(r),
+        ],
       );
+
+  /// This line charting something else per workout, e.g. the estimated 1RM;
+  /// workouts without one are left out.
+  ExerciseProgress charting(double? Function(ProgressPoint) value) =>
+      ExerciseProgress(
+        exerciseId: exerciseId,
+        name: name,
+        measure: measure,
+        weightUnit: weightUnit,
+        bandAssists: bandAssists,
+        resistance: resistance,
+        points: [
+          for (final p in points)
+            if (value(p) case final v?) p.withValue(v),
+        ],
+      );
+
+  /// One exercise's page, measured by weight: a row per rep count done,
+  /// fewest reps first.
+  final List<RepMaxRow> repMaxes;
 
   final String exerciseId;
   final String name;
@@ -105,12 +187,12 @@ class ExerciseProgress {
   List<List<ExerciseProgress>> get charts {
     if (!hasLines) {
       return [
-        [this],
+        if (points.isNotEmpty) [this],
       ];
     }
     final weights = [
       for (final l in lines)
-        if (l.measure == 'weight') l,
+        if (l.measure == 'weight' && l.points.isNotEmpty) l,
     ];
     return [
       if (weights.isNotEmpty) weights,
@@ -171,6 +253,18 @@ class ExerciseProgress {
     if (band != 0) return band;
     return (a.reps ?? a.durationS ?? 0).compareTo(b.reps ?? b.durationS ?? 0);
   }
+
+  /// The lines measured by weight, each with its rep-max table.
+  List<ExerciseProgress> get weightLines => [
+    for (final l in lines.isEmpty ? [this] : lines)
+      if (l.measure == 'weight') l,
+  ];
+
+  /// The highest estimated 1RM of any workout.
+  double? get bestEstimate => points
+      .map((p) => p.estimated1rm)
+      .nonNulls
+      .fold<double?>(null, (a, b) => a == null || b > a ? b : a);
 
   ProgressPoint get bestPoint =>
       points.reduce((a, b) => _compare(b, a) > 0 ? b : a);
@@ -241,3 +335,88 @@ final exerciseProgressProvider =
           .get('/progress/$exerciseId');
       return ExerciseProgress.fromJson(json);
     });
+
+/// Every lift with a max, the most recently set first.
+final repMaxesProvider = FutureProvider<List<ExerciseRepMaxes>>((ref) async {
+  _refreshOnFinishedUploads(ref);
+  final json = await ref.watch(apiClientProvider).get('/rep-maxes');
+  return [for (final e in json as List) ExerciseRepMaxes.fromJson(e)];
+});
+
+/// One lift's rep-max tables, one per thing it's done with.
+class ExerciseRepMaxes {
+  ExerciseRepMaxes({
+    required this.exerciseId,
+    required this.name,
+    required this.lines,
+  });
+
+  factory ExerciseRepMaxes.fromJson(Map<String, dynamic> json) =>
+      ExerciseRepMaxes(
+        exerciseId: json['exercise_id'],
+        name: json['name'],
+        lines: [
+          for (final l in json['lines'] as List)
+            (
+              resistance: l['resistance'] as String?,
+              weightUnit: l['weight_unit'] as String,
+              rows: [
+                for (final r in l['rep_maxes'] as List) RepMaxRow.fromJson(r),
+              ],
+            ),
+        ],
+      );
+
+  final String exerciseId;
+  final String name;
+  final List<({String? resistance, String weightUnit, List<RepMaxRow> rows})>
+  lines;
+}
+
+/// Add a max by hand ([id] null) or change one.
+Future<void> saveRepMax(
+  WidgetRef ref, {
+  String? id,
+  required String exerciseId,
+  String? resistance,
+  required int reps,
+  required double weight,
+  required String weightUnit,
+  required DateTime on,
+}) async {
+  final day =
+      '${on.year.toString().padLeft(4, '0')}-'
+      '${on.month.toString().padLeft(2, '0')}-${on.day.toString().padLeft(2, '0')}';
+  await ref.read(apiClientProvider).put(
+    '/rep-maxes/${id ?? const Uuid().v4()}',
+    {
+      'exercise_id': exerciseId,
+      'resistance': resistance,
+      'reps': reps,
+      'weight': weight,
+      'weight_unit': weightUnit,
+      'achieved_on': day,
+    },
+  );
+  _maxesChanged(ref, exerciseId);
+}
+
+Future<void> deleteRepMax(WidgetRef ref, String id, String exerciseId) async {
+  await ref.read(apiClientProvider).delete('/rep-maxes/$id');
+  _maxesChanged(ref, exerciseId);
+}
+
+void _maxesChanged(WidgetRef ref, String exerciseId) {
+  ref.invalidate(exerciseProgressProvider(exerciseId));
+  ref.invalidate(repMaxesProvider);
+}
+
+/// e.g. "3,240": a large weight, whole, with thousands marked.
+String wholeWithCommas(double value) {
+  final digits = value.round().abs().toString();
+  final grouped = digits.replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
+  return value < 0 ? '-$grouped' : grouped;
+}

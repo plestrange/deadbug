@@ -243,7 +243,9 @@ def _progress(
         return {"exercise_id": exercise.id, "name": exercise.name, **line}
     sessions_by: dict[str | None, dict] = defaultdict(dict)
     for done_with, sessions in by_resistance.items():
-        sessions_by[done_with or exercise.default_resistance] |= sessions
+        line_sessions = sessions_by[done_with or exercise.default_resistance]
+        for session_id, (started_at, sets) in sessions.items():
+            line_sessions.setdefault(session_id, (started_at, []))[1].extend(sets)
     manual_by: dict[str | None, list[RepMax]] = defaultdict(list)
     for m in manual or []:
         manual_by[m.resistance or exercise.default_resistance].append(m)
@@ -260,17 +262,17 @@ def _progress(
         for done_with in [*sessions_by, *(r for r in manual_by if r not in sessions_by)]
     ]
     lines = [line for line in lines if line["points"] or line.get("rep_maxes")]
-    lines.sort(key=_latest, reverse=True)
+    # Most recently used first; any with only maxes added by hand come last.
+    used = [line for line in lines if line["points"]]
+    used.sort(key=lambda line: line["points"][-1]["started_at"], reverse=True)
+    lines = used + [line for line in lines if not line["points"]]
     first = lines[0] if lines else _line(exercise, None, {}, with_sets, unit, rank, manual)
     return {"exercise_id": exercise.id, "name": exercise.name, **first, "lines": lines}
 
 
 def _latest(line: dict[str, Any]) -> date:
-    """When a line was last added to: its last workout, or its newest max."""
-    days = [p["started_at"].date() for p in line["points"][-1:]] + [
-        r.get("achieved_on") or r["started_at"].date() for r in line.get("rep_maxes", [])
-    ]
-    return max(days, default=date.min)
+    """When a line's newest max was set."""
+    return max(r.get("achieved_on") or r["started_at"].date() for r in line["rep_maxes"])
 
 
 def all_progress(db, user: User) -> list[schemas.ExerciseProgress]:

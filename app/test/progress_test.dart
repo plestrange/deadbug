@@ -4,6 +4,7 @@ import 'package:deadbug/api/api_client.dart';
 import 'package:deadbug/progress/exercise_progress_screen.dart';
 import 'package:deadbug/progress/progress.dart';
 import 'package:deadbug/progress/progress_screen.dart';
+import 'package:deadbug/progress/rep_max_widgets.dart';
 import 'package:deadbug/sessions/local_store.dart';
 import 'package:deadbug/sessions/session_repository.dart';
 import 'package:flutter/material.dart';
@@ -89,6 +90,10 @@ Future<void> show(
               path: '/progress',
               builder: (_, _) => const ProgressScreen(),
               routes: [
+                GoRoute(
+                  path: 'rep-maxes',
+                  builder: (_, _) => const RepMaxesScreen(),
+                ),
                 GoRoute(
                   path: ':id',
                   builder: (_, state) => ExerciseProgressScreen(
@@ -200,5 +205,140 @@ void main() {
       '/progress/plank',
     );
     expect(find.textContaining('Not logged yet'), findsOneWidget);
+  });
+
+  group('lifting', () {
+    Map<String, dynamic> lb(int round, int reps, double weight) => {
+      ...set(round, reps: reps),
+      'weight': weight,
+      'weight_unit': 'lb',
+    };
+    final detail = {
+      ...squat,
+      'points': [
+        {
+          ...point(14, 110, sets: [lb(1, 5, 100), lb(2, 3, 110)]),
+          'estimated_1rm': 121,
+          'volume': 830,
+        },
+        {
+          ...point(18, 185, sets: [lb(1, 5, 185)]),
+          'estimated_1rm': 215.83,
+          'volume': 925,
+        },
+      ],
+      'rep_maxes': [
+        {
+          'reps': 1,
+          'weight': 225,
+          'rep_max_id': 'm1',
+          'achieved_on': '2026-01-05',
+        },
+        {
+          'reps': 3,
+          'weight': 185,
+          'session_id': 's18',
+          'started_at': DateTime.utc(2026, 10, 18, 15).toIso8601String(),
+        },
+      ],
+    };
+
+    test('a line charting its estimates leaves out workouts without one', () {
+      final p = ExerciseProgress.fromJson({
+        ...detail,
+        'points': [
+          {...point(14, 60), 'estimated_1rm': null, 'volume': 900},
+          {...point(16, 100), 'estimated_1rm': 116.67, 'volume': 500},
+        ],
+      });
+      expect(p.charting((p) => p.estimated1rm).points.map((p) => p.value), [
+        116.67,
+      ]);
+      expect(p.bestEstimate, 116.67);
+      expect(wholeWithCommas(3240), '3,240');
+      expect(wholeWithCommas(925), '925');
+    });
+
+    testWidgets('a lift: estimated 1RM, volume and rep maxes', (tester) async {
+      await show(tester, api({'/progress/squat': detail}), '/progress/squat');
+      expect(find.text('Est. 1RM'), findsOneWidget);
+      expect(find.text('215.83 lb'), findsOneWidget);
+      expect(find.text('Estimated 1RM each workout (lb)'), findsOneWidget);
+      expect(find.textContaining('Volume each workout'), findsOneWidget);
+      expect(find.byType(ProgressChart), findsNWidgets(2));
+      await tester.scrollUntilVisible(find.text('Rep maxes'), 200);
+      expect(find.text('Rep maxes'), findsOneWidget);
+      expect(find.text('225 lb'), findsOneWidget);
+      expect(find.text('Jan 5, 2026 · added'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.textContaining('volume 830 lb'),
+        200,
+      );
+      expect(find.textContaining('volume 830 lb'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('3 reps'), -100);
+      await tester.tap(find.text('3 reps'));
+      await tester.pumpAndSettle();
+      expect(find.text('Workout s18'), findsOneWidget);
+    });
+
+    testWidgets('the rep maxes screen lists every lift', (tester) async {
+      await show(
+        tester,
+        api({
+          '/rep-maxes': [
+            {
+              'exercise_id': 'squat',
+              'name': 'Goblet squat',
+              'latest': '2026-10-18',
+              'lines': [
+                {
+                  'resistance': 'dumbbell',
+                  'weight_unit': 'lb',
+                  'rep_maxes': detail['rep_maxes'],
+                },
+                {
+                  'resistance': 'kettlebell',
+                  'weight_unit': 'lb',
+                  'rep_maxes': [
+                    {
+                      'reps': 5,
+                      'weight': 53,
+                      'rep_max_id': 'm2',
+                      'achieved_on': '2026-02-01',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          '/progress/squat': detail,
+        }),
+        '/progress/rep-maxes',
+      );
+      expect(find.text('Goblet squat'), findsOneWidget);
+      expect(find.text('Kettlebell'), findsOneWidget);
+      expect(find.text('1RM 225 lb'), findsOneWidget);
+      expect(find.text('5RM 53 lb'), findsOneWidget);
+
+      await tester.tap(find.text('Goblet squat'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ExerciseProgressScreen), findsOneWidget);
+    });
+
+    testWidgets('Progress links to rep maxes', (tester) async {
+      await show(
+        tester,
+        api({
+          '/progress': [squat],
+          '/rep-maxes': [],
+        }),
+        '/progress',
+      );
+      await tester.tap(find.text('Rep maxes'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('add a max'), findsOneWidget);
+    });
   });
 }

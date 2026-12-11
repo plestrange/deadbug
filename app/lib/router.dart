@@ -19,6 +19,7 @@ import 'plan/run_plan_screen.dart';
 import 'plan/template_screen.dart';
 import 'progress/exercise_progress_screen.dart';
 import 'progress/progress_screen.dart';
+import 'progress/rep_max_widgets.dart';
 import 'screens/app_tabs.dart';
 import 'screens/common.dart';
 import 'screens/exercise_edit_screen.dart';
@@ -202,6 +203,10 @@ final router = GoRouter(
               path: '/progress',
               builder: (context, state) => const ProgressScreen(),
               routes: [
+                GoRoute(
+                  path: 'rep-maxes',
+                  builder: (context, state) => const RepMaxesScreen(),
+                ),
                 GoRoute(
                   path: ':id',
                   builder: (context, state) => ExerciseProgressScreen(
