@@ -160,7 +160,7 @@ extension SessionFlow on Session {
           ? e.targetDurationS ?? earlier?.durationS ?? last?.durationS
           : null,
       weight: e.tracksWeight
-          ? earlierWeight ?? e.weightTarget ?? last?.weight
+          ? earlierWeight ?? e.weightTarget ?? last?.weight ?? e.noWeight
           : null,
       weightUnit: e.tracksWeight
           ? (earlierWeight != null ? earlier!.weightUnit : null) ??
@@ -410,7 +410,9 @@ extension SessionFlow on Session {
           durationS: e.tracksDuration
               ? last?.durationS ?? e.targetDurationS
               : null,
-          weight: e.tracksWeight ? last?.weight ?? e.weightTarget : null,
+          weight: e.tracksWeight
+              ? last?.weight ?? e.weightTarget ?? e.noWeight
+              : null,
           weightUnit: e.tracksWeight
               ? last?.weightUnit ?? e.targetWeightUnit ?? defaultWeightUnit
               : null,

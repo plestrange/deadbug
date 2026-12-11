@@ -16,7 +16,16 @@ from deadbug_api.names import exercise_name_key, tidy_exercise_name
 
 # What an exercise can be done with, in the order they're offered. "weight" is added weight,
 # e.g. on a belt for pull-ups.
-RESISTANCES = ("bodyweight", "dumbbell", "kettlebell", "band", "plate", "medicine_ball", "weight")
+RESISTANCES = (
+    "bodyweight",
+    "loaded_bodyweight",
+    "dumbbell",
+    "kettlebell",
+    "band",
+    "plate",
+    "medicine_ball",
+    "weight",
+)
 _KNOWN = ", ".join(f"'{r}'" for r in RESISTANCES)
 
 

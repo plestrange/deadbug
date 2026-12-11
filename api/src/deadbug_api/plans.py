@@ -200,6 +200,14 @@ def block_out(db: Session, block: Block) -> schemas.BlockOut:
     )
 
 
+def _check_not_negative(fields: dict[str, Any], exercise: Exercise) -> None:
+    if (fields["target_weight_kg"] or 0) < 0:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"The target weight for {exercise.name} is below zero",
+        )
+
+
 def entry_fields(be: BlockExercise, named: Exercise, shown: Exercise) -> dict[str, Any]:
     """An entry's fields as they are now: [named] is the exercise it was saved with, [shown]
     the one that was merged into, if it was. With resistances to choose from, the one it
@@ -437,6 +445,7 @@ class _Saver:
         if exercise.resistances:
             return self._resolve_resistance(fields, named, exercise)
         fields["resistance"] = None
+        _check_not_negative(fields, exercise)
         # A band only for an exercise done with one; a target band from its set.
         if fields["tracks_band"] is None:
             fields["tracks_band"] = exercise.band_kind_id is not None
@@ -470,6 +479,8 @@ class _Saver:
         fields["resistance"] = used
         fields["tracks_weight"] = used in resistance.WEIGHTED
         fields["tracks_band"] = used == "band"
+        if used != resistance.LOADED:
+            _check_not_negative(fields, exercise)
         if not fields["tracks_weight"]:
             fields["target_weight_kg"] = fields["target_weight_unit"] = None
         if not fields["tracks_band"]:

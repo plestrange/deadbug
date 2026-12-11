@@ -352,7 +352,12 @@ String describeSet(
   if (s.reps != null) '${s.reps} reps',
   if (s.durationS != null) '${s.durationS} s',
   if (s.weight != null)
-    ?loadLabel(s.resistance, weight: showWeight(s.weight!, s.weightUnit!, unit))
+    ?loadLabel(
+      s.resistance,
+      weight: showLift(s.resistance, s.weight!, s.weightUnit!, unit),
+    )
+  else if (s.resistance == loadedBodyweight)
+    'BW'
   else if (s.bandId == null)
     ?loadLabel(s.resistance)?.toLowerCase(),
 ].join(' ');

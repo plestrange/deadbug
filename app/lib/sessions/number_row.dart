@@ -11,6 +11,8 @@ class NumberRow extends StatelessWidget {
     required this.format,
     required this.onChanged,
     this.decimals = false,
+    this.lowest = 0,
+    this.onType,
   });
 
   final String label;
@@ -20,14 +22,22 @@ class NumberRow extends StatelessWidget {
   final ValueChanged<double?> onChanged;
   final bool decimals;
 
-  Future<void> _type(BuildContext context) => typeNumber(
-    context,
-    label: label,
-    value: value,
-    format: format,
-    decimals: decimals,
-    onChanged: onChanged,
-  );
+  /// As far as − goes; null for no limit.
+  final double? lowest;
+
+  /// Tapping the number, if not to type a plain one.
+  final VoidCallback? onType;
+
+  Future<void> _type(BuildContext context) async => onType != null
+      ? onType!()
+      : await typeNumber(
+          context,
+          label: label,
+          value: value,
+          format: format,
+          decimals: decimals,
+          onChanged: onChanged,
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -39,9 +49,10 @@ class NumberRow extends StatelessWidget {
           Expanded(child: Text(label, style: text.titleMedium)),
           IconButton.filledTonal(
             iconSize: 32,
-            onPressed: value == null || value! <= 0
+            onPressed: value == null || lowest != null && value! <= lowest!
                 ? null
-                : () => onChanged((value! - step).clamp(0, 99999)),
+                : () =>
+                      onChanged((value! - step).clamp(lowest ?? -99999, 99999)),
             icon: const Icon(Icons.remove),
           ),
           InkWell(
@@ -49,10 +60,12 @@ class NumberRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             child: SizedBox(
               width: 96,
-              child: Text(
-                value == null ? '–' : format(value!),
-                textAlign: TextAlign.center,
-                style: text.displaySmall,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value == null ? '–' : format(value!),
+                  style: text.displaySmall,
+                ),
               ),
             ),
           ),
@@ -125,12 +138,24 @@ class NumberCard extends StatelessWidget {
     this.smallStep,
     this.lowerStep,
     this.footer,
+    this.lowest = 0,
+    this.stepFormat,
+    this.onType,
   });
 
   final String label;
   final double? value;
   final double step;
   final double? smallStep;
+
+  /// As far as − goes; null for no limit.
+  final double? lowest;
+
+  /// How the buttons say their amounts, if not with [format].
+  final String Function(double)? stepFormat;
+
+  /// Tapping the number, if not to type a plain one.
+  final VoidCallback? onType;
 
   /// How far − goes, if not [step].
   final double? lowerStep;
@@ -157,9 +182,10 @@ class NumberCard extends StatelessWidget {
       side: BorderSide(color: scheme.outlineVariant),
     );
     final small = smallStep;
-    String amount(double n) => format(n);
-    void add(double by) => onChanged(((value ?? 0) + by).clamp(0, 99999));
-    final canLower = value != null && value! > 0;
+    String amount(double n) => (stepFormat ?? format)(n);
+    void add(double by) =>
+        onChanged(((value ?? 0) + by).clamp(lowest ?? -99999, 99999));
+    final canLower = lowest == null || value != null && value! > lowest!;
     Widget button({
       required String tooltip,
       required double by,
@@ -228,14 +254,16 @@ class NumberCard extends StatelessWidget {
                   ),
                 Flexible(
                   child: InkWell(
-                    onTap: () => typeNumber(
-                      context,
-                      label: label,
-                      value: value,
-                      format: format,
-                      decimals: decimals,
-                      onChanged: onChanged,
-                    ),
+                    onTap:
+                        onType ??
+                        () => typeNumber(
+                          context,
+                          label: label,
+                          value: value,
+                          format: format,
+                          decimals: decimals,
+                          onChanged: onChanged,
+                        ),
                     borderRadius: BorderRadius.circular(12),
                     child: Padding(
                       padding: EdgeInsets.symmetric(

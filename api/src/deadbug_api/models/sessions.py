@@ -82,7 +82,6 @@ class SessionExercise(UUIDPk, Timestamps, Base):
     __table_args__ = (
         CheckConstraint("target_reps >= 0 AND target_duration_s >= 0", name="targets_not_negative"),
         CheckConstraint("target_reps_max >= target_reps", name="rep_range_in_order"),
-        CheckConstraint("target_weight_kg >= 0", name="target_weight_not_negative"),
         CheckConstraint(
             "(target_weight_kg IS NULL) = (target_weight_unit IS NULL)",
             name="target_weight_has_unit",
@@ -148,7 +147,11 @@ class SetLog(UUIDPk, Timestamps, Base):
         ),
         CheckConstraint("round >= 1", name="round_positive"),
         CheckConstraint("reps >= 0 AND duration_s >= 0", name="actuals_not_negative"),
-        CheckConstraint("weight_kg >= 0", name="weight_not_negative"),
+        # Below zero is assistance, on a bodyweight lift.
+        CheckConstraint(
+            "weight_kg >= 0 OR coalesce(resistance, '') = 'loaded_bodyweight'",
+            name="weight_not_negative",
+        ),
         CheckConstraint("(weight_kg IS NULL) = (weight_unit IS NULL)", name="weight_has_unit"),
     )
 

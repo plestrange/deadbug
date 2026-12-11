@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../editor/draft.dart'
-    show EntryDraft, convertWeight, formatWeight, showWeight;
+    show EntryDraft, convertWeight, formatLift, showLift;
 import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
 import '../bands/resistance_widgets.dart';
@@ -30,6 +30,7 @@ import 'session.dart';
 import 'session_repository.dart';
 import '../weights/plate_line.dart';
 import '../weights/weights.dart';
+import '../weights/bodyweight.dart';
 
 /// The guided workout screen: one step at a time, with a big Done button.
 class SessionScreen extends ConsumerStatefulWidget {
@@ -278,7 +279,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       log.resistance,
       weight: log.weight == null
           ? null
-          : formatWeight(log.weight!, log.weightUnit!),
+          : formatLift(log.resistance, log.weight!, log.weightUnit!),
       band: log.bandId == null
           ? null
           : ref.read(knownBandsProvider).label(log.bandId),
@@ -1090,13 +1091,31 @@ class _StepView extends StatelessWidget {
                             pounds &&
                             plain &&
                             (equipment?.contains('barbell') ?? false);
+                        final loaded = e.resistance == loadedBodyweight;
+                        // Plain bodyweight, from before it could be added to, is none added.
+                        final lastWeight = e.last == null
+                            ? null
+                            : e.last!.weight ?? (loaded ? 0.0 : null);
                         return NumberCard(
                           label: 'Weight',
-                          hint: e.last?.weight == null
+                          hint: lastWeight == null
                               ? null
-                              : 'Last ${showWeight(e.last!.weight!, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}'
-                                    .trim(),
-                          unit: values.weightUnit,
+                              : 'Last ${showLift(e.resistance, lastWeight, e.last!.weightUnit ?? session.defaultWeightUnit, session.defaultWeightUnit)}',
+                          unit: loaded && values.weight == 0
+                              ? null
+                              : values.weightUnit,
+                          lowest: loaded ? null : 0,
+                          stepFormat: plainNumber,
+                          onType: loaded
+                              ? () => typeBodyweight(
+                                  context,
+                                  value: values.weight ?? 0,
+                                  onChanged: (v) {
+                                    values.weight = v;
+                                    onChanged();
+                                  },
+                                )
+                              : null,
                           value: values.weight,
                           step: dumbbell
                               ? steps.up
@@ -1127,7 +1146,7 @@ class _StepView extends StatelessWidget {
                           // Odd kettlebells and dumbbells: 1 lb or kg at a time.
                           smallStep: 1,
                           decimals: true,
-                          format: (v) => formatWeight(v, '').trim(),
+                          format: (v) => formatLift(e.resistance, v, '').trim(),
                           onChanged: (v) {
                             values.weight = v;
                             onChanged();
@@ -1699,7 +1718,7 @@ class _NextBlock extends ConsumerWidget {
     ?loadLabel(
       e.resistance,
       weight: e.tracksWeight && e.weightTarget != null
-          ? formatWeight(e.weightTarget!, e.targetWeightUnit ?? '')
+          ? formatLift(e.resistance, e.weightTarget!, e.targetWeightUnit ?? '')
           : null,
       band: e.tracksBand && e.targetBandId != null
           ? bands.label(e.targetBandId)
@@ -1931,7 +1950,7 @@ String _recap(SessionExercise e, String unit) {
         'left' => 'L ',
         'right' => 'R ',
         _ => '',
-      }}${[if (s.weight != null) showWeight(s.weight!, s.weightUnit!, unit), if (s.reps != null) '${s.reps}', if (s.durationS != null) '${s.durationS} s'].join(' × ')}',
+      }}${[if (s.weight != null) showLift(s.resistance, s.weight!, s.weightUnit!, unit), if (s.reps != null) '${s.reps}', if (s.durationS != null) '${s.durationS} s'].join(' × ')}',
   ].join(' · ');
 }
 

@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../editor/draft.dart' show convertWeight;
 import '../history/history.dart';
+import '../models/resistance.dart';
 import '../sessions/session.dart';
 import 'rep_max_widgets.dart';
 import '../screens/common.dart';
@@ -155,6 +156,9 @@ class _Progress extends ConsumerWidget {
         if (l.charting(value) case final c when c.points.isNotEmpty) c,
     ];
     final unit = lines.first.unitLabel;
+    if (lines.first.loaded) {
+      return [chart('Best set each workout ($unit added or assisted)', lines)];
+    }
     if (lines.first.measure != 'weight') {
       return [chart('Best set each workout ($unit)', lines)];
     }
@@ -174,7 +178,11 @@ class _Progress extends ConsumerWidget {
 ({double weight, String unit})? _volume(List<SetLog> sets) {
   final weighed = [
     for (final s in sets)
-      if (s.weight != null && s.weightUnit != null && (s.reps ?? 0) > 0) s,
+      if (s.resistance != loadedBodyweight &&
+          s.weight != null &&
+          s.weightUnit != null &&
+          (s.reps ?? 0) > 0)
+        s,
   ];
   if (weighed.isEmpty) return null;
   final unit = weighed.first.weightUnit!;
@@ -317,7 +325,21 @@ class ProgressChart extends StatelessWidget {
     final top = byBand
         ? bandRows + 0.5
         : lines.map((l) => l.valueIn(unit, l.best)).reduce(max) * 1.15;
-    final interval = byBand ? 1.0 : _niceStep(top);
+    // Assistance on a bodyweight lift goes below zero.
+    final low = byBand
+        ? 0.0
+        : min(
+            0.0,
+            [
+              for (final l in lines)
+                for (final p in l.points) l.valueIn(unit, p.value),
+            ].reduce(min),
+          );
+    final interval = byBand
+        ? 1.0
+        : _niceStep(progress.loaded ? max(max(top, 0.0) - low, 10.0) : top);
+    // All the way up to bodyweight, if that's the highest, and a little over.
+    final high = top > 0 ? top : interval / 2;
     Color color(ExerciseProgress l) =>
         lines.length > 1 ? lineColor(context, l) : colors.primary;
     Color dotColor(int i) {
@@ -329,8 +351,8 @@ class ProgressChart extends StatelessWidget {
       LineChartData(
         minX: -0.5,
         maxX: days + 0.5,
-        minY: byBand ? 0.5 : 0,
-        maxY: top,
+        minY: byBand ? 0.5 : (low / interval).floor() * interval,
+        maxY: high,
         borderData: FlBorderData(show: false),
         gridData: FlGridData(
           drawVerticalLine: false,
@@ -353,7 +375,12 @@ class ProgressChart extends StatelessWidget {
                 if (!byBand) {
                   return SideTitleWidget(
                     meta: meta,
-                    child: Text(meta.formattedValue, style: small),
+                    child: Text(
+                      progress.loaded && value == 0
+                          ? 'BW'
+                          : meta.formattedValue,
+                      style: small,
+                    ),
                   );
                 }
                 final i = value.round() - 1;

@@ -17,7 +17,10 @@ class RepMax(UUIDPk, Timestamps, Base):
     __table_args__ = (
         Index("ix_rep_maxes_user_id_exercise_id", "user_id", "exercise_id"),
         CheckConstraint("reps BETWEEN 1 AND 20", name="reps_in_table"),
-        CheckConstraint("weight_kg > 0", name="weight_positive"),
+        CheckConstraint(
+            "weight_kg > 0 OR coalesce(resistance, '') = 'loaded_bodyweight'",
+            name="weight_positive",
+        ),
     )
 
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))

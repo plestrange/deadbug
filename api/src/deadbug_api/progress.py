@@ -13,6 +13,9 @@ own measure, since 15 bodyweight reps and 8 with a kettlebell don't compare.
 By weight, each point also has an estimated one-rep max and the workout's volume, and one
 exercise's lines have a rep-max table: for each rep count you've done, the heaviest weight
 lifted for that many reps or more, from logged sets and maxes added by hand (rep_maxes).
+
+A bodyweight lift (loaded_bodyweight) is by the weight added, below zero if assisted and zero
+with none. It has no estimate or volume: those would need your own weight.
 """
 
 import uuid
@@ -99,22 +102,35 @@ def estimated_1rm(kg: Decimal, reps: int) -> Decimal:
     return kg if reps == 1 else kg * (1 + Decimal(reps) / 30)
 
 
-def _weighed(sets: Iterable[SetLog]) -> list[SetLog]:
-    return [s for s in sets if s.weight_kg is not None and s.reps]
+def _kg(s: SetLog, done_with: str | None) -> Decimal | None:
+    """A set's weight; plain bodyweight is none added."""
+    if s.weight_kg is None and done_with == resistance.LOADED:
+        return Decimal(0)
+    return s.weight_kg
+
+
+def _weighed(sets: Iterable[SetLog], done_with: str | None = None) -> list[SetLog]:
+    return [s for s in sets if _kg(s, done_with) is not None and s.reps]
 
 
 def rep_maxes(
     by_session: dict[uuid.UUID, tuple[Any, list[SetLog]]],
     manual: list[RepMax],
     unit: WeightUnit,
+    done_with: str | None = None,
 ) -> list[dict[str, Any]]:
     """One row per rep count done, up to TABLE_REPS: the heaviest weight for that many reps
     or more, the earliest if tied. So 5 × 185 raises a 3-rep max of 180, but adds no 4-rep
     row if you've never done 4."""
     done: list[tuple[int, Decimal, date, dict[str, Any]]] = [
-        (s.reps, s.weight_kg, started_at.date(), {"session_id": sid, "started_at": started_at})
+        (
+            s.reps,
+            _kg(s, done_with),
+            started_at.date(),
+            {"session_id": sid, "started_at": started_at},
+        )
         for sid, (started_at, sets) in by_session.items()
-        for s in _weighed(sets)
+        for s in _weighed(sets, done_with)
     ] + [
         (m.reps, m.weight_kg, m.achieved_on, {"rep_max_id": m.id, "achieved_on": m.achieved_on})
         for m in manual
@@ -141,7 +157,11 @@ def _line(
     is each band's place in its set. [manual] are maxes added by hand, given only when the
     rep-max table is wanted."""
     all_sets = [s for _, sets in by_session.values() for s in sets]
-    measure = "weight" if manual and not all_sets else measure_of(all_sets, exercise)
+    loaded = done_with == resistance.LOADED
+    if loaded or manual and not all_sets:
+        measure = "weight"
+    else:
+        measure = measure_of(all_sets, exercise)
 
     def best_on_band(sets: list[SetLog]) -> SetLog | None:
         banded = [s for s in sets if s.band_id is not None]
@@ -159,7 +179,8 @@ def _line(
             top = best_on_band(sets)
             return None if top is None else rank.get(top.band_id, 0)
         if measure == "weight":
-            kg = max((s.weight_kg for s in sets if s.weight_kg is not None), default=None)
+            weights = [_kg(s, done_with) for s in sets]
+            kg = max((w for w in weights if w is not None), default=None)
             return None if kg is None else from_kg(kg, unit)
         values = [s.duration_s if measure == "duration" else s.reps for s in sets]
         return max((v for v in values if v is not None), default=None)
@@ -177,7 +198,7 @@ def _line(
         if measure == "band":
             top = best_on_band(sets)
             point |= {"band_id": top.band_id, "reps": top.reps, "duration_s": top.duration_s}
-        if measure == "weight":
+        if measure == "weight" and not loaded:
             weighed = _weighed(sets)
             estimates = [
                 estimated_1rm(s.weight_kg, s.reps) for s in weighed if s.reps <= ESTIMATE_REPS
@@ -209,7 +230,7 @@ def _line(
         "points": points,
     }
     if manual is not None and measure == "weight":
-        line["rep_maxes"] = rep_maxes(by_session, manual, unit)
+        line["rep_maxes"] = rep_maxes(by_session, manual, unit, done_with)
     return line
 
 
@@ -248,7 +269,7 @@ def _progress(
             line_sessions.setdefault(session_id, (started_at, []))[1].extend(sets)
     manual_by: dict[str | None, list[RepMax]] = defaultdict(list)
     for m in manual or []:
-        manual_by[m.resistance or exercise.default_resistance].append(m)
+        manual_by[resistance.in_use(exercise, m.resistance, weight=True)].append(m)
     lines = [
         _line(
             exercise,

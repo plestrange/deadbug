@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
 import '../bands/resistance_widgets.dart';
-import '../editor/draft.dart' show formatWeight;
+import '../editor/draft.dart' show formatLift;
 import '../editor/pickers.dart';
 import '../models/exercise.dart';
 import '../models/resistance.dart';
@@ -15,6 +15,8 @@ import '../sessions/number_row.dart';
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
 import 'history.dart';
+import '../weights/bodyweight.dart';
+import '../providers.dart';
 
 /// Fix a finished workout afterwards: when it was, what was logged in each
 /// round and side, and which exercises were done. Changes are kept on a copy
@@ -515,7 +517,11 @@ class _SetDialogState extends ConsumerState<_SetDialog> {
     final v = widget.values;
     if (v.resistance != null) {
       if (!isWeighted(v.resistance)) v.weight = null;
+      if (v.resistance == loadedBodyweight) v.weight ??= 0;
       if (v.resistance != 'band') v.bandId = null;
+    }
+    if (v.weight != null) {
+      v.weightUnit ??= ref.read(weightUnitProvider).value ?? 'lb';
     }
     Navigator.pop(context, _SetResult.save);
   }
@@ -527,6 +533,7 @@ class _SetDialogState extends ConsumerState<_SetDialog> {
     final choice = v.resistance != null;
     final weight = choice ? isWeighted(v.resistance) : e.tracksWeight;
     final band = choice ? v.resistance == 'band' : e.tracksBand;
+    final loaded = v.resistance == loadedBodyweight;
     final measured =
         e.tracksReps || e.tracksDuration || weight || band || choice;
     return AlertDialog(
@@ -565,10 +572,18 @@ class _SetDialogState extends ConsumerState<_SetDialog> {
             if (weight) ...[
               NumberRow(
                 label: 'Weight',
-                value: v.weight,
+                value: v.weight ?? (loaded ? 0 : null),
+                lowest: loaded ? null : 0,
+                onType: loaded
+                    ? () => typeBodyweight(
+                        context,
+                        value: v.weight ?? 0,
+                        onChanged: (n) => setState(() => v.weight = n),
+                      )
+                    : null,
                 step: v.weightUnit == 'kg' ? 2.5 : 5,
                 decimals: true,
-                format: (n) => formatWeight(n, '').trim(),
+                format: (n) => formatLift(v.resistance, n, '').trim(),
                 onChanged: (n) => setState(() => v.weight = n),
               ),
               Wrap(

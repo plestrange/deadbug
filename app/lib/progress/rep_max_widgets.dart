@@ -7,11 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../editor/draft.dart' show formatWeight;
+import '../editor/draft.dart' show formatLift, formatWeight;
 import '../models/exercise.dart';
 import '../models/resistance.dart';
 import '../providers.dart';
 import '../screens/common.dart';
+import '../weights/bodyweight.dart';
 import 'progress.dart';
 
 /// "Rep maxes": one row per rep count done. A logged one opens its workout;
@@ -53,7 +54,7 @@ class RepMaxTable extends ConsumerWidget {
                 ),
               ),
               title: Text(
-                formatWeight(r.weight, unit),
+                formatLift(line.resistance, r.weight, unit),
                 style: text.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -160,10 +161,12 @@ class _RepMaxDialogState extends ConsumerState<_RepMaxDialog> {
   late final _weight = TextEditingController(
     text: widget.existing == null
         ? ''
-        : formatWeight(widget.existing!.weight, '').trim(),
+        : formatWeight(widget.existing!.weight.abs(), '').trim(),
   );
   late DateTime _on = widget.existing?.on ?? DateUtils.dateOnly(DateTime.now());
   late String? _resistance = widget.resistance;
+  late bool _assisted = (widget.existing?.weight ?? 0) < 0;
+  bool get _loaded => _resistance == loadedBodyweight;
   String? _unit;
   String? _repsError;
   String? _weightError;
@@ -191,12 +194,16 @@ class _RepMaxDialogState extends ConsumerState<_RepMaxDialog> {
 
   Future<void> _save(Exercise exercise) async {
     final reps = int.tryParse(_reps.text.trim());
-    final weight = double.tryParse(_weight.text.trim().replaceAll(',', '.'));
+    final typed = _weight.text.trim().replaceAll(',', '.');
+    final weight = typed.isEmpty && _loaded ? 0.0 : double.tryParse(typed);
     setState(() {
       _repsError = reps == null || reps < 1 || reps > 20
           ? 'From 1 to 20'
           : null;
-      _weightError = weight == null || weight <= 0 ? 'Above 0' : null;
+      // Plain bodyweight is none added.
+      _weightError = weight == null || weight <= 0 && !_loaded
+          ? 'Above 0'
+          : null;
     });
     if (_repsError != null || _weightError != null) return;
     await _run(
@@ -206,7 +213,7 @@ class _RepMaxDialogState extends ConsumerState<_RepMaxDialog> {
         exerciseId: widget.progress.exerciseId,
         resistance: exercise.resistances.isEmpty ? null : _resistance,
         reps: reps!,
-        weight: weight!,
+        weight: _loaded && _assisted && weight! > 0 ? -weight : weight!,
         weightUnit: _unit!,
         on: _on,
       ),
@@ -259,6 +266,13 @@ class _RepMaxDialogState extends ConsumerState<_RepMaxDialog> {
                     DropdownMenuItem(value: r, child: Text(resistanceLabel(r))),
                 ],
                 onChanged: (r) => setState(() => _resistance = r),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_loaded) ...[
+              AddedOrAssisted(
+                assisted: _assisted,
+                onChanged: (a) => setState(() => _assisted = a),
               ),
               const SizedBox(height: 12),
             ],
@@ -424,7 +438,7 @@ class _LiftCard extends StatelessWidget {
                       Chip(
                         visualDensity: VisualDensity.compact,
                         label: Text(
-                          '${r.reps}RM ${formatWeight(r.weight, line.weightUnit)}',
+                          '${r.reps}RM ${formatLift(line.resistance, r.weight, line.weightUnit)}',
                         ),
                       ),
                   ],

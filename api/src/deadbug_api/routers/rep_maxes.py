@@ -41,6 +41,8 @@ def save_rep_max(db: Db, user: CurrentUser, rep_max_id: uuid.UUID, body: schemas
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"{exercise.name} isn't done with a weight"
         )
+    if body.weight <= 0 and body.resistance != resistance.LOADED:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The weight must be above 0")
     row = db.get(RepMax, rep_max_id)
     if row is not None and row.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Max not found")

@@ -1,5 +1,5 @@
 import '../bands/bands.dart';
-import '../editor/draft.dart' show showWeight;
+import '../editor/draft.dart' show showLift;
 import 'folder.dart';
 import 'resistance.dart';
 
@@ -173,7 +173,7 @@ class BlockExercise {
         resistance,
         weight: targetWeight == null
             ? null
-            : showWeight(targetWeight!, targetWeightUnit!, unit),
+            : showLift(resistance, targetWeight!, targetWeightUnit!, unit),
         band: tracksBand && targetBandId != null
             ? (bands ?? Bands.empty).label(targetBandId)
             : null,

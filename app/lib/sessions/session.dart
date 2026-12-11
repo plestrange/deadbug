@@ -307,6 +307,10 @@ class SessionExercise {
   double? get weightTarget =>
       resistance == plannedResistance ? targetWeight : null;
 
+  /// Where its weight starts with nothing to go by: a bodyweight lift has
+  /// none added.
+  double? get noWeight => resistance == loadedBodyweight ? 0 : null;
+
   /// Do it with [resistance] from now on. [bandKindId] is the set of bands to
   /// use, if that's a band and the exercise has none of its own.
   void switchTo(String resistance, {String? bandKindId}) {
