@@ -142,6 +142,31 @@ void main() {
     expect(find.text('Green'), findsOneWidget);
   });
 
+  testWidgets('seconds step by 5, or by 1 with the small buttons', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      blocks: [
+        block('Core', 'circuit', 1, [
+          exercise(
+            'Hollow rock',
+            duration: true,
+            targetReps: 10,
+            targetDurationS: 30,
+          ),
+        ]),
+      ],
+    );
+    expect(find.text('30'), findsOneWidget);
+    await tester.tap(find.text('+5'));
+    await tester.pump();
+    expect(find.text('35'), findsOneWidget);
+    await tester.tap(find.text('−1'));
+    await tester.pump();
+    expect(find.text('34'), findsOneWidget);
+  });
+
   testWidgets('one Done logs both sides and moves on; Undo takes it back', (
     tester,
   ) async {

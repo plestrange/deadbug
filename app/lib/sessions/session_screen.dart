@@ -1106,6 +1106,8 @@ class _StepView extends StatelessWidget {
                       ),
                       value: values.durationS?.toDouble(),
                       step: 5,
+                      // Like the weight: −5/+5, with −1/+1 inside.
+                      smallStep: 1,
                       format: (v) => '${v.toInt()}',
                       onChanged: (v) {
                         values.durationS = v?.toInt();
