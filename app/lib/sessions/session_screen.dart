@@ -804,7 +804,7 @@ class _StepView extends StatelessWidget {
     final upNext = phase != null && phase.isPause;
     // Before a new block: the whole block, not just its first exercise.
     final blockRest = phase?.kind == PhaseKind.blockRest;
-    // Getting ready for, or doing, a hold.
+    // Getting ready for, switching sides in, or doing, a hold.
     final working = phase != null && !phase.isPause;
     final timerPaused = timer.isPaused;
     // A running hold needs no numbers: the timer logs it.
@@ -828,7 +828,7 @@ class _StepView extends StatelessWidget {
       ),
       PhaseKind.hold => ('Done', Icons.check_rounded, timer.finishNow),
       PhaseKind.switchSides => (
-        step.side == null ? 'Start now' : 'Start ${step.side} side now',
+        step.side == null ? 'Start now' : 'Start ${step.side} side',
         Icons.play_arrow_rounded,
         timer.finishNow,
       ),
@@ -959,6 +959,9 @@ class _StepView extends StatelessWidget {
                         PhaseKind.getReady when timerPaused =>
                           'Paused · Get ready',
                         PhaseKind.getReady => 'Get ready',
+                        PhaseKind.switchSides when timerPaused =>
+                          'Paused · Switch sides',
+                        PhaseKind.switchSides => 'Switch sides',
                         _ when timerPaused => 'Paused · Hold',
                         _ => 'Hold',
                       },
@@ -1031,7 +1034,7 @@ class _StepView extends StatelessWidget {
                         ),
                       ),
                   ],
-                  if (working && phase.kind == PhaseKind.getReady)
+                  if (working && phase.isLeadIn)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: Column(

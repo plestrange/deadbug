@@ -1,10 +1,11 @@
 /// The automatic timer flow for a session.
 ///
 /// A timed hold runs itself: a get-ready countdown, the hold, an automatic
-/// log, a switch-sides pause, the other side, then a rest. A rep exercise
-/// waits for Done (one Done for both sides), then the rest starts. When a
-/// pause ends, a hold starts
-/// straight away (the pause was the countdown); a rep exercise waits.
+/// log, a switch-sides countdown (as long as get ready), the other side,
+/// then a rest. A rep exercise waits for Done (one Done for both sides),
+/// then the rest starts. Every hold starts with its get-ready countdown,
+/// after a rest too, so there's always time to get into position; a rep
+/// exercise waits.
 ///
 /// Time comes from [clock] and moves on when [tick] is called, so tests can
 /// run the whole flow without waiting.
@@ -65,19 +66,25 @@ class Phase {
   /// Set while paused: the time that was left.
   Duration? pausedWith;
 
-  bool get isPause => kind != PhaseKind.hold && kind != PhaseKind.getReady;
+  /// A rest. Getting ready, switching sides and holding are about the
+  /// exercise in front of you.
+  bool get isPause =>
+      kind != PhaseKind.hold &&
+      kind != PhaseKind.getReady &&
+      kind != PhaseKind.switchSides;
+
+  /// A countdown into a hold: get ready, or switch sides.
+  bool get isLeadIn =>
+      kind == PhaseKind.getReady || kind == PhaseKind.switchSides;
 }
 
 /// The pause after finishing [done], before [next]. Switching sides only
 /// counts down before a hold, which starts by itself; reps wait for Done
-/// anyway.
+/// anyway. It's the same problem as getting ready, so it takes as long.
 (PhaseKind, int) pauseBetween(WorkoutStep done, WorkoutStep next) {
   final sameExercise = next.exercise.id == done.exercise.id;
   if (sameExercise && next.round == done.round) {
-    return (
-      PhaseKind.switchSides,
-      isHold(next) ? done.exercise.switchSidesS : 0,
-    );
+    return (PhaseKind.switchSides, isHold(next) ? next.exercise.leadInS : 0);
   }
   if (!identical(next.block, done.block)) {
     return (PhaseKind.blockRest, done.block.restAfterBlockS);
@@ -256,11 +263,13 @@ class WorkoutTimer extends ChangeNotifier {
         _beginHold(p.step);
       case PhaseKind.hold:
         _logHold(p.step, p.totalS);
+      case PhaseKind.switchSides:
+        _beginHold(p.step);
       default:
-        // A pause is over: go straight into a hold; a rep exercise waits.
+        // A rest is over: a hold counts you in; a rep exercise waits.
         final next = session.current;
         if (next != null && isHold(next)) {
-          _beginHold(next);
+          startHold();
         } else {
           onCue(Cue.go, next == null ? null : _name(next));
           notifyListeners();

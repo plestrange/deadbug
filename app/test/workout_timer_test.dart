@@ -112,7 +112,44 @@ void main() {
     h.timer.stepLogged(step);
     expect(h.phase, 'rest Plank r1');
     h.wait(30);
-    expect(h.phase, 'hold Plank r1'); // no second countdown after a rest
+    // A hold always counts you in, after a rest too.
+    expect(h.phase, 'getReady Plank r1');
+    h.wait(5);
+    expect(h.phase, 'hold Plank r1');
+  });
+
+  test(
+    'with no rest, Done on a rep exercise goes to the hold\'s get-ready',
+    () {
+      final h = Harness([
+        block('Core', 'circuit', 1, [
+          exercise('Bird dog', targetReps: 10),
+          hold('Side plank', sides: 'each_side'),
+        ]),
+      ]);
+      h.session.blocks.first.exercises.first.restAfterExerciseS = 0;
+      final step = h.session.current!;
+      h.session.log(step, h.session.prefill(step));
+      h.timer.stepLogged(step);
+      expect(h.phase, 'getReady Side plank r1 left');
+      expect(h.said.last, 'rest: Get ready. Side plank, left side');
+    },
+  );
+
+  test('switching sides takes as long as getting ready', () {
+    final h = Harness([
+      block('Core', 'circuit', 1, [hold('Side plank', sides: 'each_side')]),
+    ]);
+    final e = h.session.blocks.first.exercises.first;
+    e.leadInS = 10;
+    e.switchSidesS = 2; // no longer used
+    h.timer.startHold();
+    h.wait(10 + 30);
+    expect(h.phase, 'switchSides Side plank r1 right');
+    h.wait(9);
+    expect(h.phase, 'switchSides Side plank r1 right');
+    h.wait(1);
+    expect(h.phase, 'hold Side plank r1 right');
   });
 
   test('skipping the rest before a hold goes to its get-ready', () {
@@ -189,9 +226,9 @@ void main() {
     final h = Harness([
       block('Core', 'circuit', 1, [hold('Side plank', sides: 'each_side')]),
     ]);
-    h.session.blocks.first.exercises.first.switchSidesS = 0;
+    h.session.blocks.first.exercises.first.leadInS = 0;
     h.timer.startHold();
-    h.wait(5 + 30);
+    h.wait(30);
     expect(h.phase, 'hold Side plank r1 right');
   });
 

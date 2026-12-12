@@ -50,7 +50,9 @@ void main() {
     expect(p.screenFor(PhaseKind.getReady), p.getReady);
     expect(p.screenFor(PhaseKind.hold, timerPaused: true), p.paused);
     expect(p.screenFor(PhaseKind.rest), isNull);
-    expect(p.screenFor(PhaseKind.switchSides), isNull);
+    // Switching sides looks like getting ready.
+    expect(p.screenFor(PhaseKind.switchSides), p.getReady);
+    expect(p.screenFor(PhaseKind.switchSides, timerPaused: true), p.paused);
     expect(p.screenFor(null), isNull);
   });
 }
