@@ -15,6 +15,7 @@ import '../sessions/flow.dart' show SessionFlow;
 import '../sessions/local_store.dart' show OutboxEntry;
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
+import '../models/hold.dart';
 
 /// One finished session, as listed in History (the API's SessionSummary).
 class SessionSummary {
@@ -350,7 +351,7 @@ String describeSet(
     },
   if (s.bandId != null) (bands ?? Bands.empty).fullLabel(s.bandId),
   if (s.reps != null) '${s.reps} reps',
-  if (s.durationS != null) '${s.durationS} s',
+  if (s.durationS case final d?) holdDone(d, withReps: s.reps != null),
   if (s.weight != null)
     ?loadLabel(
       s.resistance,

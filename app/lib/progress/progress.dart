@@ -117,6 +117,7 @@ class ExerciseProgress {
     this.weightUnit,
     this.bandAssists = false,
     this.resistance,
+    this.held = false,
     this.lines = const [],
     this.repMaxes = const [],
   });
@@ -129,6 +130,7 @@ class ExerciseProgress {
         weightUnit: json['weight_unit'],
         bandAssists: json['band_assists'] ?? false,
         resistance: json['resistance'],
+        held: json['held'] ?? false,
         points: [
           for (final p in json['points'] as List) ProgressPoint.fromJson(p),
         ],
@@ -156,6 +158,7 @@ class ExerciseProgress {
         weightUnit: weightUnit,
         bandAssists: bandAssists,
         resistance: resistance,
+        held: held,
         points: [
           for (final p in points)
             if (value(p) case final v?) p.withValue(v),
@@ -181,6 +184,18 @@ class ExerciseProgress {
 
   String? get resistanceName =>
       resistance == null ? null : resistanceLabel(resistance!);
+
+  /// Reps with a hold in each, judged by the hold; beside a line of plain
+  /// reps when the exercise was done both ways.
+  final bool held;
+
+  /// What tells this line from the others: "Kettlebell", "Hold each rep",
+  /// "Bodyweight, hold each rep", or plain "Reps" beside a held line.
+  String? get lineName {
+    final name = resistanceName;
+    if (held) return name == null ? 'Hold each rep' : '$name, hold each rep';
+    return name ?? (measure == 'reps' ? 'Reps' : null);
+  }
 
   /// A bodyweight lift: its weight is what's added, or below zero, help.
   bool get loaded => resistance == loadedBodyweight;
@@ -284,6 +299,8 @@ class ExerciseProgress {
 
   /// A workout's best set: e.g. "35 lb", or by band "Green · 15 reps".
   String show(ProgressPoint p, Bands bands) {
+    // "10 s × 3": the hold, and how many reps held it.
+    if (held && p.reps != null) return '${format(p.value)} × ${p.reps}';
     if (measure != 'band') return format(p.value);
     return [
       bands.label(p.bandId),

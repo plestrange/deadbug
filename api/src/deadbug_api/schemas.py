@@ -659,7 +659,9 @@ class ProgressPoint(ApiModel):
         " a band its place in its set (1 = lightest)"
     )
     band_id: uuid.UUID | None = Field(None, description="Measured by band: the best set's band")
-    reps: int | None = Field(None, description="Measured by band: the best set's reps")
+    reps: int | None = Field(
+        None, description="Measured by band, or holding each rep: the best set's reps"
+    )
     duration_s: int | None = Field(None, description="Measured by band: the best set's hold")
     estimated_1rm: float | None = Field(
         None,
@@ -694,6 +696,11 @@ class ProgressLine(ApiModel):
     measure: Literal["weight", "band", "duration", "reps"]
     weight_unit: WeightUnit | None
     band_assists: bool = Field(False, description="Measured by band: a lighter band is better")
+    held: bool = Field(
+        False,
+        description="Reps with a hold in each (sets with reps and seconds): judged by the hold."
+        " An exercise done both ways has a line for each.",
+    )
     points: list[ProgressPoint] = Field(description="Oldest first")
 
 

@@ -10,6 +10,10 @@ the most reps or the longest hold on it; the point's value is that band's place 
 An exercise done with several things (deadbug_api.resistance) has a line for each, with its
 own measure, since 15 bodyweight reps and 8 with a kettlebell don't compare.
 
+Reps with a hold in each (a set with both reps and seconds, e.g. 3 bird dogs held 10 s) don't
+compare with straight reps either: an exercise done both ways has a "held" line beside the
+plain one, judged by the hold.
+
 By weight, each point also has an estimated one-rep max and the workout's volume, and one
 exercise's lines have a rep-max table: for each rep count you've done, the heaviest weight
 lifted for that many reps or more, from logged sets and maxes added by hand (rep_maxes).
@@ -152,10 +156,11 @@ def _line(
     unit: WeightUnit,
     rank: dict[uuid.UUID, int],
     manual: list[RepMax] | None = None,
+    held: bool = False,
 ) -> dict[str, Any]:
     """Weights are in [unit], the user's chosen unit, whatever they were entered in. [rank]
     is each band's place in its set. [manual] are maxes added by hand, given only when the
-    rep-max table is wanted."""
+    rep-max table is wanted. [held]: these are sets of reps with a hold in each."""
     all_sets = [s for _, sets in by_session.values() for s in sets]
     loaded = done_with == resistance.LOADED
     if loaded or manual and not all_sets:
@@ -198,6 +203,10 @@ def _line(
         if measure == "band":
             top = best_on_band(sets)
             point |= {"band_id": top.band_id, "reps": top.reps, "duration_s": top.duration_s}
+        if held and measure == "duration":
+            # The longest hold, with the most reps at it.
+            top = max(sets, key=lambda s: (s.duration_s or 0, s.reps or 0))
+            point |= {"reps": top.reps, "duration_s": top.duration_s}
         if measure == "weight" and not loaded:
             weighed = _weighed(sets)
             estimates = [
@@ -227,6 +236,7 @@ def _line(
         "measure": measure,
         "weight_unit": unit if measure == "weight" else None,
         "band_assists": measure == "band" and exercise.band_assists,
+        "held": held,
         "points": points,
     }
     if manual is not None and measure == "weight":
@@ -254,34 +264,48 @@ def _progress(
     manual: list[RepMax] | None = None,
 ) -> dict[str, Any]:
     """[manual]: maxes added by hand, given only when rep-max tables are wanted."""
-    if not exercise.resistances:  # one line, even if it once had a choice
-        merged: dict[uuid.UUID, tuple[Any, list[SetLog]]] = {}
-        for sessions in by_resistance.values():
-            for session_id, (started_at, sets) in sessions.items():
-                merged.setdefault(session_id, (started_at, []))[1].extend(sets)
-        merged = dict(sorted(merged.items(), key=lambda s: s[1][0]))
-        line = _line(exercise, None, merged, with_sets, unit, rank, manual)
-        return {"exercise_id": exercise.id, "name": exercise.name, **line}
     sessions_by: dict[str | None, dict] = defaultdict(dict)
     for done_with, sessions in by_resistance.items():
-        line_sessions = sessions_by[done_with or exercise.default_resistance]
+        # One line, even if it once had a choice.
+        key = None if not exercise.resistances else done_with or exercise.default_resistance
+        line_sessions = sessions_by[key]
         for session_id, (started_at, sets) in sessions.items():
             line_sessions.setdefault(session_id, (started_at, []))[1].extend(sets)
     manual_by: dict[str | None, list[RepMax]] = defaultdict(list)
     for m in manual or []:
-        manual_by[resistance.in_use(exercise, m.resistance, weight=True)].append(m)
+        key = resistance.in_use(exercise, m.resistance, weight=True)
+        manual_by[key if exercise.resistances else None].append(m)
+    # Each resistance's sets, straight and with a hold in each rep, as separate lines.
+    parts: list[tuple[str | None, bool, dict]] = []
+    for done_with in [*sessions_by, *(r for r in manual_by if r not in sessions_by)]:
+        plain: dict = {}
+        held: dict = {}
+        for session_id, (started_at, sets) in sorted(
+            sessions_by[done_with].items(), key=lambda s: s[1][0]
+        ):
+            for s in sets:
+                part = held if s.reps is not None and s.duration_s is not None else plain
+                part.setdefault(session_id, (started_at, []))[1].append(s)
+        if plain or not held:
+            parts.append((done_with, False, plain))
+        if held:
+            parts.append((done_with, True, held))
     lines = [
         _line(
             exercise,
             done_with,
-            dict(sorted(sessions_by[done_with].items(), key=lambda s: s[1][0])),
+            sessions,
             with_sets,
             unit,
             rank,
-            None if manual is None else manual_by[done_with],
+            None if manual is None or held else manual_by[done_with],
+            held=held,
         )
-        for done_with in [*sessions_by, *(r for r in manual_by if r not in sessions_by)]
+        for done_with, held, sessions in parts
     ]
+    if not exercise.resistances and len(lines) <= 1:
+        line = lines[0] if lines else _line(exercise, None, {}, with_sets, unit, rank, manual)
+        return {"exercise_id": exercise.id, "name": exercise.name, **line}
     lines = [line for line in lines if line["points"] or line.get("rep_maxes")]
     # Most recently used first; any with only maxes added by hand come last.
     used = [line for line in lines if line["points"]]

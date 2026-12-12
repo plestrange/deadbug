@@ -17,6 +17,7 @@ import '../sessions/session_repository.dart';
 import 'history.dart';
 import '../weights/bodyweight.dart';
 import '../providers.dart';
+import '../models/hold.dart';
 
 /// Fix a finished workout afterwards: when it was, what was logged in each
 /// round and side, and which exercises were done. Changes are kept on a copy
@@ -563,7 +564,7 @@ class _SetDialogState extends ConsumerState<_SetDialog> {
               ),
             if (e.tracksDuration)
               NumberRow(
-                label: 'Seconds',
+                label: holdField(withReps: e.tracksReps),
                 value: v.durationS?.toDouble(),
                 step: 5,
                 format: (n) => '${n.toInt()}',
