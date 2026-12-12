@@ -58,6 +58,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Timer? _ticker;
   final _cues = CuePlayer();
   String? _notified;
+  StreamSubscription<String>? _replaced;
 
   SessionRepository get _repo => ref.read(sessionRepositoryProvider);
 
@@ -68,6 +69,43 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _initCues();
     _load();
+    _replaced = _repo.replaced.listen((id) {
+      if (id == widget.id) _takeServerCopy();
+    });
+  }
+
+  /// Carried on, finished or deleted on another device: show the server's
+  /// copy, or leave if it's no longer unfinished.
+  Future<void> _takeServerCopy() async {
+    final session = await _repo.session(widget.id);
+    if (!mounted || _session == null) return;
+    _ticker?.cancel();
+    _ticker = null;
+    _timer?.dispose();
+    _timer = null;
+    _undos.clear();
+    _values = null;
+    _valuesFor = null;
+    final messenger = ScaffoldMessenger.of(context);
+    if (session == null || !session.isUnfinished) {
+      unawaited(letGo());
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            session == null
+                ? 'This workout was deleted on another device.'
+                : 'This workout was finished on another device.',
+          ),
+        ),
+      );
+      context.go(session == null ? '/workouts' : _backTo());
+      return;
+    }
+    setState(() => _session = session);
+    _startTimer(session);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Picked up where another device left off.')),
+    );
   }
 
   Future<void> _initCues() async {
@@ -89,6 +127,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   @override
   void dispose() {
+    _replaced?.cancel();
     _ticker?.cancel();
     _timer?.dispose();
     _cues.dispose();
@@ -282,7 +321,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           : formatLift(log.resistance, log.weight!, log.weightUnit!),
       band: log.bandId == null
           ? null
-          : ref.read(knownBandsProvider).label(log.bandId),
+          : ref.read(knownBandsProvider).fullLabel(log.bandId),
     ),
   ].join(' · ');
 
@@ -483,7 +522,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   @override
   Widget build(BuildContext context) {
     final session = _session;
-    if (session == null) {
+    // No timer for a moment while leaving a workout finished elsewhere.
+    if (session == null || _timer == null) {
       return Scaffold(
         appBar: AppBar(),
         body: Center(
@@ -764,7 +804,7 @@ class _StepView extends StatelessWidget {
     final upNext = phase != null && phase.isPause;
     // Before a new block: the whole block, not just its first exercise.
     final blockRest = phase?.kind == PhaseKind.blockRest;
-    // Getting ready for, or doing, a hold.
+    // Getting ready for, switching sides in, or doing, a hold.
     final working = phase != null && !phase.isPause;
     final timerPaused = timer.isPaused;
     // A running hold needs no numbers: the timer logs it.
@@ -788,7 +828,7 @@ class _StepView extends StatelessWidget {
       ),
       PhaseKind.hold => ('Done', Icons.check_rounded, timer.finishNow),
       PhaseKind.switchSides => (
-        step.side == null ? 'Start now' : 'Start ${step.side} side now',
+        step.side == null ? 'Start now' : 'Start ${step.side} side',
         Icons.play_arrow_rounded,
         timer.finishNow,
       ),
@@ -919,6 +959,9 @@ class _StepView extends StatelessWidget {
                         PhaseKind.getReady when timerPaused =>
                           'Paused · Get ready',
                         PhaseKind.getReady => 'Get ready',
+                        PhaseKind.switchSides when timerPaused =>
+                          'Paused · Switch sides',
+                        PhaseKind.switchSides => 'Switch sides',
                         _ when timerPaused => 'Paused · Hold',
                         _ => 'Hold',
                       },
@@ -991,7 +1034,7 @@ class _StepView extends StatelessWidget {
                         ),
                       ),
                   ],
-                  if (working && phase.kind == PhaseKind.getReady)
+                  if (working && phase.isLeadIn)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: Column(
@@ -1063,6 +1106,8 @@ class _StepView extends StatelessWidget {
                       ),
                       value: values.durationS?.toDouble(),
                       step: 5,
+                      // Like the weight: −5/+5, with −1/+1 inside.
+                      smallStep: 1,
                       format: (v) => '${v.toInt()}',
                       onChanged: (v) {
                         values.durationS = v?.toInt();
@@ -1721,7 +1766,7 @@ class _NextBlock extends ConsumerWidget {
           ? formatLift(e.resistance, e.weightTarget!, e.targetWeightUnit ?? '')
           : null,
       band: e.tracksBand && e.targetBandId != null
-          ? bands.label(e.targetBandId)
+          ? bands.fullLabel(e.targetBandId)
           : null,
     ),
   ].join(' · ');

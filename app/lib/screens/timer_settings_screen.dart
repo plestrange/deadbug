@@ -23,14 +23,8 @@ class _TimerSettingsScreenState extends ConsumerState<TimerSettingsScreen> {
     (
       'default_lead_in_s',
       'Get ready',
-      'Before a timed hold',
+      'Before a timed hold, and when switching sides',
       [0, 3, 5, 10, 15],
-    ),
-    (
-      'default_switch_sides_s',
-      'Switch sides',
-      'Between left and right',
-      [0, 2, 3, 5, 10],
     ),
     (
       'default_rest_after_exercise_s',

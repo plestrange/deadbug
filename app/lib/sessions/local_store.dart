@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +23,8 @@ class LocalStore {
   static const _bandsKey = 'bands';
   static const _historyKey = 'history';
   static const _noRunPlanDismissedKey = 'no_run_plan_dismissed';
+  static const _revisionsKey = 'session_revisions';
+  static const _deviceIdKey = 'device_id';
 
   Future<Map<String, dynamic>?> _read(String key) async {
     final text = await _prefs.getString(key);
@@ -113,6 +116,31 @@ class LocalStore {
 
   Future<void> saveOutbox(Map<String, OutboxEntry> outbox) =>
       _write(_outboxKey, outbox.map((id, e) => MapEntry(id, e.toJson())));
+
+  // Session id -> the server's revision this device last had
+
+  Future<Map<String, int>> revisions() async =>
+      ((await _read(_revisionsKey)) ?? {}).cast<String, int>();
+
+  Future<void> saveRevisions(Map<String, int> revisions) =>
+      _write(_revisionsKey, revisions);
+
+  /// This install's id, made the first time it's asked for.
+  Future<String> deviceId() async {
+    final known = await _prefs.getString(_deviceIdKey);
+    if (known != null) return known;
+    final made = newDeviceId();
+    await _prefs.setString(_deviceIdKey, made);
+    return made;
+  }
+}
+
+String newDeviceId() {
+  final r = Random.secure();
+  return List.generate(
+    16,
+    (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
 }
 
 /// A session waiting to upload. [revision] counts local changes, so an upload

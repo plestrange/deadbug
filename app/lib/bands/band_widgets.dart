@@ -28,11 +28,18 @@ class BandSwatch extends StatelessWidget {
   );
 }
 
-/// "● Green": a band's swatch and name.
+/// "● Green": a band's swatch and name; with [kind], "● Green mini loop".
 class BandLabel extends StatelessWidget {
-  const BandLabel(this.band, {super.key, this.style, this.size = 16});
+  const BandLabel(
+    this.band, {
+    super.key,
+    this.kind,
+    this.style,
+    this.size = 16,
+  });
 
   final Band band;
+  final BandKind? kind;
   final TextStyle? style;
   final double size;
 
@@ -43,7 +50,13 @@ class BandLabel extends StatelessWidget {
       BandSwatch(band.colour, size: size),
       SizedBox(width: size / 2),
       Flexible(
-        child: Text(band.label, style: style, overflow: TextOverflow.ellipsis),
+        child: Text(
+          kind == null
+              ? band.label
+              : '${band.label} ${kindSingular(kind!.name).toLowerCase()}',
+          style: style,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     ],
   );
@@ -91,7 +104,11 @@ class BandCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text('Band', style: text.titleMedium),
+                // Which bands to pick up: "Mini loops".
+                Text(
+                  bands.kind(kindId)?.name ?? 'Band',
+                  style: text.titleMedium,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(

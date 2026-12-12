@@ -81,6 +81,10 @@ void main() {
       expect(bands.label('t-red'), 'Red (long)');
       expect(bands.label('blue'), 'Blue'); // removed, still named
       expect(bands.label('unknown'), 'Band');
+      // Elsewhere a colour comes with its set.
+      expect(bands.fullLabel('green'), 'Green mini loop');
+      expect(bands.fullLabel('t-red'), 'Red (long) therapy band');
+      expect(bands.fullLabel('unknown'), 'Band');
       expect(bands.kindOf('t-red')?.name, 'Therapy bands');
       expect(bands.live.map((k) => k.name), ['Mini loops', 'Therapy bands']);
     });
@@ -124,7 +128,7 @@ void main() {
         bandId: 'green',
         completedAt: DateTime(2026, 12, 1),
       );
-      expect(describeSet(set, bands: bands), 'Left Green 12 reps');
+      expect(describeSet(set, bands: bands), 'Left Green mini loop 12 reps');
       expect(describeSet(set, withSide: false), 'Band 12 reps');
     });
 

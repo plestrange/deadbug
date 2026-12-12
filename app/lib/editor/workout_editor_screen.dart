@@ -600,7 +600,7 @@ class _BlockEditorState extends State<_BlockEditor> {
           ? formatLift(e.resistance, e.targetWeight!, e.targetWeightUnit!)
           : null,
       band: e.tracksBand && e.targetBandId != null
-          ? bands.label(e.targetBandId)
+          ? bands.fullLabel(e.targetBandId)
           : null,
     ),
     if (e.sides != 'both_together') sidesLabel(e.sides),

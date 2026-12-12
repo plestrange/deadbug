@@ -100,12 +100,14 @@ class PhaseColors extends ThemeExtension<PhaseColors> {
   final Color endedEarly;
 
   /// The full-screen colour for a phase, or null for the normal light screen
-  /// (no timer running, a rest or switching sides).
+  /// (no timer running, or a rest). Switching sides looks like getting ready.
   Color? screenFor(PhaseKind? kind, {bool timerPaused = false}) =>
       switch (kind) {
-        PhaseKind.hold || PhaseKind.getReady when timerPaused => paused,
+        PhaseKind.hold ||
+        PhaseKind.getReady ||
+        PhaseKind.switchSides when timerPaused => paused,
         PhaseKind.hold => hold,
-        PhaseKind.getReady => getReady,
+        PhaseKind.getReady || PhaseKind.switchSides => getReady,
         _ => null,
       };
 

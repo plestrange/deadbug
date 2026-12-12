@@ -1,3 +1,5 @@
+import 'package:deadbug/activities/activity.dart';
+import 'package:deadbug/history/history.dart';
 import 'package:deadbug/plan/plan.dart';
 import 'package:deadbug/plan/run_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -262,6 +264,54 @@ void main() {
       );
       expect(notice, isA<PlanEnded>());
       expect(notice!.plan.id, 'base');
+    });
+  });
+
+  group('totals and ticks', () {
+    test('distances to at most one decimal', () {
+      expect(shortDistance(3.5 * 1609.344, 'mi'), '3.5');
+      expect(shortDistance(4 * 1609.344, 'mi'), '4');
+      expect(shortDistance(5000, 'km'), '5');
+      expect(shortDistance(1234, 'km'), '1.2');
+    });
+
+    test('a week totals its runs by distance; the rest stand apart', () {
+      const mile = 1609.344;
+      final week = emptyWeek()
+        ..[0] = [
+          const Planned.cardio(PlanKind.running, targetDistanceM: 2 * mile),
+        ]
+        ..[3] = [
+          const Planned.cardio(PlanKind.running, targetDistanceM: 1.5 * mile),
+        ];
+      expect(weekTotals(week, 'mi'), ['3.5 mi']);
+      week[4] = [run30, ride45, const Planned.cardio(PlanKind.cycling)];
+      expect(weekTotals(week, 'mi'), ['3.5 mi', 'run 30 min', 'ride 45 min']);
+      expect(weekTotals(emptyWeek()..[1] = [run30], 'mi'), ['30 min']);
+      expect(weekTotals(emptyWeek()..[1] = [legs], 'mi'), isEmpty);
+    });
+
+    test('done runs and rides are ticked by sport, in order', () {
+      final s = withPlans([basePlan()]);
+      final thu = addDays(start, 11); // week 2: a run and a ride
+      ActivitySummary did(String sport) => ActivitySummary(
+        id: sport,
+        sport: sport,
+        startedAt: thu.add(const Duration(hours: 8)),
+        endedAt: thu.add(const Duration(hours: 9)),
+        durationS: 3600,
+      );
+      final items = [run30, ride45];
+      PlanDay on(List<ActivitySummary> done) => planDay(
+        s,
+        History(const [], activities: done),
+        thu,
+        today: addDays(thu, 1),
+      );
+      expect(doneOnDay(items, on([])), isEmpty);
+      expect(doneOnDay(items, on([did('running')])), {0});
+      expect(doneOnDay(items, on([did('cycling')])), {1});
+      expect(doneOnDay(items, on([did('running'), did('cycling')])), {0, 1});
     });
   });
 }

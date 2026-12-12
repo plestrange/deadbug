@@ -21,7 +21,20 @@ class FakeServer {
   /// Completes when an upload reaches the server (while it's being held).
   Completer<void> uploadArrived = Completer();
   final uploads = <String, Map<String, dynamic>>{};
+
+  /// Each session's save count and the device that saved last, as the API
+  /// keeps them.
+  final revisions = <String, int>{};
+  final savedBy = <String, String?>{};
   int templateFetches = 0;
+
+  /// Another device saves [session]: what this device will find on the server.
+  void savedElsewhere(Map<String, dynamic> session) {
+    final id = session['id'] as String;
+    uploads[id] = session;
+    revisions[id] = (revisions[id] ?? 0) + 1;
+    savedBy[id] = 'other device';
+  }
 
   late final api = ApiClient(
     baseUrl: 'http://api',
@@ -39,8 +52,42 @@ class FakeServer {
         if (refuseWith != null) {
           return http.Response('{"detail": "Refused"}', refuseWith!);
         }
-        uploads[path.split('/').last] = jsonDecode(request.body);
-        return http.Response(request.body, 200);
+        final id = path.split('/').last;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final base = body['base_revision'];
+        if (uploads.containsKey(id) &&
+            base != null &&
+            base != revisions[id] &&
+            body['device_id'] != savedBy[id]) {
+          return http.Response('{"detail": "Changed elsewhere"}', 412);
+        }
+        uploads[id] = body;
+        revisions[id] = (revisions[id] ?? 0) + 1;
+        savedBy[id] = body['device_id'];
+        return http.Response(
+          jsonEncode({...body, 'revision': revisions[id]}),
+          200,
+        );
+      }
+      if (request.method == 'GET' && path == '/sessions') {
+        return http.Response(
+          jsonEncode([
+            for (final MapEntry(key: id, value: s) in uploads.entries)
+              if (s['status'] == 'in_progress' || s['status'] == 'paused')
+                {'id': id, 'status': s['status'], 'revision': revisions[id]},
+          ]),
+          200,
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/resume')) {
+        final id = path.split('/')[2];
+        final s = uploads[id];
+        return s == null
+            ? http.Response('{"detail": "Session not found"}', 404)
+            : http.Response(
+                jsonEncode({...s, 'id': id, 'revision': revisions[id]}),
+                200,
+              );
       }
       if (request.method == 'DELETE' && path.startsWith('/sessions/')) {
         final removed = uploads.remove(path.split('/').last);
@@ -324,5 +371,133 @@ void main() {
     final session = await repo.start('w1');
     final again = Session.fromJson(session.toJson());
     expect(again.toJson(), session.toJson());
+  });
+
+  group('handing off between devices', () {
+    /// A workout started on another device, with round 1 logged.
+    Map<String, dynamic> startedElsewhere() {
+      final s = Session.start(FakeServer.template);
+      logRound(s, 1);
+      return s.toJson();
+    }
+
+    test('one started elsewhere is pulled in and can be resumed', () async {
+      final web = startedElsewhere();
+      server.savedElsewhere(web);
+      expect(await repo.pull(force: true), isTrue);
+      final here = await repo.unfinished();
+      expect(here.map((s) => s.id), [web['id']]);
+      expect(here.single.blocks.first.exercises.first.sets, hasLength(1));
+      // Nothing new: nothing changes.
+      expect(await repo.pull(force: true), isFalse);
+    });
+
+    test('carrying on builds on the server copy, and is taken', () async {
+      final web = startedElsewhere();
+      server.savedElsewhere(web);
+      await repo.pull(force: true);
+      final session = (await repo.unfinished()).single;
+      logRound(session, 2);
+      await repo.save(session);
+      await repo.sync();
+      expect(await repo.pending(), isEmpty);
+      expect(server.uploads[session.id]?['base_revision'], 1);
+      expect(server.revisions[session.id], 2);
+    });
+
+    test(
+      'a save from an older copy is refused, and the server copy taken',
+      () async {
+        final session = await repo.start('w1');
+        await repo.sync(); // revision 1
+        // The web carries on with round 1 and 2...
+        final web = Session.fromJson(session.toJson());
+        logRound(web, 1);
+        logRound(web, 2);
+        server.savedElsewhere(web.toJson());
+        // ...while this device, not knowing, logs something else.
+        final replaced = repo.replaced.first;
+        logRound(session, 1);
+        await repo.save(session);
+        await repo.sync();
+        expect(await replaced, session.id);
+        expect(await repo.pending(), isEmpty);
+        final here = await repo.session(session.id);
+        expect(here!.blocks.first.exercises.first.sets, hasLength(2));
+        // The web's sets were kept on the server.
+        expect(
+          server.uploads[session.id]!['blocks'][0]['exercises'][0]['sets'],
+          hasLength(2),
+        );
+      },
+    );
+
+    test(
+      'carried on elsewhere: a copy with nothing to upload is updated',
+      () async {
+        final session = await repo.start('w1');
+        await repo.sync();
+        final web = Session.fromJson(session.toJson());
+        logRound(web, 1);
+        server.savedElsewhere(web.toJson());
+        expect(await repo.pull(force: true), isTrue);
+        expect(
+          (await repo.session(session.id))!.blocks.first.exercises.first.sets,
+          hasLength(1),
+        );
+      },
+    );
+
+    test('changes here still to upload are left for the upload', () async {
+      final session = await repo.start('w1');
+      await repo.sync();
+      server.online = false;
+      logRound(session, 1);
+      await repo.save(session);
+      server.online = true;
+      // Pull before the upload: the pending change isn't overwritten here.
+      server.savedElsewhere(Session.fromJson(session.toJson()).toJson());
+      expect(await repo.pull(force: true), isFalse);
+      expect(
+        (await repo.session(session.id))!.blocks.first.exercises.first.sets,
+        hasLength(1),
+      );
+    });
+
+    test('finished elsewhere: no longer offered to resume', () async {
+      final session = await repo.start('w1');
+      await repo.sync();
+      final web = Session.fromJson(session.toJson())
+        ..status = 'completed'
+        ..endedAt = DateTime.now();
+      server.savedElsewhere(web.toJson());
+      expect(await repo.pull(force: true), isTrue);
+      expect(await repo.unfinished(), isEmpty);
+      expect((await repo.session(session.id))!.status, 'completed');
+    });
+
+    test('deleted elsewhere: removed here', () async {
+      final session = await repo.start('w1');
+      await repo.sync();
+      server.uploads.remove(session.id);
+      expect(await repo.pull(force: true), isTrue);
+      expect(await repo.session(session.id), isNull);
+    });
+
+    test('without signal, pulling changes nothing', () async {
+      final session = await repo.start('w1');
+      await repo.sync();
+      server.online = false;
+      expect(await repo.pull(force: true), isFalse);
+      expect(await repo.session(session.id), isNotNull);
+    });
+
+    test('pulls at most every 15 seconds unless forced', () async {
+      server.savedElsewhere(startedElsewhere());
+      expect(await repo.pull(force: true), isTrue);
+      server.savedElsewhere(startedElsewhere());
+      expect(await repo.pull(), isFalse); // too soon
+      expect(await repo.pull(force: true), isTrue);
+    });
   });
 }

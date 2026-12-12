@@ -12,6 +12,7 @@ import 'errors/error_log.dart';
 import 'errors/error_upload.dart';
 import 'history/history.dart' show checkToday, historyProvider;
 import 'router.dart';
+import 'sessions/session_repository.dart';
 import 'theme.dart';
 import 'theme_mode.dart';
 import 'timer/keep_alive.dart';
@@ -60,6 +61,10 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
   late final _lifecycle = AppLifecycleListener(
     onResume: () {
       checkToday(ref);
+      // A workout may have been started or carried on on another device.
+      ref.read(sessionRepositoryProvider).pull(force: true).then((changed) {
+        if (changed) ref.invalidate(unfinishedSessionsProvider);
+      });
       _import();
       uploadErrors(ref.read(apiClientProvider), errorLog);
     },

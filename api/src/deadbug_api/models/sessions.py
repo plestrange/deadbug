@@ -52,6 +52,11 @@ class Session(UUIDPk, Timestamps, Base):
     resume_round: Mapped[int | None]
     resume_side: Mapped[Side | None] = mapped_column(side)
     notes: Mapped[str | None] = mapped_column(Text)
+    # Counts saves, so a device carrying on from an older copy can be told to reload
+    # rather than overwrite what another device logged since.
+    revision: Mapped[int] = mapped_column(server_default="0")
+    # The device that saved last: a repeat of its own save is never stale.
+    device_id: Mapped[str | None] = mapped_column(Text)
 
 
 class SessionBlock(UUIDPk, Timestamps, Base):

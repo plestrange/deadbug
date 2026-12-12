@@ -8,6 +8,8 @@ def test_new_account_defaults(client: TestClient) -> None:
         "lb",
         30,
     )
+    # Get ready before a hold, and switching sides, which takes as long.
+    assert (me["default_lead_in_s"], me["default_switch_sides_s"]) == (10, 10)
 
 
 def test_rest_between_sets_defaults_to_two_and_a_half_minutes(client: TestClient) -> None:

@@ -175,7 +175,7 @@ class BlockExercise {
             ? null
             : showLift(resistance, targetWeight!, targetWeightUnit!, unit),
         band: tracksBand && targetBandId != null
-            ? (bands ?? Bands.empty).label(targetBandId)
+            ? (bands ?? Bands.empty).fullLabel(targetBandId)
             : null,
       ),
     ];
