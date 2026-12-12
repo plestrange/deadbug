@@ -1,17 +1,27 @@
-# Two Claude models review every pull request, side by side, when it opens and on each later
-# push: Opus 5.5 for depth, Sonnet 5.5 for a second model's view. Each leaves inline comments
-# on specific lines and one summary comment, all marked with its name, so agreement between
-# them stands out. A newer push cancels a review still running. Signs in with
+# Two Claude models review a pull request side by side: Opus 5.5 for depth, Sonnet 5.5 for
+# a second model's view. They run when a PR opens (or is reopened, or leaves draft), and
+# again whenever someone with write access comments "/review" on it; later pushes alone
+# don't trigger a review. Each leaves inline comments on specific lines and one summary
+# comment, all marked with its name, so agreement between them stands out. Signs in with
 # CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), so reviews count against the plan.
+#
+# A "/review" comment runs this file as it is on main, so changes to it take effect once
+# merged; a PR that changes it is skipped by the action until then.
 name: Claude review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
+    types: [opened, ready_for_review, reopened]
+  issue_comment:
+    types: [created]
 
 jobs:
   review:
-    if: github.event.pull_request.draft == false
+    if: |
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/review') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -21,16 +31,30 @@ jobs:
             name: Opus 5.5
           - model: claude-sonnet-5-5
             name: Sonnet 5.5
+    env:
+      PR: ${{ github.event.pull_request.number || github.event.issue.number }}
     concurrency:
-      group: claude-review-${{ github.event.pull_request.number }}-${{ matrix.model }}
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}-${{ matrix.model }}
       cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: write
+      issues: write
       id-token: write
     steps:
+      # A thumbs-up on the "/review" comment, so it's clear the review started.
+      - if: github.event_name == 'issue_comment' && matrix.model == 'claude-opus-5-5'
+        run: >-
+          gh api --silent -X POST
+          repos/${{ github.repository }}/issues/comments/${{ github.event.comment.id }}/reactions
+          -f content=+1
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # The PR's latest commit, whichever event started the review.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/pull/${{ env.PR }}/head
           fetch-depth: 1
 
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
@@ -38,11 +62,14 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.pull_request.number }}
+            PR NUMBER: ${{ env.PR }}
             YOUR NAME: ${{ matrix.name }}
 
-            Review this pull request. Another model reviews it at the same time; work on
-            your own and don't read or reply to its comments.
+            Review this pull request as it stands now. Another model reviews it at the same
+            time; work on your own and don't reply to its comments. If this is a repeat
+            review, the PR already has earlier review comments: don't repeat a point that
+            has been fixed or that is already made, and say in the summary which earlier
+            points still apply.
 
             deadbug is a one-person workout tracker: a Flutter app (app/, Riverpod and
             go_router; runs on an Android phone and on the web) and a FastAPI + SQLAlchemy +
