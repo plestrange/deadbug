@@ -5,12 +5,14 @@ import 'package:go_router/go_router.dart';
 import '../activities/health_connect.dart';
 import '../api/api_client.dart';
 import '../auth/auth.dart';
+import '../config.dart';
 import '../progress/progress.dart';
 import '../providers.dart';
 import '../theme_mode.dart';
 
 /// Who's signed in, the theme, units, timer settings, Health Connect, and
-/// signing out, at the top right of every tab. Dev builds have no sign-in.
+/// signing out, at the top right of every tab, with the build number at the
+/// bottom. Dev builds have no sign-in.
 class AccountMenu extends ConsumerWidget {
   const AccountMenu({super.key});
 
@@ -136,6 +138,8 @@ class AccountMenu extends ConsumerWidget {
           const PopupMenuDivider(),
           const PopupMenuItem(value: _signOut, child: Text('Sign out')),
         ],
+        const PopupMenuDivider(),
+        PopupMenuItem(enabled: false, child: Text(Config.buildLabel)),
       ],
     );
   }

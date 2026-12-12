@@ -156,6 +156,7 @@ jobs:
       - run: ./tool/deploy_web.sh
         env:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          APP_BUILD: ${{ github.run_number }}
 
   # Sends the checked APK to Firebase App Distribution; the phone's App Tester offers it.
   phone:
