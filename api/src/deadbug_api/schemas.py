@@ -573,6 +573,12 @@ class SessionIn(ApiModel):
     resume_side: Side | None = None
     notes: str | None = None
     blocks: list[SessionBlockIn] = []
+    base_revision: int | None = Field(
+        None,
+        description="The revision this device last had. If another device has saved since,"
+        " the save is refused with 412 and this device should reload the session.",
+    )
+    device_id: str | None = Field(None, max_length=64, description="Stays the same per install")
 
 
 class SetLogOut(SetLogIn):
@@ -592,6 +598,31 @@ class SessionBlockOut(SessionBlockIn):
 class SessionOut(SessionIn):
     id: uuid.UUID
     blocks: list[SessionBlockOut]
+    revision: int = Field(description="Goes up with every save")
+    base_revision: int | None = Field(None, exclude=True)
+    device_id: str | None = Field(None, exclude=True)
+
+
+class SessionExerciseResume(SessionExerciseOut):
+    lasts: dict[str, LastTime] = Field(
+        description="Before this session: your latest set with each resistance"
+    )
+    last: LastTime | None = Field(description="The one for the resistance in use")
+
+
+class SessionBlockResume(SessionBlockOut):
+    exercises: list[SessionExerciseResume]
+
+
+class SessionResume(SessionOut):
+    """A session to carry on with on another device: what the device that started it
+    kept from the template besides the session itself."""
+
+    default_weight_unit: WeightUnit
+    default_lead_in_s: int
+    default_switch_sides_s: int
+    default_rest_after_exercise_s: int
+    blocks: list[SessionBlockResume]
 
 
 class SessionSummary(ApiModel):
@@ -601,6 +632,7 @@ class SessionSummary(ApiModel):
     status: SessionStatus
     started_at: datetime
     ended_at: datetime | None
+    revision: int
     exercise_count: int = Field(description="Not counting swapped-out exercises")
     exercises_done: int
     rounds_planned: int = Field(

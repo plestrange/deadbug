@@ -12,7 +12,7 @@ from deadbug_api.models.enums import SessionExerciseStatus, SessionStatus, Sides
 
 router = APIRouter(tags=["sessions"])
 
-SUMMARY_FIELDS = ("id", "workout_id", "name", "status", "started_at", "ended_at")
+SUMMARY_FIELDS = ("id", "workout_id", "name", "status", "started_at", "ended_at", "revision")
 
 
 @router.get("/workouts/{workout_id}/session-template")
@@ -117,6 +117,12 @@ def get_session(db: Db, user: CurrentUser, session_id: uuid.UUID) -> schemas.Ses
     return sessions.session_out(db, sessions.get_session(db, user, session_id))
 
 
+@router.get("/sessions/{session_id}/resume")
+def resume_session(db: Db, user: CurrentUser, session_id: uuid.UUID) -> schemas.SessionResume:
+    """The session with what a device needs to carry on with it, as if it had started it."""
+    return sessions.session_resume(db, user, sessions.get_session(db, user, session_id))
+
+
 @router.put("/sessions/{session_id}")
 def save_session(
     db: Db, user: CurrentUser, session_id: uuid.UUID, body: schemas.SessionIn
@@ -125,6 +131,8 @@ def save_session(
 
     Safe to repeat: the same snapshot saved twice changes nothing. Rows left out of the
     snapshot are deleted. Saving a session as in_progress pauses any other running one.
+    With base_revision, a save from a device that hasn't seen another device's later
+    save is refused with 412.
     """
     return sessions.session_out(db, sessions.save_session(db, user, session_id, body))
 

@@ -94,8 +94,11 @@ def of_set() -> ColumnElement[str | None]:
     return case((kind.in_(_NOW_LOADED) & loaded, LOADED), else_=kind)
 
 
-def last_sets(db: DbSession, user: User) -> dict[uuid.UUID, dict[str, dict[str, Any]]]:
-    """Your most recent live set of each exercise with each resistance ("" without one)."""
+def last_sets(
+    db: DbSession, user: User, excluding: uuid.UUID | None = None
+) -> dict[uuid.UUID, dict[str, dict[str, Any]]]:
+    """Your most recent live set of each exercise with each resistance ("" without one),
+    leaving out the session [excluding] if given."""
     kind = of_set().label("resistance")
     exercise = shown_id.label("shown_id")
     latest = (
@@ -117,6 +120,7 @@ def last_sets(db: DbSession, user: User) -> dict[uuid.UUID, dict[str, dict[str, 
             SessionBlock.deleted_at.is_(None),
             SessionExercise.deleted_at.is_(None),
             SetLog.deleted_at.is_(None),
+            *([Session.id != excluding] if excluding is not None else []),
         )
         .subquery()
     )

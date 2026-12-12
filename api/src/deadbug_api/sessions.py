@@ -241,6 +241,15 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
     session = db.get(Session, session_id)
     if session is not None and (session.user_id != user.id or session.deleted_at is not None):
         raise _Conflict("This session ID is already in use")
+    if (
+        session is not None
+        and body.base_revision is not None
+        and body.base_revision != session.revision
+        and (body.device_id is None or body.device_id != session.device_id)
+    ):
+        raise HTTPException(
+            status.HTTP_412_PRECONDITION_FAILED, "This workout was changed on another device"
+        )
     if body.workout_id is not None:
         plans.get_workout(db, user, body.workout_id)  # any version of your own
     _check_exercises(db, user, body)
@@ -262,6 +271,8 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
         db.add(session)
     for f in SESSION_FIELDS:
         setattr(session, f, getattr(body, f))
+    session.revision = (session.revision or 0) + 1
+    session.device_id = body.device_id
     session.resume_session_exercise_id = None  # set below, once the exercises exist
     db.flush()
 
@@ -453,6 +464,7 @@ def session_out(db: DbSession, session: Session) -> schemas.SessionOut:
     return schemas.SessionOut.model_validate(
         {
             "id": session.id,
+            "revision": session.revision,
             "resume_session_exercise_id": session.resume_session_exercise_id,
             **{f: getattr(session, f) for f in SESSION_FIELDS},
             "blocks": [
@@ -490,5 +502,27 @@ def session_out(db: DbSession, session: Session) -> schemas.SessionOut:
                 }
                 for b in ordered(rows[SessionBlock].values(), "position", "created_at")
             ],
+        }
+    )
+
+
+def session_resume(db: DbSession, user: User, session: Session) -> schemas.SessionResume:
+    """The session plus what its template brought: timer defaults, and last time for each
+    exercise from before this session, so the hints don't count its own sets."""
+    out = session_out(db, session).model_dump()
+    lasts = resistance.last_sets(db, user, excluding=session.id)
+    for block in out["blocks"]:
+        for exercise in block["exercises"]:
+            mine = lasts.get(exercise["exercise_id"], {})
+            exercise["lasts"] = mine
+            exercise["last"] = mine.get(exercise["resistance"] or "")
+    return schemas.SessionResume.model_validate(
+        {
+            **out,
+            "revision": session.revision,
+            "default_weight_unit": user.default_weight_unit,
+            "default_lead_in_s": user.default_lead_in_s,
+            "default_switch_sides_s": user.default_switch_sides_s,
+            "default_rest_after_exercise_s": user.default_rest_after_exercise_s,
         }
     )

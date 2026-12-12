@@ -221,6 +221,8 @@ def test_uploading_the_same_snapshot_twice_changes_nothing(
         db.scalar(select(func.count(SessionExercise.id))),
     )
     second = put(client, session_id, body).json()
+    # Only the save count moves.
+    assert second.pop("revision") == first.pop("revision") + 1
     assert second == first
     assert counts == (
         db.scalar(select(func.count(SetLog.id))),
@@ -482,3 +484,85 @@ def test_last_time_ignores_deleted_sessions(client: TestClient, pt: dict[str, An
     put(client, session_id, body)
     client.delete(f"/sessions/{session_id}")
     assert template(client, pt)["blocks"][0]["exercises"][1]["last"] is None
+
+
+# Carrying on with a session on another device
+
+
+def test_each_save_counts_a_revision(client: TestClient, pt: dict[str, Any]) -> None:
+    body = start(template(client, pt))
+    session_id = new_id()
+    assert put(client, session_id, body).json()["revision"] == 1
+    assert put(client, session_id, {**body, "base_revision": 1}).json()["revision"] == 2
+    listed = client.get("/sessions", params={"finished": False}).json()
+    assert [(s["id"], s["revision"]) for s in listed] == [(session_id, 2)]
+
+
+def test_a_save_from_an_older_copy_is_refused(client: TestClient, pt: dict[str, Any]) -> None:
+    body = start(template(client, pt))
+    session_id = new_id()
+    put(client, session_id, {**body, "device_id": "web"})  # revision 1
+    phone = {**body, "device_id": "phone", "base_revision": 1}
+    log(phone["blocks"][0]["exercises"][0], 1, "left", reps=12)
+    assert put(client, session_id, phone).json()["revision"] == 2
+
+    # The web still has revision 1: it mustn't wipe the phone's set.
+    stale = put(client, session_id, {**body, "device_id": "web", "base_revision": 1})
+    assert stale.status_code == 412
+    sets = client.get(f"/sessions/{session_id}").json()["blocks"][0]["exercises"][0]["sets"]
+    assert len(sets) == 1
+
+
+def test_a_repeated_save_from_the_same_device_is_not_stale(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    # The answer to a save was lost, so the phone sends it again from the same base.
+    body = {**start(template(client, pt)), "device_id": "phone"}
+    session_id = new_id()
+    put(client, session_id, body)
+    put(client, session_id, {**body, "base_revision": 1})
+    again = put(client, session_id, {**body, "base_revision": 1})
+    assert again.status_code == 200
+    assert again.json()["revision"] == 3
+
+
+def test_a_save_without_a_base_revision_is_always_taken(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    # Apps from before revisions.
+    body = start(template(client, pt))
+    session_id = new_id()
+    put(client, session_id, {**body, "device_id": "web"})
+    put(client, session_id, {**body, "device_id": "web", "base_revision": 1})
+    assert put(client, session_id, body).status_code == 200
+
+
+def test_resume_brings_what_the_template_did(client: TestClient, pt: dict[str, Any]) -> None:
+    earlier = start(template(client, pt), status="completed")
+    log(earlier["blocks"][0]["exercises"][1], 1, reps=8, weight=40, weight_unit="lb")
+    put(client, new_id(), earlier)
+
+    body = start(template(client, pt))
+    log(body["blocks"][0]["exercises"][1], 1, reps=10, weight=45, weight_unit="lb")
+    session_id = new_id()
+    put(client, session_id, body)
+
+    got = client.get(f"/sessions/{session_id}/resume").json()
+    assert got["revision"] == 1
+    assert got["default_weight_unit"] == "lb"
+    assert {"default_lead_in_s", "default_rest_after_exercise_s"} <= got.keys()
+    assert "base_revision" not in got
+    squat = got["blocks"][0]["exercises"][1]
+    assert len(squat["sets"]) == 1
+    # Last time is the earlier workout, not this one's own set.
+    assert (squat["last"]["reps"], squat["last"]["weight"]) == (8, 40.0)
+    assert squat["last"] in squat["lasts"].values()
+
+
+def test_resume_of_someone_elses_or_a_deleted_session_is_not_found(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    session_id = new_id()
+    put(client, session_id, start(template(client, pt)))
+    client.delete(f"/sessions/{session_id}")
+    assert client.get(f"/sessions/{session_id}/resume").status_code == 404
