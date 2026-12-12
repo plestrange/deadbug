@@ -125,7 +125,7 @@ void main() {
         block('Legs', 'circuit', 2, [band_fixtures.banded('Monster walk')]),
       ],
     );
-    expect(find.text('Band'), findsOneWidget);
+    expect(find.text('Mini loops'), findsOneWidget);
     expect(find.text('Yellow'), findsOneWidget);
     await tester.tap(find.byTooltip('Heavier'));
     await tester.pumpAndSettle();
@@ -134,7 +134,10 @@ void main() {
     await tester.pumpAndSettle();
     final saved = await stored();
     expect(saved.blocks.first.exercises.first.sets.single.bandId, 'green');
-    expect(find.text('Undo Monster walk · 12 reps · Green'), findsOneWidget);
+    expect(
+      find.text('Undo Monster walk · 12 reps · Green mini loop'),
+      findsOneWidget,
+    );
     // Round 2 carries on with green.
     expect(find.text('Green'), findsOneWidget);
   });

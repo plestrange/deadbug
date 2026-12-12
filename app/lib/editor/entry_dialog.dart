@@ -136,7 +136,10 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
       title: const Text('Target band'),
       subtitle: band == null
           ? const Text('None: starts at last time\'s')
-          : Align(alignment: Alignment.centerLeft, child: BandLabel(band)),
+          : Align(
+              alignment: Alignment.centerLeft,
+              child: BandLabel(band, kind: bands.kindOf(_targetBand)),
+            ),
       trailing: const Icon(Icons.chevron_right),
       onTap: () async {
         final kind = await bandKindFor(context, bands, kindId: _bandKindId);
@@ -147,7 +150,7 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
           bands.kind(kind),
           current: _targetBand,
           allowNone: true,
-          title: 'Target band',
+          title: 'Target band: ${bands.kind(kind)?.name ?? 'Band'}',
         );
         if (picked == null) return;
         setState(() => _targetBand = picked.isEmpty ? null : picked);

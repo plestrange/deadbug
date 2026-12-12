@@ -321,7 +321,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           : formatLift(log.resistance, log.weight!, log.weightUnit!),
       band: log.bandId == null
           ? null
-          : ref.read(knownBandsProvider).label(log.bandId),
+          : ref.read(knownBandsProvider).fullLabel(log.bandId),
     ),
   ].join(' · ');
 
@@ -1761,7 +1761,7 @@ class _NextBlock extends ConsumerWidget {
           ? formatLift(e.resistance, e.weightTarget!, e.targetWeightUnit ?? '')
           : null,
       band: e.tracksBand && e.targetBandId != null
-          ? bands.label(e.targetBandId)
+          ? bands.fullLabel(e.targetBandId)
           : null,
     ),
   ].join(' · ');

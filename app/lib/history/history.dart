@@ -348,7 +348,7 @@ String describeSet(
       'right' => 'Right',
       _ => null,
     },
-  if (s.bandId != null) (bands ?? Bands.empty).label(s.bandId),
+  if (s.bandId != null) (bands ?? Bands.empty).fullLabel(s.bandId),
   if (s.reps != null) '${s.reps} reps',
   if (s.durationS != null) '${s.durationS} s',
   if (s.weight != null)

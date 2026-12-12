@@ -33,6 +33,14 @@ const bandColours = <String, Color>{
 String capitalised(String s) =>
     s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
+/// One of a set: "Mini loops" → "Mini loop".
+String kindSingular(String name) {
+  final n = name.trim();
+  return n.length > 1 && n.endsWith('s') && !n.endsWith('ss')
+      ? n.substring(0, n.length - 1)
+      : n;
+}
+
 class Band {
   Band({
     required this.id,
@@ -134,8 +142,18 @@ class Bands {
 
   BandKind? kind(String? id) => kinds.where((k) => k.id == id).firstOrNull;
 
-  /// "Green", or "Band" for one this phone doesn't know yet.
+  /// "Green", or "Band" for one this phone doesn't know yet. Only where the
+  /// set is already shown; elsewhere use [fullLabel].
   String label(String? id) => band(id)?.label ?? 'Band';
+
+  /// "Green mini loop", "Red (long) therapy band": the colour with its set,
+  /// since a colour alone doesn't say which band to pick up.
+  String fullLabel(String? id) {
+    final entry = id == null ? null : _byId[id];
+    if (entry == null) return 'Band';
+    final (kind, band) = entry;
+    return '${band.label} ${kindSingular(kind.name).toLowerCase()}'.trim();
+  }
 
   /// The band one step lighter ([by] −1) or heavier (+1) within its set, or
   /// null at the end. A removed band steps to its nearest live neighbour.
