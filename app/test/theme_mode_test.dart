@@ -57,4 +57,20 @@ void main() {
     expect(shown(), Brightness.light);
     expect(await tester.runAsync(loadThemeMode), ThemeMode.light);
   });
+
+  testWidgets('the menu ends with the build number', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          workoutsProvider.overrideWith((ref) => Stream.value([])),
+          unfinishedSessionsProvider.overrideWith((ref) => []),
+        ],
+        child: const MaterialApp(home: WorkoutsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Local build'), findsOneWidget); // no APP_BUILD in tests
+  });
 }

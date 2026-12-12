@@ -13,6 +13,10 @@ class Config {
   /// local builds.
   static const appBuild = String.fromEnvironment('APP_BUILD');
 
+  /// "Build 214", matching the run number on GitHub Actions, or "Local build".
+  static String get buildLabel =>
+      appBuild.isEmpty ? 'Local build' : 'Build $appBuild';
+
   /// Development login, for a local API: sent instead of a sign-in token when Firebase
   /// isn't configured.
   static const devApiKey = String.fromEnvironment('DEV_API_KEY');
