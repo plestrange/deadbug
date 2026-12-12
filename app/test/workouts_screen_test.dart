@@ -224,7 +224,7 @@ void main() {
     expect(find.text('Core strength'), findsOneWidget);
     expect(find.text('Circuit × 3'), findsOneWidget);
     expect(find.text('10–12 reps'), findsOneWidget);
-    expect(find.text('30 s · each side'), findsOneWidget);
+    expect(find.text('30 s hold · each side'), findsOneWidget);
     expect(find.text('In Morning PT, Lower back PT'), findsOneWidget);
     expect(find.text('Straight sets × 2'), findsOneWidget);
     expect(find.text('No target'), findsOneWidget);

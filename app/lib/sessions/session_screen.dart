@@ -31,6 +31,7 @@ import 'session_repository.dart';
 import '../weights/plate_line.dart';
 import '../weights/weights.dart';
 import '../weights/bodyweight.dart';
+import '../models/hold.dart';
 
 /// The guided workout screen: one step at a time, with a big Done button.
 class SessionScreen extends ConsumerStatefulWidget {
@@ -313,7 +314,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     step.exercise.exerciseName +
         (bothSides ? ' (each side)' : _sideText(log.side)),
     if (log.reps != null) '${log.reps} reps',
-    if (log.durationS != null) '${log.durationS} s',
+    if (log.durationS case final s?) holdDone(s, withReps: log.reps != null),
     ?loadLabel(
       log.resistance,
       weight: log.weight == null
@@ -1095,7 +1096,7 @@ class _StepView extends StatelessWidget {
                     ),
                   if (showNumbers && !hold && e.tracksDuration)
                     NumberCard(
-                      label: 'Seconds',
+                      label: holdField(withReps: e.tracksReps),
                       hint: _hint(
                         e.targetDurationS == null
                             ? null
@@ -1758,7 +1759,7 @@ class _NextBlock extends ConsumerWidget {
           ? '${e.targetReps}–${e.targetRepsMax} reps'
           : '${e.targetReps} reps',
     if (e.tracksDuration && e.targetDurationS != null)
-      '${e.targetDurationS} s hold',
+      holdTarget(e.targetDurationS!, withReps: e.tracksReps),
     if (e.sides != 'both_together') sidesLabel(e.sides).toLowerCase(),
     ?loadLabel(
       e.resistance,

@@ -286,3 +286,47 @@ def test_rep_maxes_per_resistance(client: TestClient, ex: dict[str, Exercise]) -
     detail = client.get(f"/progress/{squat.id}").json()
     by = {line["resistance"]: maxes(line) for line in detail["lines"]}
     assert by == {"dumbbell": [(8, 40)], "kettlebell": [(5, 53)]}
+
+
+# Reps with a hold in each
+
+
+def test_reps_and_reps_with_a_hold_are_separate_lines(
+    client: TestClient, ex: dict[str, Exercise]
+) -> None:
+    clamshell = ex["clamshell"]
+    workout(client, 0, (clamshell, [{"reps": 12}, {"reps": 12}]))
+    workout(client, 1, (clamshell, [{"reps": 3, "duration_s": 10}, {"reps": 4, "duration_s": 8}]))
+    workout(client, 2, (clamshell, [{"reps": 3, "duration_s": 12}]))
+    progress = {p["name"]: p for p in client.get("/progress").json()}["Clamshell"]
+    lines = {line["held"]: line for line in progress["lines"]}
+    assert lines[False]["measure"] == "reps"
+    assert values(lines[False]) == [12]
+    # Held: judged by the hold, with the reps done at it.
+    assert lines[True]["measure"] == "duration"
+    assert values(lines[True]) == [10, 12]
+    assert [(p["reps"], p["duration_s"]) for p in lines[True]["points"]] == [(3, 10), (3, 12)]
+    # The most recent first, repeated at the top.
+    assert progress["held"] is True
+    assert [line["held"] for line in progress["lines"]] == [True, False]
+
+
+def test_done_one_way_only_is_one_line(client: TestClient, ex: dict[str, Exercise]) -> None:
+    workout(client, 0, (ex["clamshell"], [{"reps": 3, "duration_s": 10}]))
+    workout(client, 0, (ex["plank"], [{"duration_s": 30}]))
+    progress = {p["name"]: p for p in client.get("/progress").json()}
+    assert progress["Clamshell"]["held"] is True
+    assert progress["Clamshell"].get("lines", []) == []
+    # A plain hold has no reps: not held, judged by the hold as before.
+    assert (progress["Side plank"]["held"], progress["Side plank"]["measure"]) == (
+        False,
+        "duration",
+    )
+
+
+def test_one_exercises_detail_splits_too(client: TestClient, ex: dict[str, Exercise]) -> None:
+    clamshell = ex["clamshell"]
+    workout(client, 0, (clamshell, [{"reps": 12}]))
+    workout(client, 1, (clamshell, [{"reps": 3, "duration_s": 10}]))
+    detail = client.get(f"/progress/{clamshell.id}").json()
+    assert sorted(len(line["points"][0]["sets"]) for line in detail["lines"]) == [1, 1]

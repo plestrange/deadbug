@@ -201,14 +201,15 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
                   ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Timed hold'),
+                  // With reps, the seconds are a hold in each one.
+                  title: Text(_reps ? 'Hold each rep' : 'Timed hold'),
                   value: _duration,
                   onChanged: (v) => setState(() => _duration = v!),
                 ),
                 if (_duration)
                   _number(
                     _targetDuration,
-                    'Seconds',
+                    _reps ? 'Seconds each rep' : 'Seconds',
                     check: (seconds) =>
                         widget.needsHoldTime && !_reps && (seconds ?? 0) == 0
                         ? 'Needed for the timer'

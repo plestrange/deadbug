@@ -1,4 +1,5 @@
 import '../bands/bands.dart';
+import 'hold.dart';
 import '../editor/draft.dart' show showLift;
 import 'folder.dart';
 import 'resistance.dart';
@@ -157,7 +158,7 @@ class BlockExercise {
   final String? resistance;
   final String? notes;
 
-  /// e.g. "10–15 reps", "30 s", "8 reps · 20 s"
+  /// e.g. "10–15 reps", "30 s hold", "3 reps · hold each rep 10 s"
   String get targetLabel => targetLabelIn(null);
 
   /// The target with its weight shown in [unit], when given, and its band
@@ -168,7 +169,8 @@ class BlockExercise {
         targetRepsMax != null
             ? '$targetReps–$targetRepsMax reps'
             : '$targetReps reps',
-      if (targetDurationS != null) '$targetDurationS s',
+      if (targetDurationS case final s?)
+        holdTarget(s, withReps: targetReps != null),
       ?loadLabel(
         resistance,
         weight: targetWeight == null

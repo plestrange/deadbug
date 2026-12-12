@@ -1,6 +1,9 @@
+
 import 'dart:convert';
 
 import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/bands/bands.dart';
+import 'package:deadbug/models/hold.dart';
 import 'package:deadbug/progress/exercise_progress_screen.dart';
 import 'package:deadbug/progress/progress.dart';
 import 'package:deadbug/progress/progress_screen.dart';
@@ -116,6 +119,58 @@ Future<void> show(
 }
 
 void main() {
+  group('reps with a hold in each', () {
+    ExerciseProgress line({
+      bool held = false,
+      String measure = 'reps',
+      String? resistance,
+    }) => ExerciseProgress.fromJson({
+      'exercise_id': 'e1',
+      'name': 'Bird dog',
+      'measure': measure,
+      'resistance': resistance,
+      'held': held,
+      'points': [
+        {
+          'session_id': 's1',
+          'started_at': '2026-12-10T10:00:00Z',
+          'value': 10,
+          'reps': 3,
+          'duration_s': 10,
+        },
+      ],
+    });
+
+    test('lines are named by whether each rep was held', () {
+      expect(line(held: true, measure: 'duration').lineName, 'Hold each rep');
+      expect(line().lineName, 'Reps');
+      expect(
+        line(
+          held: true,
+          measure: 'duration',
+          resistance: 'bodyweight',
+        ).lineName,
+        'Bodyweight, hold each rep',
+      );
+      expect(
+        line(measure: 'weight', resistance: 'kettlebell').lineName,
+        'Kettlebell',
+      );
+    });
+
+    test('a held workout shows its hold and the reps at it', () {
+      final held = line(held: true, measure: 'duration');
+      expect(held.show(held.points.single, Bands.empty), '10 s × 3');
+    });
+
+    test('hold wording', () {
+      expect(holdTarget(10, withReps: true), 'hold each rep 10 s');
+      expect(holdTarget(30, withReps: false), '30 s hold');
+      expect(holdDone(10, withReps: true), '(10 s each)');
+      expect(holdField(withReps: true), 'Hold each rep');
+    });
+  });
+
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();

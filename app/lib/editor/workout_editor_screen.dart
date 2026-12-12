@@ -10,6 +10,7 @@ import '../folders/folders.dart';
 import '../models/exercise.dart';
 import '../models/resistance.dart';
 import '../providers.dart';
+import '../models/hold.dart';
 import 'draft.dart';
 import 'entry_dialog.dart';
 import 'pickers.dart';
@@ -593,7 +594,8 @@ class _BlockEditorState extends State<_BlockEditor> {
       e.targetRepsMax != null
           ? '${e.targetReps}–${e.targetRepsMax} reps'
           : '${e.targetReps} reps',
-    if (e.tracksDuration && e.targetDurationS != null) '${e.targetDurationS} s',
+    if (e.tracksDuration && e.targetDurationS != null)
+      holdTarget(e.targetDurationS!, withReps: e.tracksReps),
     ?loadLabel(
       e.resistance,
       weight: e.tracksWeight && e.targetWeight != null

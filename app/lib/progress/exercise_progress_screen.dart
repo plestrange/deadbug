@@ -222,7 +222,7 @@ class _LineSummary extends StatelessWidget {
             ),
             const SizedBox(width: 8),
           ],
-          Text(line.resistanceName ?? 'Other', style: text.titleMedium),
+          Text(line.lineName ?? 'Other', style: text.titleMedium),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -431,7 +431,7 @@ class ProgressChart extends StatelessWidget {
             getTooltipItems: (touched) => [
               for (final t in touched)
                 LineTooltipItem(
-                  '${lines.length > 1 ? '${lines[t.barIndex].resistanceName} ' : ''}'
+                  '${lines.length > 1 ? '${lines[t.barIndex].lineName} ' : ''}'
                   '${lines[t.barIndex].show(lines[t.barIndex].points[t.spotIndex], known)}\n'
                   '${l10n.formatShortMonthDay(lines[t.barIndex].points[t.spotIndex].startedAt.toLocal())}',
                   TextStyle(color: colors.onInverseSurface),
