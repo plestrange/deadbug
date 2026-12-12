@@ -17,30 +17,39 @@ class CantStart implements Exception {
   String toString() => message;
 }
 
-/// Sessions on the phone: every change is saved locally first, then uploaded
-/// from the outbox when there's signal. Only the phone edits a session, so an
-/// upload never conflicts with anything; it just has to arrive.
+/// Sessions on this device: every change is saved locally first, then
+/// uploaded from the outbox when there's signal.
+///
+/// A workout can be handed between devices (started on the web, carried on
+/// on the phone), one device at a time. Each upload says which server
+/// revision it builds on; if another device saved since, the server refuses
+/// it and this device takes the server's copy instead. [pull] brings in
+/// workouts started, carried on or finished elsewhere.
 class SessionRepository {
   SessionRepository(this._api, this._store);
 
   final ApiClient _api;
   final LocalStore _store;
   final _uploaded = StreamController<String>.broadcast();
+  final _replaced = StreamController<String>.broadcast();
   Future<void>? _syncing;
   bool _syncAgain = false;
-  Future<void> _outboxTurn = Future.value();
+  Future<void> _turn = Future.value();
 
-  /// Change the outbox one caller at a time, so a save during an upload can't
-  /// be lost between another caller's read and write.
-  Future<void> _changeOutbox(void Function(Map<String, OutboxEntry>) change) {
-    final turn = _outboxTurn.then((_) async {
-      final outbox = await _store.outbox();
-      change(outbox);
-      await _store.saveOutbox(outbox);
-    });
-    _outboxTurn = turn.catchError((_) {});
+  /// Run [body] one caller at a time, so a save during an upload or a pull
+  /// can't be lost between another caller's read and write.
+  Future<void> _locked(Future<void> Function() body) {
+    final turn = _turn.then((_) => body());
+    _turn = turn.catchError((_) {});
     return turn;
   }
+
+  Future<void> _changeOutbox(void Function(Map<String, OutboxEntry>) change) =>
+      _locked(() async {
+        final outbox = await _store.outbox();
+        change(outbox);
+        await _store.saveOutbox(outbox);
+      });
 
   // Starting
 
@@ -222,9 +231,22 @@ class SessionRepository {
         continue;
       }
       try {
-        await _api.put('/sessions/$id', json);
-        await _finish(id, entry.revision);
+        final saved = await _api.put('/sessions/$id', {
+          ...json,
+          'base_revision': (await _store.revisions())[id],
+          'device_id': await _store.deviceId(),
+        });
+        await _finish(
+          id,
+          entry.revision,
+          serverRevision: saved is Map ? saved['revision'] as int? : null,
+        );
       } on ApiException catch (e) {
+        // Carried on with on another device since: take its copy.
+        if (e.statusCode == 412) {
+          await _reload(id);
+          continue;
+        }
         // Refused: the session itself is invalid, so retrying won't help.
         if (e.statusCode == 409 || e.statusCode == 422) {
           await _finish(id, entry.revision, error: e.message);
@@ -236,17 +258,118 @@ class SessionRepository {
   }
 
   /// Clear the entry, or record the server's refusal, unless the session
-  /// changed again during the upload.
-  Future<void> _finish(String id, int revision, {String? error}) =>
-      _changeOutbox((outbox) {
-        if (outbox[id]?.revision != revision) return;
-        if (error == null) {
-          outbox.remove(id);
-          _uploaded.add(id);
-        } else {
-          outbox[id] = OutboxEntry(revision: revision, error: error);
-        }
-      });
+  /// changed again during the upload. The server's new revision is kept
+  /// either way: the next upload builds on it.
+  Future<void> _finish(
+    String id,
+    int revision, {
+    String? error,
+    int? serverRevision,
+  }) => _locked(() async {
+    if (serverRevision != null) {
+      final revisions = await _store.revisions();
+      revisions[id] = serverRevision;
+      await _store.saveRevisions(revisions);
+    }
+    final outbox = await _store.outbox();
+    if (outbox[id]?.revision != revision) return;
+    if (error == null) {
+      outbox.remove(id);
+      _uploaded.add(id);
+    } else {
+      outbox[id] = OutboxEntry(revision: revision, error: error);
+    }
+    await _store.saveOutbox(outbox);
+  });
+
+  // Other devices
+
+  DateTime? _lastPull;
+  Future<bool>? _pulling;
+
+  /// Bring in unfinished workouts from the server: ones started or carried on
+  /// on another device, and ones finished or deleted there. A session with
+  /// changes here still to upload is left alone. True if anything changed.
+  /// At most every 15 seconds unless [force]d; quietly does nothing offline.
+  Future<bool> pull({bool force = false}) {
+    if (_pulling != null) return _pulling!;
+    final now = DateTime.now();
+    if (!force &&
+        _lastPull != null &&
+        now.difference(_lastPull!) < const Duration(seconds: 15)) {
+      return Future.value(false);
+    }
+    _lastPull = now;
+    return _pulling = _pull().whenComplete(() => _pulling = null);
+  }
+
+  Future<bool> _pull() async {
+    final List<dynamic> listed;
+    try {
+      listed = await _api.get(
+        '/sessions',
+        query: {'finished': 'false', 'limit': '50'},
+      ) as List<dynamic>;
+    } on ApiException {
+      return false;
+    }
+    final onServer = {
+      for (final s in listed) s['id'] as String: s['revision'] as int?,
+    };
+    final outbox = await _store.outbox();
+    final revisions = await _store.revisions();
+    var changed = false;
+    for (final MapEntry(key: id, value: revision) in onServer.entries) {
+      if (outbox.containsKey(id)) continue; // changes here still to upload
+      final upToDate =
+          revision != null &&
+          revisions[id] == revision &&
+          await _store.session(id) != null;
+      if (!upToDate) changed |= await _reload(id, unlessChangedHere: true);
+    }
+    // Unfinished here but not there: finished, ended or deleted elsewhere.
+    for (final s in await unfinished()) {
+      if (onServer.containsKey(s.id) || outbox.containsKey(s.id)) continue;
+      changed |= await _reload(s.id, unlessChangedHere: true);
+    }
+    return changed;
+  }
+
+  /// Replace this device's copy of [id] with the server's, or remove it if
+  /// the server no longer has it. Changes here not yet uploaded are dropped,
+  /// unless [unlessChangedHere], when any leave it alone. True if replaced.
+  Future<bool> _reload(String id, {bool unlessChangedHere = false}) async {
+    Map<String, dynamic>? fresh;
+    try {
+      fresh = await _api.get('/sessions/$id/resume') as Map<String, dynamic>;
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) return false; // try again next time
+    }
+    final copy = fresh;
+    var replaced = false;
+    await _locked(() async {
+      final outbox = await _store.outbox();
+      if (unlessChangedHere && outbox.containsKey(id)) return;
+      outbox.remove(id);
+      await _store.saveOutbox(outbox);
+      final revisions = await _store.revisions();
+      if (copy == null) {
+        await _store.deleteSession(id);
+        revisions.remove(id);
+      } else {
+        await _store.saveSession(copy);
+        revisions[id] = copy['revision'] as int;
+      }
+      await _store.saveRevisions(revisions);
+      replaced = true;
+    });
+    if (replaced) _replaced.add(id);
+    return replaced;
+  }
+
+  /// The id of a session replaced by the server's copy, because it was
+  /// carried on, finished or deleted on another device.
+  Stream<String> get replaced => _replaced.stream;
 
   /// The id of each session as its latest change finishes uploading.
   Stream<String> get uploaded => _uploaded.stream;
@@ -257,10 +380,18 @@ class SessionRepository {
 
 final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());
 
-/// Running and paused sessions on this phone, the one last worked on first.
-final unfinishedSessionsProvider = FutureProvider<List<Session>>(
-  (ref) => ref.watch(sessionRepositoryProvider).unfinished(),
-);
+/// Running and paused sessions on this device, the one last worked on first.
+/// Shows this device's copies straight away, then picks up any started or
+/// carried on elsewhere.
+final unfinishedSessionsProvider = FutureProvider<List<Session>>((ref) {
+  final repository = ref.watch(sessionRepositoryProvider);
+  unawaited(
+    repository.pull().then((changed) {
+      if (changed) ref.invalidateSelf();
+    }),
+  );
+  return repository.unfinished();
+});
 
 final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
   final repository = SessionRepository(

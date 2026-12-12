@@ -58,6 +58,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Timer? _ticker;
   final _cues = CuePlayer();
   String? _notified;
+  StreamSubscription<String>? _replaced;
 
   SessionRepository get _repo => ref.read(sessionRepositoryProvider);
 
@@ -68,6 +69,43 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _initCues();
     _load();
+    _replaced = _repo.replaced.listen((id) {
+      if (id == widget.id) _takeServerCopy();
+    });
+  }
+
+  /// Carried on, finished or deleted on another device: show the server's
+  /// copy, or leave if it's no longer unfinished.
+  Future<void> _takeServerCopy() async {
+    final session = await _repo.session(widget.id);
+    if (!mounted || _session == null) return;
+    _ticker?.cancel();
+    _ticker = null;
+    _timer?.dispose();
+    _timer = null;
+    _undos.clear();
+    _values = null;
+    _valuesFor = null;
+    final messenger = ScaffoldMessenger.of(context);
+    if (session == null || !session.isUnfinished) {
+      unawaited(letGo());
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            session == null
+                ? 'This workout was deleted on another device.'
+                : 'This workout was finished on another device.',
+          ),
+        ),
+      );
+      context.go(session == null ? '/workouts' : _backTo());
+      return;
+    }
+    setState(() => _session = session);
+    _startTimer(session);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Picked up where another device left off.')),
+    );
   }
 
   Future<void> _initCues() async {
@@ -89,6 +127,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   @override
   void dispose() {
+    _replaced?.cancel();
     _ticker?.cancel();
     _timer?.dispose();
     _cues.dispose();
@@ -483,7 +522,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   @override
   Widget build(BuildContext context) {
     final session = _session;
-    if (session == null) {
+    // No timer for a moment while leaving a workout finished elsewhere.
+    if (session == null || _timer == null) {
       return Scaffold(
         appBar: AppBar(),
         body: Center(

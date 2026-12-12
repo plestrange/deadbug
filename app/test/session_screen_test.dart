@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:deadbug/api/api_client.dart';
 import 'package:deadbug/bands/bands.dart';
 import 'package:deadbug/models/exercise.dart';
@@ -24,6 +26,9 @@ void main() {
   late SessionRepository repo;
   late Session session;
 
+  /// What the API answers; offline when null.
+  Future<http.Response> Function(http.Request)? serve;
+
   /// Set up inside the test, so all the storage futures belong to the test's
   /// fake clock (a future from setUp would never complete under pump()).
   Future<void> open(
@@ -35,11 +40,13 @@ void main() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     // Offline: everything stays on the phone, which is what's being tested.
+    serve = null;
     final api = ApiClient(
       baseUrl: 'http://api',
       apiKey: 'key',
       httpClient: MockClient(
-        (_) async => throw http.ClientException('offline'),
+        (request) async =>
+            serve?.call(request) ?? (throw http.ClientException('offline')),
       ),
     );
     repo = SessionRepository(api, LocalStore(SharedPreferencesAsync()));
@@ -97,7 +104,7 @@ void main() {
               ),
               GoRoute(
                 path: '/workouts',
-                builder: (_, _) => const Text('Workouts'),
+                builder: (_, _) => const Scaffold(body: Text('Workouts')),
               ),
             ],
           ),
@@ -652,5 +659,70 @@ void main() {
       ('Plank', 30, 5),
     );
     expect(added.firstRound, 1);
+  });
+
+  group('changed on another device', () {
+    /// The server has [copy] as the only unfinished workout, or none.
+    void serverHas(Session copy) {
+      final json = {...copy.toJson(), 'revision': 5};
+      serve = (request) async => switch (request.url.path) {
+        '/sessions' => http.Response(
+          jsonEncode([
+            if (copy.isUnfinished) {'id': copy.id, 'revision': 5},
+          ]),
+          200,
+        ),
+        final p when p.endsWith('/resume') => http.Response(
+          jsonEncode(json),
+          200,
+        ),
+        _ when request.method == 'PUT' => http.Response(
+          jsonEncode({...jsonDecode(request.body), 'revision': 1}),
+          200,
+        ),
+        _ => http.Response('{"detail": "unexpected"}', 500),
+      };
+    }
+
+    /// Open the workout, uploaded as usual.
+    Future<void> openUploaded(WidgetTester tester) async {
+      await open(tester);
+      serverHas(session);
+      await repo.sync();
+    }
+
+    testWidgets('carried on elsewhere: the open workout picks it up', (
+      tester,
+    ) async {
+      await openUploaded(tester);
+      expect(find.text('Clamshell'), findsOneWidget);
+      final web = Session.fromJson(session.toJson());
+      final step = web.current!;
+      web.log(step, web.prefill(step)); // both sides of the clamshell
+      serverHas(web);
+      await repo.pull(force: true);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Picked up where another device left off.'),
+        findsOneWidget,
+      );
+      expect(find.text('Goblet squat'), findsWidgets);
+    });
+
+    testWidgets('finished elsewhere: the open workout closes', (tester) async {
+      await openUploaded(tester);
+      serverHas(
+        Session.fromJson(session.toJson())
+          ..status = 'completed'
+          ..endedAt = DateTime.now(),
+      );
+      await repo.pull(force: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Workouts'), findsOneWidget);
+      expect(
+        find.text('This workout was finished on another device.'),
+        findsOneWidget,
+      );
+    });
   });
 }
