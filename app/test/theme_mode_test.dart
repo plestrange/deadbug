@@ -1,5 +1,7 @@
 import 'package:deadbug/config.dart';
+import 'package:deadbug/auth/auth.dart';
 import 'package:deadbug/providers.dart';
+import 'package:deadbug/screens/account_menu.dart';
 import 'package:deadbug/screens/workouts_screen.dart';
 import 'package:deadbug/sessions/session_repository.dart';
 import 'package:deadbug/theme.dart';
@@ -59,25 +61,34 @@ void main() {
     expect(await tester.runAsync(loadThemeMode), ThemeMode.light);
   });
 
-  testWidgets('the menu ends with the build number', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          workoutsProvider.overrideWith((ref) => Stream.value([])),
-          unfinishedSessionsProvider.overrideWith((ref) => []),
-        ],
-        child: const MaterialApp(home: WorkoutsScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    final label = find.text(Config.buildLabel);
-    expect(label, findsOneWidget);
-    // Last in the menu: below Error log, the last item a signed-out build has.
-    expect(
-      tester.getTopLeft(label).dy,
-      greaterThan(tester.getTopLeft(find.text('Error log')).dy),
-    );
-  });
+  for (final email in [null, 'me@example.com']) {
+    testWidgets('the menu ends with the build number '
+        '(${email == null ? 'signed out' : 'signed in'})', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            workoutsProvider.overrideWith((ref) => Stream.value([])),
+            unfinishedSessionsProvider.overrideWith((ref) => []),
+            signedInEmailProvider.overrideWithValue(email),
+          ],
+          child: const MaterialApp(home: WorkoutsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(AccountMenu));
+      await tester.pumpAndSettle();
+      final label = find.text(Config.buildLabel);
+      expect(label, findsOneWidget);
+      // Nothing in the menu sits below it.
+      final items = find.descendant(
+        of: find.byWidgetPredicate((w) => w is PopupMenuEntry),
+        matching: find.byType(Text),
+      );
+      final lowest = items
+          .evaluate()
+          .map((e) => tester.getTopLeft(find.byWidget(e.widget)).dy)
+          .reduce((a, b) => a > b ? a : b);
+      expect(tester.getTopLeft(label).dy, lowest);
+    });
+  }
 }
