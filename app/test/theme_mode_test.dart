@@ -1,3 +1,4 @@
+import 'package:deadbug/config.dart';
 import 'package:deadbug/providers.dart';
 import 'package:deadbug/screens/workouts_screen.dart';
 import 'package:deadbug/sessions/session_repository.dart';
@@ -71,6 +72,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Local build'), findsOneWidget); // no APP_BUILD in tests
+    final label = find.text(Config.buildLabel);
+    expect(label, findsOneWidget);
+    // Last in the menu: below Error log, the last item a signed-out build has.
+    expect(
+      tester.getTopLeft(label).dy,
+      greaterThan(tester.getTopLeft(find.text('Error log')).dy),
+    );
   });
 }
