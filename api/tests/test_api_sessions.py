@@ -128,7 +128,7 @@ def test_template_resolves_every_setting(client: TestClient, pt: dict[str, Any])
     )
     assert (squat["lead_in_s"], squat["switch_sides_s"], squat["rest_after_exercise_s"]) == (
         0,  # exercise override beats the block's
-        5,  # account default
+        10,  # account default
         30,  # account default
     )
     assert (squat["target_weight"], squat["target_weight_unit"]) == (35.0, "lb")

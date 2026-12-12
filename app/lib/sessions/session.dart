@@ -26,8 +26,8 @@ class Session {
     this.resumeSide,
     this.notes,
     this.defaultWeightUnit = 'lb',
-    this.defaultLeadInS = 5,
-    this.defaultSwitchSidesS = 5,
+    this.defaultLeadInS = 10,
+    this.defaultSwitchSidesS = 10,
     this.defaultRestAfterExerciseS = 30,
   });
 
@@ -40,8 +40,8 @@ class Session {
         status: 'in_progress',
         startedAt: (now ?? DateTime.now()).toUtc(),
         defaultWeightUnit: template['default_weight_unit'] ?? 'lb',
-        defaultLeadInS: template['default_lead_in_s'] ?? 5,
-        defaultSwitchSidesS: template['default_switch_sides_s'] ?? 5,
+        defaultLeadInS: template['default_lead_in_s'] ?? 10,
+        defaultSwitchSidesS: template['default_switch_sides_s'] ?? 10,
         defaultRestAfterExerciseS:
             template['default_rest_after_exercise_s'] ?? 30,
         blocks: [
@@ -62,8 +62,8 @@ class Session {
     resumeSide: json['resume_side'],
     notes: json['notes'],
     defaultWeightUnit: json['default_weight_unit'] ?? 'lb',
-    defaultLeadInS: json['default_lead_in_s'] ?? 5,
-    defaultSwitchSidesS: json['default_switch_sides_s'] ?? 5,
+    defaultLeadInS: json['default_lead_in_s'] ?? 10,
+    defaultSwitchSidesS: json['default_switch_sides_s'] ?? 10,
     defaultRestAfterExerciseS: json['default_rest_after_exercise_s'] ?? 30,
     blocks: [for (final b in json['blocks'] as List) SessionBlock.fromJson(b)],
   );

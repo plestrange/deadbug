@@ -32,8 +32,8 @@ class User(Timestamps, Base):
     display_name: Mapped[str | None] = mapped_column(Text)
     default_weight_unit: Mapped[WeightUnit] = mapped_column(weight_unit, server_default="lb")
     default_distance_unit: Mapped[DistanceUnit] = mapped_column(distance_unit, server_default="km")
-    default_lead_in_s: Mapped[int] = mapped_column(server_default="5")
-    default_switch_sides_s: Mapped[int] = mapped_column(server_default="5")
+    default_lead_in_s: Mapped[int] = mapped_column(server_default="10")
+    default_switch_sides_s: Mapped[int] = mapped_column(server_default="10")
     default_rest_after_exercise_s: Mapped[int] = mapped_column(server_default="30")
     default_rest_between_rounds_s: Mapped[int] = mapped_column(server_default="60")
     # Straight sets: heavier lifts rest longer than a circuit's rounds.
