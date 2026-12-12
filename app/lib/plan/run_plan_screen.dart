@@ -1,11 +1,14 @@
 /// Running plans: the list, and the editor, where each week is laid out on
-/// its own (a grid on wide screens, a card per week on the phone).
+/// its own (a grid on wide screens, a card per week on the phone), or the
+/// whole plan as a month calendar.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../history/history.dart' show historyProvider;
 import '../providers.dart';
 import '../screens/common.dart';
 import '../sessions/session.dart' show newId;
@@ -13,6 +16,7 @@ import 'plan.dart';
 import 'plan_pickers.dart';
 import 'plan_providers.dart';
 import 'run_plan.dart';
+import 'run_plan_calendar.dart';
 
 const _months = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
@@ -206,6 +210,32 @@ class _RunPlanEditorScreenState extends ConsumerState<RunPlanEditorScreen> {
   var _saving = false;
   var _missing = false;
 
+  /// Weeks or the calendar: the last one used, kept on each device.
+  var _calendar = false;
+  static const _viewKey = 'run_plan_view';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadView();
+  }
+
+  Future<void> _loadView() async {
+    try {
+      final view = await SharedPreferencesAsync().getString(_viewKey);
+      if (mounted) setState(() => _calendar = view == 'calendar');
+    } catch (_) {
+      // Storage unavailable, e.g. a private window: Weeks it is.
+    }
+  }
+
+  void _setView(bool calendar) {
+    setState(() => _calendar = calendar);
+    SharedPreferencesAsync()
+        .setString(_viewKey, calendar ? 'calendar' : 'weeks')
+        .catchError((_) {});
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -366,6 +396,15 @@ class _RunPlanEditorScreenState extends ConsumerState<RunPlanEditorScreen> {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final unit = ref.watch(distanceUnitProvider).value ?? 'km';
+    final history = ref.watch(historyProvider).value;
+    // Ticks on what's done, counted as on the Plan tab.
+    Set<int> done(DateTime day, List<Planned> items) =>
+        history == null || !schedule.hasValue
+        ? const {}
+        : doneOnDay(
+            items,
+            planDay(schedule.requireValue, history, day, today: today),
+          );
     return PopScope(
       canPop: !_changed,
       onPopInvokedWithResult: (popped, _) async {
@@ -453,11 +492,45 @@ class _RunPlanEditorScreenState extends ConsumerState<RunPlanEditorScreen> {
                                     ),
                                   ),
                                 ),
+                              Center(
+                                child: SegmentedButton<bool>(
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: false,
+                                      label: Text('Weeks'),
+                                      icon: Icon(Icons.view_agenda_outlined),
+                                    ),
+                                    ButtonSegment(
+                                      value: true,
+                                      label: Text('Calendar'),
+                                      icon: Icon(Icons.calendar_month),
+                                    ),
+                                  ],
+                                  selected: {_calendar},
+                                  onSelectionChanged: (s) => _setView(s.single),
+                                ),
+                              ),
                             ],
                           ),
                         ),
                       ),
-                      if (wide)
+                      if (_calendar)
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: wide ? 1000 : 720,
+                            ),
+                            child: RunPlanCalendar(
+                              draft: draft,
+                              unit: unit,
+                              today: today,
+                              done: done,
+                              onDay: _editDay,
+                              wide: wide,
+                            ),
+                          ),
+                        )
+                      else if (wide)
                         _Grid(
                           draft: draft,
                           current: current,
@@ -476,28 +549,31 @@ class _RunPlanEditorScreenState extends ConsumerState<RunPlanEditorScreen> {
                             onWeekAction: _weekAction,
                           ),
                       const SizedBox(height: 12),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: draft.weeks.length >= 104
-                                ? null
-                                : () => _edit((d) => d.addWeek()),
-                            icon: const Icon(Icons.copy_outlined),
-                            label: const Text('Copy last week'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: draft.weeks.length >= 104
-                                ? null
-                                : () =>
-                                      _edit((d) => d.addWeek(copyLast: false)),
-                            icon: const Icon(Icons.add),
-                            label: const Text('Empty week'),
-                          ),
-                        ],
-                      ),
+                      // Adding weeks belongs with the weeks.
+                      if (!_calendar)
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: draft.weeks.length >= 104
+                                  ? null
+                                  : () => _edit((d) => d.addWeek()),
+                              icon: const Icon(Icons.copy_outlined),
+                              label: const Text('Copy last week'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: draft.weeks.length >= 104
+                                  ? null
+                                  : () => _edit(
+                                      (d) => d.addWeek(copyLast: false),
+                                    ),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Empty week'),
+                            ),
+                          ],
+                        ),
                     ],
                   );
                 },
@@ -603,6 +679,14 @@ class _WeekCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (weekTotals(draft.weeks[week], unit) case final totals
+                      when totals.isNotEmpty)
+                    Text(
+                      totals.join(' · '),
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   _WeekMenu(
                     draft: draft,
                     week: week,
@@ -766,6 +850,14 @@ class _Grid extends StatelessWidget {
                                 color: scheme.onSurfaceVariant,
                               ),
                             ),
+                            if (weekTotals(draft.weeks[w], unit)
+                                case final totals when totals.isNotEmpty)
+                              Text(
+                                totals.join(' · '),
+                                style: text.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
                           ],
                         ),
                       ),

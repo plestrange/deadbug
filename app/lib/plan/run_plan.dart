@@ -5,6 +5,7 @@
 /// grid to apply from today. Days before today can't change.
 library;
 
+import '../activities/activity.dart' show metersTo;
 import '../history/history.dart' show dayOf;
 import 'plan.dart';
 
@@ -215,4 +216,59 @@ RunPlanNotice? runPlanNotice(Schedule schedule, DateTime today) {
   }
   if (plans.any((p) => p.startsOn.isAfter(today))) return null;
   return PlanEnded(plans.last);
+}
+
+// Totals and ticks
+
+/// e.g. "3.5", "12": a distance in [unit], to at most one decimal.
+String shortDistance(double meters, String unit) {
+  final n = metersTo(meters, unit);
+  final tenths = (n * 10).round();
+  return tenths % 10 == 0
+      ? '${tenths ~/ 10}'
+      : (tenths / 10).toStringAsFixed(1);
+}
+
+/// What a week plans in all, e.g. ["8.5 mi"], or ["8.5 mi", "ride 20 mi"].
+/// Runs by distance come first; runs set by time and rides are their own
+/// figures, never added in. Empty for a week with nothing planned.
+List<String> weekTotals(RunWeek week, String unit) {
+  double runM = 0, rideM = 0;
+  int runS = 0, rideS = 0;
+  for (final day in week) {
+    for (final p in day) {
+      final ride = p.kind == PlanKind.cycling;
+      if (p.kind != PlanKind.running && !ride) continue;
+      if (p.targetDistanceM case final m?) {
+        ride ? rideM += m : runM += m;
+      } else if (p.targetDurationS case final s?) {
+        ride ? rideS += s : runS += s;
+      }
+    }
+  }
+  return [
+    if (runM > 0) '${shortDistance(runM, unit)} $unit',
+    if (runS > 0) '${runM > 0 ? 'run ' : ''}${formatMinutes(runS)}',
+    if (rideM > 0) 'ride ${shortDistance(rideM, unit)} $unit',
+    if (rideS > 0) 'ride ${formatMinutes(rideS)}',
+  ];
+}
+
+/// Which of a day's planned runs and rides are done (their indexes in
+/// [items]), counted as the Plan tab does: by sport, in order.
+Set<int> doneOnDay(List<Planned> items, PlanDay day) {
+  final done = <PlanKind, int>{};
+  for (final e in day.entries) {
+    if (!e.item.planned.isWorkout && e.state == ItemState.done) {
+      done.update(e.item.planned.kind, (n) => n + 1, ifAbsent: () => 1);
+    }
+  }
+  final ticked = <int>{};
+  for (var i = 0; i < items.length; i++) {
+    final kind = items[i].kind;
+    if (items[i].isWorkout || (done[kind] ?? 0) == 0) continue;
+    done[kind] = done[kind]! - 1;
+    ticked.add(i);
+  }
+  return ticked;
 }
