@@ -33,11 +33,25 @@ docker run --rm -e PGURL postgres:17-alpine \
 docker run --rm -i postgres:17-alpine pg_restore --list <"$dump" | grep ' TABLE public users ' >/dev/null \
   || { echo "The dump has no users table; not uploading it." >&2; exit 1; }
 
-# Straight to Cloud Storage's upload API, not gcloud storage cp: cp first looks for an
-# existing copy, which needs read access the deployer doesn't have. ifGenerationMatch=0
-# means create only, never replace.
+# Straight to Cloud Storage's XML API, not gcloud storage cp: cp first looks for an existing
+# copy, which needs read access the deployer doesn't have. if-generation-match 0 means
+# create only, never replace; the MD5 makes Cloud Storage refuse a copy damaged on the way.
+# Up to 3 tries. A 412 on a retry means an earlier try got there and only its answer was
+# lost, so it counts as done.
 echo "==> Uploading gs://$bucket/$name ($(du -h "$dump" | cut -f1))"
-curl -fsS -o /dev/null -X POST --data-binary @"$dump" \
-  -H "Authorization: Bearer $(gcloud auth print-access-token --quiet)" \
-  -H "Content-Type: application/octet-stream" \
-  "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&ifGenerationMatch=0&name=${name//\//%2F}"
+md5=$(openssl md5 -binary "$dump" | base64)
+token=$(gcloud auth print-access-token --quiet)
+for try in 1 2 3; do
+  code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT --upload-file "$dump" \
+    -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+    -H "x-goog-if-generation-match: 0" -H "x-goog-hash: md5=$md5" \
+    "https://storage.googleapis.com/$bucket/$name") || code=000 # 000: no answer
+  case $code in
+    2??) exit 0 ;;
+    412) ((try > 1)) && exit 0 ;;
+    000 | 408 | 429 | 5??) echo "Try $try: $code" >&2; sleep $((try * 5)); continue ;;
+  esac
+  break
+done
+echo "Upload failed: $code" >&2
+exit 1
