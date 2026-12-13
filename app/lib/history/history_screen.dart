@@ -704,14 +704,12 @@ class _SessionTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (session.refused case final reason?)
+                  if (session.refused case final refusal?)
                     _UploadMark(
                       icon: Icons.cloud_off_outlined,
                       label: 'Not saved',
                       color: scheme.error,
-                      tooltip:
-                          'The server refused it, so it\'s only on this '
-                          'phone: $reason. Changing it tries again.',
+                      tooltip: refusal.explanation,
                     )
                   else if (session.pendingUpload)
                     _UploadMark(

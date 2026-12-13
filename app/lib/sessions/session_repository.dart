@@ -251,11 +251,15 @@ class SessionRepository {
           await _reload(id);
           continue;
         }
-        // Refused: the session itself is invalid (or names a workout that
-        // isn't this user's), so retrying won't help. It stays on this phone,
-        // marked in History, until it changes again.
-        if (e.statusCode == 404 || e.statusCode == 409 || e.statusCode == 422) {
-          await _finish(id, entry.revision, error: e.message);
+        // Refused: the session itself is invalid, so retrying won't help. It
+        // stays on this phone, marked in History, until it changes again.
+        if (refusal(e)) {
+          await _finish(
+            id,
+            entry.revision,
+            error: e.message,
+            status: e.statusCode,
+          );
           onRefused?.call(
             'Upload refused (${e.statusCode}): ${json['name']}, started '
             '${json['started_at']} (session $id): ${e.message}',
@@ -280,6 +284,7 @@ class SessionRepository {
     String id,
     int revision, {
     String? error,
+    int? status,
     int? serverRevision,
   }) => _locked(() async {
     if (serverRevision != null) {
@@ -293,7 +298,11 @@ class SessionRepository {
       outbox.remove(id);
       _uploaded.add(id);
     } else {
-      outbox[id] = OutboxEntry(revision: revision, error: error);
+      outbox[id] = OutboxEntry(
+        revision: revision,
+        error: error,
+        status: status,
+      );
     }
     await _store.saveOutbox(outbox);
   });
@@ -392,6 +401,19 @@ class SessionRepository {
 
   /// Sessions waiting to upload, and why any were refused.
   Future<Map<String, OutboxEntry>> pending() => _store.outbox();
+
+  /// Sessions this phone knows the server has a copy of.
+  Future<Set<String>> onServer() async =>
+      (await _store.revisions()).keys.toSet();
+
+  /// The server won't take the session as it is, so sending it again unchanged
+  /// won't help. A 404 counts only when it's the API saying the workout isn't
+  /// this user's: any other (a Wi-Fi sign-in page, a wrong address) has nothing
+  /// to do with the session.
+  static bool refusal(ApiException e) =>
+      e.statusCode == 409 ||
+      e.statusCode == 422 ||
+      (e.statusCode == 404 && e.message == 'Workout not found');
 }
 
 final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());

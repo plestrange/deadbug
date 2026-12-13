@@ -94,7 +94,7 @@ SessionSummary summary(
   String? name,
   bool cardio = false,
   bool pendingUpload = false,
-  String? refused,
+  Refusal? refused,
 }) => SessionSummary(
   id: id,
   name: name ?? 'PT routine',
@@ -258,24 +258,49 @@ void main() {
       },
     );
 
-    test('a refused one says why', () async {
+    test('a refused one says why, and what\'s on the server', () async {
       final store = LocalStore(SharedPreferencesAsync());
       final repo = SessionRepository(api(), store);
-      for (final id in ['refused', 'waiting']) {
+      for (final id in ['new', 'edited', 'synced', 'other', 'waiting']) {
         await store.saveSession(
           session(id, DateTime.utc(2026, 10, 19, 7)).toJson(),
         );
       }
+      await store.saveRevisions({'synced': 3});
       await store.saveOutbox({
-        'refused': OutboxEntry(revision: 1, error: 'Workout not found'),
+        'new': OutboxEntry(revision: 1, error: 'Logged twice', status: 409),
+        'edited': OutboxEntry(revision: 1, error: 'Logged twice', status: 409),
+        'synced': OutboxEntry(revision: 2, error: 'Logged twice', status: 422),
+        'other': OutboxEntry(
+          revision: 1,
+          error: 'Workout not found',
+          status: 404,
+        ),
         'waiting': OutboxEntry(revision: 1),
       });
+      // Edited from History: the server has it, though this phone has no revision.
+      fromServer = [summaryJson('edited', DateTime.utc(2026, 10, 19, 7))];
 
       final byId = {
         for (final s in (await loadHistory(api(), repo)).sessions) s.id: s,
       };
-      expect(byId['refused']?.pendingUpload, isTrue);
-      expect(byId['refused']?.refused, 'Workout not found');
+      String? said(String id) => byId[id]?.refused?.explanation;
+      expect(
+        said('new'),
+        'The server refused it, so it\'s only on this phone: Logged twice. '
+        'Changing it tries again.',
+      );
+      expect(
+        said('edited'),
+        'The server refused your latest change, so it still has an older '
+        'copy: Logged twice. Changing it tries again.',
+      );
+      expect(said('synced'), startsWith('The server refused your latest'));
+      expect(
+        said('other'),
+        'The server refused it, so it\'s only on this phone: '
+        'Workout not found.',
+      );
       expect(byId['waiting']?.pendingUpload, isTrue);
       expect(byId['waiting']?.refused, isNull);
     });
@@ -468,7 +493,11 @@ void main() {
             's2',
             DateTime(2026, 10, 19, 7),
             pendingUpload: true,
-            refused: 'Workout not found',
+            refused: const Refusal(
+              'Round 2 is logged twice',
+              onServer: false,
+              fixable: true,
+            ),
           ),
         ],
       );
@@ -478,7 +507,7 @@ void main() {
       await tester.tap(find.text('Not saved'));
       await tester.pump(const Duration(milliseconds: 500));
       expect(
-        find.textContaining('only on this phone: Workout not found.'),
+        find.textContaining('only on this phone: Round 2 is logged twice.'),
         findsOneWidget,
       );
       expect(find.text('PT routine'), findsNWidgets(2)); // didn't open it

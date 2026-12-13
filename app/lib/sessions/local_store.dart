@@ -146,10 +146,13 @@ String newDeviceId() {
 /// A session waiting to upload. [revision] counts local changes, so an upload
 /// that finishes after a newer change doesn't clear the newer one.
 class OutboxEntry {
-  OutboxEntry({required this.revision, this.error});
+  OutboxEntry({required this.revision, this.error, this.status});
 
-  factory OutboxEntry.fromJson(Map<String, dynamic> json) =>
-      OutboxEntry(revision: json['revision'], error: json['error']);
+  factory OutboxEntry.fromJson(Map<String, dynamic> json) => OutboxEntry(
+    revision: json['revision'],
+    error: json['error'],
+    status: json['status'],
+  );
 
   final int revision;
 
@@ -157,5 +160,13 @@ class OutboxEntry {
   /// session changes again.
   final String? error;
 
-  Map<String, dynamic> toJson() => {'revision': revision, 'error': error};
+  /// The HTTP status the server refused it with, beside [error]. Missing on
+  /// refusals saved before it was kept.
+  final int? status;
+
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'error': error,
+    'status': status,
+  };
 }

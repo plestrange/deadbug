@@ -54,7 +54,7 @@ class SessionSummary {
   factory SessionSummary.fromSession(
     Session session, {
     required bool pendingUpload,
-    String? refused,
+    Refusal? refused,
   }) {
     final exercises = [
       for (final b in session.blocks)
@@ -108,9 +108,9 @@ class SessionSummary {
   /// Saved on this phone but not uploaded yet.
   final bool pendingUpload;
 
-  /// Why the server refused it, if it did: it's only on this phone, and won't
-  /// be sent again until it changes.
-  final String? refused;
+  /// Why the server refused it, if it did. It won't be sent again until it
+  /// changes.
+  final Refusal? refused;
 
   Duration? get duration => endedAt?.difference(startedAt);
 
@@ -147,6 +147,29 @@ class History {
   bool get upToDate => !offline && !saved;
 }
 
+/// Why the server wouldn't take a session.
+class Refusal {
+  const Refusal(this.reason, {required this.onServer, required this.fixable});
+
+  /// The server's own words.
+  final String reason;
+
+  /// The server has an earlier copy, so only the latest change is missing.
+  final bool onServer;
+
+  /// Changing the session can get it taken.
+  final bool fixable;
+
+  /// What happened and what to do, in a sentence or two.
+  String get explanation => [
+    onServer
+        ? 'The server refused your latest change, so it still has an '
+              'older copy: $reason.'
+        : 'The server refused it, so it\'s only on this phone: $reason.',
+    if (fixable) 'Changing it tries again.',
+  ].join(' ');
+}
+
 /// The API's lists ([json]) with this phone's sessions. The phone's copy wins
 /// while it's waiting to upload, since it's newer.
 Future<History> _withPhone(
@@ -160,6 +183,7 @@ Future<History> _withPhone(
     for (final s in json?['sessions'] as List? ?? const [])
       s['id'] as String: SessionSummary.fromJson(s),
   };
+  final onServer = await repo.onServer();
   for (final session in await repo.finished()) {
     final waiting = pending.containsKey(session.id);
     // An older list can be missing one that has uploaded since.
@@ -168,7 +192,17 @@ Future<History> _withPhone(
       byId[session.id] = SessionSummary.fromSession(
         session,
         pendingUpload: waiting,
-        refused: pending[session.id]?.error,
+        refused: switch (pending[session.id]) {
+          OutboxEntry(:final error?, :final status) => Refusal(
+            error,
+            // Edited from History, it may be in the list without a revision.
+            onServer:
+                onServer.contains(session.id) || byId.containsKey(session.id),
+            // The workout isn't the user's: no change to the session helps.
+            fixable: status != 404,
+          ),
+          _ => null,
+        },
       );
     }
   }
