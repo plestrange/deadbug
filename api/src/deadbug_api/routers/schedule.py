@@ -28,42 +28,53 @@ router = APIRouter(prefix="/schedule", tags=["schedule"])
 
 
 class _Workouts:
-    """The user's workouts by version, to show any version as its current one."""
+    """The user's workouts by version, to show any version as its current one.
+
+    Deleted versions are loaded too, so a deleted workout's versions are still known: a
+    session of any of them counts for what was planned. Only the current version can be
+    deleted, so a deleted version is always the newest of its workout."""
 
     def __init__(self, db: Db, user: User) -> None:
         rows = db.execute(
-            select(Workout.id, Workout.superseded_by, Workout.name, Workout.archived_at).where(
-                Workout.user_id == user.id, Workout.deleted_at.is_(None)
-            )
+            select(
+                Workout.id,
+                Workout.superseded_by,
+                Workout.name,
+                Workout.archived_at,
+                Workout.deleted_at,
+            ).where(Workout.user_id == user.id)
         ).all()
         self._next = {r.id: r.superseded_by for r in rows}
-        self._rows = {r.id: r for r in rows}
+        self._rows = {r.id: r for r in rows if r.deleted_at is None}
+        self._newest = {r.id: self._walk(r.id) for r in rows}
 
     def __contains__(self, workout_id: uuid.UUID) -> bool:
         return workout_id in self._rows
 
-    def _current(self, workout_id: uuid.UUID) -> uuid.UUID | None:
-        """The newest version, or None if that was deleted: then the workout was. Only the
-        current version can be deleted, so a deleted one is always the newest."""
+    def _walk(self, workout_id: uuid.UUID) -> uuid.UUID:
         seen = {workout_id}
         while (nxt := self._next.get(workout_id)) is not None and nxt not in seen:
-            if nxt not in self._rows:
-                return None
             workout_id = nxt
             seen.add(nxt)
         return workout_id
 
+    def versions(self, workout_id: uuid.UUID | None) -> list[uuid.UUID]:
+        """Every version of the workout [workout_id] is a version of, deleted or not."""
+        newest = self._newest.get(workout_id) if workout_id is not None else None
+        if newest is None:
+            return []
+        return [v for v, n in self._newest.items() if n == newest]
+
     def ref(self, workout_id: uuid.UUID | None) -> schemas.ScheduledWorkout | None:
-        if workout_id is None or workout_id not in self._rows:
+        """The workout as its current version; None if it was deleted."""
+        newest = self._newest.get(workout_id) if workout_id is not None else None
+        if newest is None or newest not in self._rows:
             return None
-        current = self._current(workout_id)
-        if current is None:
-            return None
-        row = self._rows[current]
+        row = self._rows[newest]
         return schemas.ScheduledWorkout(
-            id=current,
+            id=newest,
             name=row.name,
-            version_ids=[v for v in self._rows if self._current(v) == current],
+            version_ids=self.versions(newest),
             archived=row.archived_at is not None,
         )
 
@@ -84,6 +95,7 @@ def _slot_out(slot: ScheduleSlot, workouts: _Workouts) -> schemas.SlotOut:
         active_from=slot.active_from,
         active_until=slot.active_until,
         workout=workouts.ref(slot.workout_id),
+        workout_version_ids=workouts.versions(slot.workout_id),
         **{f: getattr(slot, f) for f in _PLANNED},
     )
 
@@ -91,8 +103,10 @@ def _slot_out(slot: ScheduleSlot, workouts: _Workouts) -> schemas.SlotOut:
 def _item_out(item: ScheduleItem, workouts: _Workouts) -> schemas.ItemOut:
     return schemas.ItemOut.model_validate(
         {
-            **{f: getattr(item, f) for f in schemas.ItemOut.model_fields if f != "workout"},
+            **{f: getattr(item, f) for f in schemas.ItemIn.model_fields},
+            "id": item.id,
             "workout": workouts.ref(item.workout_id),
+            "workout_version_ids": workouts.versions(item.workout_id),
         }
     )
 

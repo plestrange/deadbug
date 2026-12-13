@@ -24,6 +24,7 @@ class PlannedWorkout {
     required this.name,
     this.versionIds = const [],
     this.archived = false,
+    this.deleted = false,
   });
 
   factory PlannedWorkout.fromJson(Map<String, dynamic> json) => PlannedWorkout(
@@ -31,7 +32,18 @@ class PlannedWorkout {
     name: json['name'],
     versionIds: (json['version_ids'] as List).cast<String>(),
     archived: json['archived'] ?? false,
+    deleted: json['deleted'] ?? false,
   );
+
+  /// A workout that's since been deleted: shown, and its sessions still
+  /// count, but it can't be started or opened.
+  factory PlannedWorkout.deleted(String id, List<String> versionIds) =>
+      PlannedWorkout(
+        id: id,
+        name: 'Deleted workout',
+        versionIds: versionIds,
+        deleted: true,
+      );
 
   /// The current version: the one to start.
   final String id;
@@ -40,6 +52,11 @@ class PlannedWorkout {
   /// Every version, so a session of an older one still counts.
   final List<String> versionIds;
   final bool archived;
+  final bool deleted;
+
+  /// Can be started or opened: not deleted. (A copy saved on the phone
+  /// before deleted ones were marked has no versions instead.)
+  bool get available => !deleted && versionIds.isNotEmpty;
 
   bool matches(String? workoutId) =>
       workoutId != null && (workoutId == id || versionIds.contains(workoutId));
@@ -49,6 +66,7 @@ class PlannedWorkout {
     'name': name,
     'version_ids': versionIds,
     'archived': archived,
+    'deleted': deleted,
   };
 }
 
@@ -65,10 +83,14 @@ class Planned {
   factory Planned.fromJson(Map<String, dynamic> json) {
     final kind = PlanKind.parse(json['kind']);
     if (kind == PlanKind.workout) {
-      // A workout that's since been deleted keeps its id, without a name.
+      // A workout that's since been deleted keeps its id and versions.
       return Planned.workout(
         json['workout'] == null
-            ? PlannedWorkout(id: json['workout_id'], name: 'Deleted workout')
+            ? PlannedWorkout.deleted(
+                json['workout_id'],
+                (json['workout_version_ids'] as List? ?? const [])
+                    .cast<String>(),
+              )
             : PlannedWorkout.fromJson(json['workout']),
       );
     }

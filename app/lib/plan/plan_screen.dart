@@ -559,7 +559,7 @@ class _ItemTile extends ConsumerWidget {
   bool get _startable =>
       planned.isWorkout &&
       !planned.workout!.archived &&
-      planned.workout!.versionIds.isNotEmpty &&
+      planned.workout!.available &&
       entry.day == today;
 
   /// Still to do today: the Start (or Resume) button.
@@ -597,7 +597,7 @@ class _ItemTile extends ConsumerWidget {
       context.go('/history/${s.id}');
     } else if (entry.activity case final a?) {
       context.go('/history/activities/${a.id}');
-    } else if (planned.isWorkout && planned.workout!.versionIds.isNotEmpty) {
+    } else if (planned.isWorkout && planned.workout!.available) {
       context.go('/workouts/${planned.workout!.id}');
     }
   }
