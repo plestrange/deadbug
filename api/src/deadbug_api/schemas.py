@@ -888,7 +888,12 @@ class SlotOut(SlotIn):
     position: int
     active_from: date
     active_until: date | None
-    workout: ScheduledWorkout | None
+    workout: ScheduledWorkout | None = Field(description="None if it was deleted")
+    workout_version_ids: list[uuid.UUID] = Field(
+        [],
+        description="Every version of the workout named, a deleted one's included, so a "
+        "session of any of them counts. Empty for a run or ride.",
+    )
 
 
 class TemplateIn(ApiModel):
@@ -913,7 +918,12 @@ class ItemIn(PlannedFields):
 
 class ItemOut(ItemIn):
     id: uuid.UUID
-    workout: ScheduledWorkout | None
+    workout: ScheduledWorkout | None = Field(description="None if it was deleted")
+    workout_version_ids: list[uuid.UUID] = Field(
+        [],
+        description="Every version of the workout named, a deleted one's included, so a "
+        "session of any of them counts. Empty for a run or ride.",
+    )
 
 
 class DayIn(ApiModel):

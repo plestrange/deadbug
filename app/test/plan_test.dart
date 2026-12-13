@@ -459,6 +459,73 @@ void main() {
     expect(s.itemsOn(tue).single.planned.label('km'), 'Run · 40 min');
   });
 
+  group('a deleted workout', () {
+    // Planned as version 1; edited to version 2, done on Monday, then deleted.
+    final s = Schedule.fromJson({
+      'slots': [
+        {
+          'id': 's1',
+          'weekday': 0,
+          'position': 0,
+          'kind': 'workout',
+          'workout_id': 'legs-1',
+          'target_distance_m': null,
+          'target_duration_s': null,
+          'active_from': '2026-11-01',
+          'active_until': null,
+          'workout': null,
+          'workout_version_ids': ['legs-1', 'legs-2'],
+        },
+      ],
+      'days': [],
+    });
+
+    test('is shown as deleted and can\'t be started', () {
+      final workout = s.itemsOn(mon).single.planned.workout!;
+      expect(workout.name, 'Deleted workout');
+      expect(workout.deleted, isTrue);
+      expect(workout.available, isFalse);
+    });
+
+    test('a session of any of its versions still counts', () {
+      final day = planDay(
+        s,
+        history(
+          sessions: [session('legs-2', mon.add(const Duration(hours: 8)))],
+        ),
+        mon,
+        today: wed,
+      );
+      expect(day.entries.single.state, ItemState.done);
+      expect(day.extraSessions, isEmpty);
+    });
+
+    test('stays deleted in the phone\'s copy', () {
+      final copy = Schedule.fromJson(s.toJson());
+      final workout = copy.itemsOn(mon).single.planned.workout!;
+      expect(workout.deleted, isTrue);
+      expect(workout.versionIds, ['legs-1', 'legs-2']);
+    });
+
+    test(
+      'from an API before versions were sent: no versions, not available',
+      () {
+        final old = Schedule.fromJson({
+          'slots': [
+            {
+              ...(s.toJson()['slots'] as List).single as Map<String, dynamic>,
+              'workout': null,
+            }..remove('workout_version_ids'),
+          ],
+          'days': [],
+        });
+        final workout = old.itemsOn(mon).single.planned.workout!;
+        expect(workout.versionIds, isEmpty);
+        expect(workout.available, isFalse);
+      },
+    );
+  });
+
   group('after a workout', () {
     final twoToday = Schedule(
       slots: [

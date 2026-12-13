@@ -83,9 +83,43 @@ def test_a_workout_edited_then_deleted_shows_as_deleted(
     assert plan["slots"][0]["workout"] is None
     assert plan["slots"][0]["workout_id"] == legs["id"]
     assert plan["days"][0]["items"][0]["workout"] is None
+    # Both versions still count, so a session of the edited one isn't "missed".
+    both = {legs["id"], new["id"]}
+    assert set(plan["slots"][0]["workout_version_ids"]) == both
+    assert set(plan["days"][0]["items"][0]["workout_version_ids"]) == both
     # The app sends it back as it was when the template is saved again.
     slots = template(client, "2026-12-07", {"weekday": MON, **planned})
     assert slots[0]["workout"] is None
+    assert set(slots[0]["workout_version_ids"]) == both
+
+
+def test_a_deleted_workouts_earlier_versions_still_count(
+    client: TestClient, ex: dict[str, str]
+) -> None:
+    legs = create(client, "PT + Legs", stretching(ex))
+    body = as_input(legs)
+    body["name"] = "PT and legs"
+    new = client.put(f"/workouts/{legs['id']}", json=body).json()
+    # Planned as the current version, then deleted without another edit.
+    template(client, "2026-11-30", {"weekday": MON, "kind": "workout", "workout_id": new["id"]})
+    assert client.delete(f"/workouts/{new['id']}").status_code == 204
+
+    slot = schedule(client, "2026-11-30")["slots"][0]
+    assert slot["workout"] is None
+    assert set(slot["workout_version_ids"]) == {legs["id"], new["id"]}
+
+
+def test_version_ids_for_live_workouts_and_runs(client: TestClient, ex: dict[str, str]) -> None:
+    legs = create(client, "PT + Legs", stretching(ex))
+    slots = template(
+        client,
+        "2026-11-30",
+        {"weekday": MON, "kind": "workout", "workout_id": legs["id"]},
+        run(TUE),
+    )
+    assert slots[0]["workout_version_ids"] == [legs["id"]]
+    assert slots[0]["workout"]["version_ids"] == [legs["id"]]
+    assert slots[1]["workout_version_ids"] == []
 
 
 def test_saving_the_template_keeps_earlier_days_on_the_old_one(client: TestClient) -> None:
