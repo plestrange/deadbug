@@ -19,6 +19,7 @@ jobs:
   backup:
     runs-on: ubuntu-24.04
     concurrency: backup
+    timeout-minutes: 20 # a stuck run would otherwise hold the queue for 6 hours
     permissions:
       contents: read
       id-token: write # to sign in to Google Cloud (Workload Identity Federation)

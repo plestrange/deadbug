@@ -47,6 +47,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     concurrency: deploy-api # one at a time, in order
+    timeout-minutes: 30 # a stuck run would otherwise hold the queue for 6 hours
     permissions:
       contents: read
       id-token: write # to sign in to Google Cloud (Workload Identity Federation)
