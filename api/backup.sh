@@ -30,7 +30,7 @@ export PGURL
 echo "==> Dumping the database"
 docker run --rm -e PGURL postgres:17-alpine \
   sh -c 'pg_dump --format=custom --no-owner --no-privileges --dbname="$PGURL"' >"$dump"
-docker run --rm -i postgres:17-alpine pg_restore --list <"$dump" | grep -q ' TABLE public users ' \
+docker run --rm -i postgres:17-alpine pg_restore --list <"$dump" | grep ' TABLE public users ' >/dev/null \
   || { echo "The dump has no users table; not uploading it." >&2; exit 1; }
 
 echo "==> Uploading gs://$bucket/$name ($(du -h "$dump" | cut -f1))"
