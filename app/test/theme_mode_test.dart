@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:deadbug/config.dart';
 import 'package:deadbug/auth/auth.dart';
 import 'package:deadbug/providers.dart';
@@ -79,16 +81,16 @@ void main() {
       await tester.pumpAndSettle();
       final label = find.text(Config.buildLabel);
       expect(label, findsOneWidget);
-      // Nothing in the menu sits below it.
-      final items = find.descendant(
-        of: find.byWidgetPredicate((w) => w is PopupMenuEntry),
-        matching: find.byType(Text),
+      // Its entry is the lowest in the menu; dividers and items without
+      // text count too.
+      final entries = find.byWidgetPredicate((w) => w is PopupMenuEntry);
+      double top(Element e) =>
+          (e.renderObject! as RenderBox).localToGlobal(Offset.zero).dy;
+      final lowest = entries.evaluate().map(top).reduce(math.max);
+      expect(
+        top(find.ancestor(of: label, matching: entries).evaluate().single),
+        lowest,
       );
-      final lowest = items
-          .evaluate()
-          .map((e) => tester.getTopLeft(find.byWidget(e.widget)).dy)
-          .reduce((a, b) => a > b ? a : b);
-      expect(tester.getTopLeft(label).dy, lowest);
     });
   }
 }
