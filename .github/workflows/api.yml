@@ -1,5 +1,5 @@
 # Tests the API on every push and pull request that touches it; on main, then deploys it
-# (api/deploy.sh: build and push the image, migrate Neon, switch Cloud Run over).
+# (api/deploy.sh: build and push the image, back up and migrate Neon, switch Cloud Run over).
 name: API
 
 on:
@@ -65,3 +65,4 @@ jobs:
         env:
           IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
           API_URL: ${{ vars.API_URL }}
+          BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}

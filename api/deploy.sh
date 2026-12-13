@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Deploy the API to Cloud Run: build the image, push it, migrate the database, switch over.
+# Deploy the API to Cloud Run: build the image, push it, back up and migrate the database,
+# switch over.
 #
 #   ./deploy.sh           # everything
 #   ./deploy.sh --seed    # also load or refresh the built-in exercise library
 #
 # Needs: docker, gcloud (signed in), terraform (initialised in ../infra), uv.
-# The registry and API address come from Terraform's outputs, so nothing here names an
-# account. GitHub Actions, which has no Terraform state, sets IMAGE_REPOSITORY and API_URL.
+# The registry, API address and backups bucket come from Terraform's outputs, so nothing here
+# names an account. GitHub Actions, which has no Terraform state, sets IMAGE_REPOSITORY,
+# API_URL, BACKUP_BUCKET and GCP_PROJECT.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -23,6 +25,9 @@ image="$repository/api:$tag"
 echo "==> Building $image"
 gcloud auth configure-docker "$region-docker.pkg.dev" --quiet >/dev/null 2>&1  # once; harmless after
 docker buildx build --platform linux/amd64 -t "$image" --push .
+
+# A copy from just before the migration, in case it goes wrong. No backup, no deploy.
+GCP_PROJECT=$project ./backup.sh pre-deploy "$tag"
 
 echo "==> Migrating the database"
 DEADBUG_DATABASE_URL=$(gcloud secrets versions access latest --secret=database-url \

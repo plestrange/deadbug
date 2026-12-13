@@ -8,6 +8,11 @@ output "image_repository" {
   value       = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
 }
 
+output "backup_bucket" {
+  description = "Where database backups go."
+  value       = google_storage_bucket.backups.name
+}
+
 output "neon_project_id" {
   value = neon_project.this.id
 }

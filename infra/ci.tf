@@ -3,9 +3,9 @@
 # for the run is exchanged for a short-lived Google one, so no key is stored anywhere.
 #
 # The deployer can push API images, run migrations (it reads database-url), deploy the
-# Cloud Run service, publish to Firebase Hosting, and sign and send phone builds to App
-# Distribution (phone.tf). It can't change anything else;
-# Terraform stays a manual step.
+# Cloud Run service, publish to Firebase Hosting, sign and send phone builds to App
+# Distribution (phone.tf), and add database backups (backups.tf). It can't change anything
+# else; Terraform stays a manual step.
 
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github"

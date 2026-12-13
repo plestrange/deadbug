@@ -10,6 +10,8 @@ Terraform for everything the deployed app runs on:
   apps. Hosting serves the laptop's web build from the default site.
 - **Deploys from GitHub Actions**: the `deadbug-deployer` service account, which this
   repository's `main` branch signs in as through Workload Identity Federation (`ci.tf`).
+- **Backups**: the `PROJECT-backups` bucket (`backups.tf`), which holds a nightly copy of the
+  database and one from before each deploy's migration, each for 30 days.
 
 Expected cost is about $0/month at one person's use; the project has a $5/month budget alert.
 
@@ -45,6 +47,26 @@ plan files can too, so they're never committed.
 - **Android fingerprints**: Google sign-in only works for app builds signed with a key listed
   in `android_sha1_hashes` (lowercase hex, no colons). Get one with
   `keytool -list -v -keystore KEYSTORE -alias ALIAS`.
+
+## Restoring a backup
+
+Neon can restore to any point in the last 6 hours itself (console → Backup & Restore). For
+anything older, use a copy from the backups bucket. You need `roles/storage.objectViewer` on
+it, which the project's owner already has.
+
+1. Pick a copy: `gcloud storage ls gs://PROJECT-backups/nightly/ gs://PROJECT-backups/pre-deploy/`
+2. Download it: `gcloud storage cp gs://PROJECT-backups/nightly/DATE.dump .`
+3. Try it locally first, in the docker-compose Postgres (`docker compose up -d` at the top):
+
+   ```
+   docker exec -i deadbug-postgres-1 psql -U deadbug -c 'create database restored'
+   docker exec -i deadbug-postgres-1 pg_restore -U deadbug -d restored --no-owner --no-privileges < DATE.dump
+   ```
+
+4. To put it back in production, restore into a new Neon branch rather than over `main`
+   (console → Branches → New branch → empty, then `pg_restore --no-owner --no-privileges
+   -d "BRANCH_URL" DATE.dump` with its connection string), check it, and only then
+   replace `main` with it or copy the rows you need across.
 
 The API's image is deployed separately; Terraform starts the service with a placeholder image
 and leaves the image alone after that.
