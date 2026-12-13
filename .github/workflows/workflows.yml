@@ -31,5 +31,11 @@ jobs:
             "https://github.com/rhysd/actionlint/releases/download/v$VERSION/$file"
           echo "$SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
+      # Each finding as an ::error line, so GitHub marks it on the line in the PR's
+      # diff, where a reviewer sees it, not only in this log.
       - name: Check the workflows
-        run: '"$RUNNER_TEMP/actionlint" -color'
+        run: |
+          # The $ in the template is actionlint's, not the shell's.
+          # shellcheck disable=SC2016
+          "$RUNNER_TEMP/actionlint" -format '{{range $err := .}}::error file={{$err.Filepath}},line={{$err.Line}},col={{$err.Column}}::{{$err.Message}}
+          {{end}}'
