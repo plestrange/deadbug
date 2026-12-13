@@ -1,0 +1,63 @@
+# Nightly copy of the production database to the backups bucket (infra/backups.tf), kept
+# for 30 days. Each copy is restored into an empty Postgres here first, so a copy that
+# can't be restored fails the run (GitHub emails a failed scheduled run) instead of
+# sitting unnoticed in the bucket.
+#
+# GitHub turns scheduled workflows off after 60 days without a commit to the repository;
+# if that happens, Actions → Backup → Enable workflow.
+name: Backup
+
+on:
+  schedule:
+    - cron: "17 11 * * *" # 11:17 UTC: 3:17 in the morning in Oregon, off the busy hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    concurrency: backup
+    permissions:
+      contents: read
+      id-token: write # to sign in to Google Cloud (Workload Identity Federation)
+    services:
+      postgres: # the restore test's empty database
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: deadbug
+          POSTGRES_PASSWORD: deadbug
+          POSTGRES_DB: deadbug
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U deadbug -d deadbug"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DUMP: ${{ runner.temp }}/deadbug.dump
+      LOCAL: postgresql://deadbug:deadbug@localhost:5432/deadbug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Back up
+        run: api/backup.sh nightly
+        env:
+          BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      - name: Restore it into an empty database
+        run: |
+          docker run --rm -i --network host postgres:17-alpine \
+            pg_restore --exit-on-error --no-owner --no-privileges --dbname="$LOCAL" <"$DUMP"
+          docker run --rm --network host postgres:17-alpine psql "$LOCAL" -c "
+            select 'users' as table_name, count(*) as rows from users
+            union all select 'workouts', count(*) from workouts
+            union all select 'sessions', count(*) from sessions
+            union all select 'set_logs', count(*) from set_logs
+            union all select 'activities', count(*) from activities"
+      - name: Remove the copy from the runner
+        if: always()
+        run: rm -f "$DUMP"
