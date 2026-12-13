@@ -33,5 +33,11 @@ docker run --rm -e PGURL postgres:17-alpine \
 docker run --rm -i postgres:17-alpine pg_restore --list <"$dump" | grep ' TABLE public users ' >/dev/null \
   || { echo "The dump has no users table; not uploading it." >&2; exit 1; }
 
+# Straight to Cloud Storage's upload API, not gcloud storage cp: cp first looks for an
+# existing copy, which needs read access the deployer doesn't have. ifGenerationMatch=0
+# means create only, never replace.
 echo "==> Uploading gs://$bucket/$name ($(du -h "$dump" | cut -f1))"
-gcloud storage cp "$dump" "gs://$bucket/$name" --project="$project" --quiet
+curl -fsS -o /dev/null -X POST --data-binary @"$dump" \
+  -H "Authorization: Bearer $(gcloud auth print-access-token --quiet)" \
+  -H "Content-Type: application/octet-stream" \
+  "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&ifGenerationMatch=0&name=${name//\//%2F}"
