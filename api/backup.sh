@@ -49,6 +49,7 @@ x-goog-if-generation-match: 0
 x-goog-hash: md5=$(openssl md5 -binary "$dump" | base64)
 END
 for try in 1 2 3; do
+  : >"$body" # no answer leaves it empty, not holding the last try's
   code=$(curl -sS -o "$body" -w '%{http_code}' -X PUT --upload-file "$dump" -H @"$headers" \
     --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
     "https://storage.googleapis.com/$bucket/$name") || code=000 # 000: no answer
