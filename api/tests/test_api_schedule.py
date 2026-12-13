@@ -65,6 +65,29 @@ def test_template_slots_name_the_current_workout(client: TestClient, ex: dict[st
     assert workout["archived"] is False
 
 
+def test_a_workout_edited_then_deleted_shows_as_deleted(
+    client: TestClient, ex: dict[str, str]
+) -> None:
+    legs = create(client, "PT + Legs", stretching(ex))
+    planned = {"kind": "workout", "workout_id": legs["id"]}
+    template(client, "2026-11-30", {"weekday": MON, **planned})
+    days(client, {"date": "2026-12-01", "items": [planned]})
+    # Editing makes a new version (as editing one of its blocks does too); then the
+    # workout is deleted. The slot and the day still name the first version.
+    body = as_input(legs)
+    body["name"] = "PT and legs"
+    new = client.put(f"/workouts/{legs['id']}", json=body).json()
+    assert client.delete(f"/workouts/{new['id']}").status_code == 204
+
+    plan = schedule(client, "2026-11-30")
+    assert plan["slots"][0]["workout"] is None
+    assert plan["slots"][0]["workout_id"] == legs["id"]
+    assert plan["days"][0]["items"][0]["workout"] is None
+    # The app sends it back as it was when the template is saved again.
+    slots = template(client, "2026-12-07", {"weekday": MON, **planned})
+    assert slots[0]["workout"] is None
+
+
 def test_saving_the_template_keeps_earlier_days_on_the_old_one(client: TestClient) -> None:
     template(client, "2026-11-01", run(MON))
     template(client, "2026-11-30", run(TUE))
