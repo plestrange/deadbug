@@ -93,6 +93,8 @@ SessionSummary summary(
   DateTime startedAt, {
   String? name,
   bool cardio = false,
+  bool pendingUpload = false,
+  String? refused,
 }) => SessionSummary(
   id: id,
   name: name ?? 'PT routine',
@@ -104,6 +106,8 @@ SessionSummary summary(
   roundsPlanned: 27,
   roundsDone: 27,
   cardio: cardio,
+  pendingUpload: pendingUpload,
+  refused: refused,
 );
 
 void main() {
@@ -253,6 +257,28 @@ void main() {
         expect(history.sessions[2].name, 'From server');
       },
     );
+
+    test('a refused one says why', () async {
+      final store = LocalStore(SharedPreferencesAsync());
+      final repo = SessionRepository(api(), store);
+      for (final id in ['refused', 'waiting']) {
+        await store.saveSession(
+          session(id, DateTime.utc(2026, 10, 19, 7)).toJson(),
+        );
+      }
+      await store.saveOutbox({
+        'refused': OutboxEntry(revision: 1, error: 'Workout not found'),
+        'waiting': OutboxEntry(revision: 1),
+      });
+
+      final byId = {
+        for (final s in (await loadHistory(api(), repo)).sessions) s.id: s,
+      };
+      expect(byId['refused']?.pendingUpload, isTrue);
+      expect(byId['refused']?.refused, 'Workout not found');
+      expect(byId['waiting']?.pendingUpload, isTrue);
+      expect(byId['waiting']?.refused, isNull);
+    });
 
     test('without signal, the phone\'s finished sessions', () async {
       final store = LocalStore(SharedPreferencesAsync());
@@ -404,14 +430,18 @@ void main() {
       summary('s1', DateTime(2026, 9, 29, 7), name: 'September PT'),
     ];
 
-    Future<void> pump(WidgetTester tester, Size size) async {
+    Future<void> pump(
+      WidgetTester tester,
+      Size size, {
+      List<SessionSummary>? shown,
+    }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            historyProvider.overrideWith((ref) => History(sessions)),
+            historyProvider.overrideWith((ref) => History(shown ?? sessions)),
             pastSessionProvider.overrideWith(
               (ref, id) => session(
                 id,
@@ -427,6 +457,33 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    testWidgets('not uploaded yet, or refused and why', (tester) async {
+      await pump(
+        tester,
+        const Size(360, 740),
+        shown: [
+          summary('s3', DateTime(2026, 10, 20, 7), pendingUpload: true),
+          summary(
+            's2',
+            DateTime(2026, 10, 19, 7),
+            pendingUpload: true,
+            refused: 'Workout not found',
+          ),
+        ],
+      );
+      expect(find.text('Not uploaded'), findsOneWidget);
+      expect(find.text('Not saved'), findsOneWidget);
+
+      await tester.tap(find.text('Not saved'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.textContaining('only on this phone: Workout not found.'),
+        findsOneWidget,
+      );
+      expect(find.text('PT routine'), findsNWidgets(2)); // didn't open it
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+    });
 
     testWidgets('a phone shows the list by week', (tester) async {
       await pump(tester, const Size(360, 740));

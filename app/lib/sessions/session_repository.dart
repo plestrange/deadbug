@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import '../errors/error_log.dart';
 import 'flow.dart';
 import 'local_store.dart';
 import 'session.dart';
@@ -26,10 +27,13 @@ class CantStart implements Exception {
 /// it and this device takes the server's copy instead. [pull] brings in
 /// workouts started, carried on or finished elsewhere.
 class SessionRepository {
-  SessionRepository(this._api, this._store);
+  SessionRepository(this._api, this._store, {this.onRefused});
 
   final ApiClient _api;
   final LocalStore _store;
+
+  /// Told when the server refuses a session, with a line for the error log.
+  final void Function(String message)? onRefused;
   final _uploaded = StreamController<String>.broadcast();
   final _replaced = StreamController<String>.broadcast();
   Future<void>? _syncing;
@@ -247,18 +251,23 @@ class SessionRepository {
           await _reload(id);
           continue;
         }
-        // Refused: the session itself is invalid, so retrying won't help.
-        if (e.statusCode == 409 || e.statusCode == 422) {
+        // Refused: the session itself is invalid (or names a workout that
+        // isn't this user's), so retrying won't help. It stays on this phone,
+        // marked in History, until it changes again.
+        if (e.statusCode == 404 || e.statusCode == 409 || e.statusCode == 422) {
           await _finish(id, entry.revision, error: e.message);
+          onRefused?.call(
+            'Upload refused (${e.statusCode}): ${json['name']}, started '
+            '${json['started_at']} (session $id): ${e.message}',
+          );
           continue;
         }
         // No signal, server trouble or signed out: everything waits.
         if (e.isTemporary || e.statusCode == 401 || e.statusCode == 403) {
           return;
         }
-        // Anything else is about this session alone (e.g. a 404 from an API
-        // that didn't yet take a session of a deleted workout). It stays
-        // queued, to try again next time, and the others go on.
+        // Anything else is about this session alone. It stays queued, to try
+        // again next time, and the others go on.
         continue;
       }
     }
@@ -404,6 +413,7 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
   final repository = SessionRepository(
     ref.watch(apiClientProvider),
     ref.watch(localStoreProvider),
+    onRefused: (message) => errorLog.record('async', message, null),
   );
   // Retry uploads regularly while the app is open.
   final timer = Timer.periodic(

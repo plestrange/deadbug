@@ -321,6 +321,33 @@ void main() {
     );
   });
 
+  test('refused: kept with the reason, and told to the error log', () async {
+    final told = <String>[];
+    for (final status in [404, 409, 422]) {
+      // A fresh phone each time: starting another would pause, so change, this one.
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      repo = SessionRepository(
+        server.api,
+        LocalStore(SharedPreferencesAsync()),
+        onRefused: told.add,
+      );
+      server.refuseWith = status;
+      final session = await repo.start('w1');
+      await repo.sync();
+      expect(
+        (await repo.pending())[session.id]?.error,
+        'Refused',
+        reason: '$status',
+      );
+      expect(told.last, startsWith('Upload refused ($status): PT routine'));
+      expect(told.last, contains('(session ${session.id}): Refused'));
+    }
+    expect(told, hasLength(3));
+    await repo.sync(); // a refused one isn't tried, or told, again
+    expect(told, hasLength(3));
+  });
+
   test('a refused session waits for the next change', () async {
     server.refuseWith = 409;
     final session = await repo.start('w1');
@@ -341,12 +368,12 @@ void main() {
   test(
     'a session the server won\'t take doesn\'t hold up the others',
     () async {
-      // e.g. a 404 from an API that didn't yet take a session of a deleted workout.
+      // A status the app doesn't expect, e.g. a 400 from a proxy.
       await repo.cacheTemplates(['w1']); // so it can start without signal
       server.online = false;
       final stuck = await repo.start('w1');
       final other = await repo.start('w1'); // pauses the first
-      server.refuseSession[stuck.id] = 404;
+      server.refuseSession[stuck.id] = 400;
       server.online = true;
       await repo.sync();
       expect(server.uploads.keys, [other.id]);

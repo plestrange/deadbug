@@ -32,6 +32,7 @@ class SessionSummary {
     this.endedAt,
     this.cardio = false,
     this.pendingUpload = false,
+    this.refused,
   });
 
   factory SessionSummary.fromJson(Map<String, dynamic> json) => SessionSummary(
@@ -53,6 +54,7 @@ class SessionSummary {
   factory SessionSummary.fromSession(
     Session session, {
     required bool pendingUpload,
+    String? refused,
   }) {
     final exercises = [
       for (final b in session.blocks)
@@ -73,6 +75,7 @@ class SessionSummary {
       roundsDone: rounds.done,
       cardio: exercises.any((e) => e.tracksDistance),
       pendingUpload: pendingUpload,
+      refused: refused,
     );
   }
 
@@ -104,6 +107,10 @@ class SessionSummary {
 
   /// Saved on this phone but not uploaded yet.
   final bool pendingUpload;
+
+  /// Why the server refused it, if it did: it's only on this phone, and won't
+  /// be sent again until it changes.
+  final String? refused;
 
   Duration? get duration => endedAt?.difference(startedAt);
 
@@ -161,6 +168,7 @@ Future<History> _withPhone(
       byId[session.id] = SessionSummary.fromSession(
         session,
         pendingUpload: waiting,
+        refused: pending[session.id]?.error,
       );
     }
   }
