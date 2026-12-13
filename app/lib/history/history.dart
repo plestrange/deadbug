@@ -149,7 +149,28 @@ class History {
 
 /// Why the server wouldn't take a session.
 class Refusal {
-  const Refusal(this.reason, {required this.onServer, required this.fixable});
+  const Refusal(
+    this.reason, {
+    required this.onServer,
+    required this.fixable,
+    this.deleted = false,
+  });
+
+  /// From the server's [reason] and HTTP [status]; [onServer] if the server
+  /// has had a copy.
+  factory Refusal.of(String reason, int? status, {required bool onServer}) {
+    // The API's words for a session deleted there (e.g. on the web): its copy
+    // is gone, and it won't take this one whatever changes.
+    final deleted =
+        status == 409 && reason == 'This session ID is already in use';
+    return Refusal(
+      reason,
+      onServer: onServer && !deleted,
+      // A 404: the workout isn't the user's, which no change to it alters.
+      fixable: status != 404 && !deleted,
+      deleted: deleted,
+    );
+  }
 
   /// The server's own words.
   final String reason;
@@ -160,14 +181,20 @@ class Refusal {
   /// Changing the session can get it taken.
   final bool fixable;
 
+  /// Deleted on the server, so it's only on this phone for good.
+  final bool deleted;
+
   /// What happened and what to do, in a sentence or two.
-  String get explanation => [
-    onServer
-        ? 'The server refused your latest change, so it still has an '
-              'older copy: $reason.'
-        : 'The server refused it, so it\'s only on this phone: $reason.',
-    if (fixable) 'Changing it tries again.',
-  ].join(' ');
+  String get explanation => deleted
+      ? 'It was deleted on another device, so the server won\'t take it. '
+            'Delete it here too if you don\'t need it.'
+      : [
+          onServer
+              ? 'The server refused your latest change, so it still has an '
+                    'older copy: $reason.'
+              : 'The server refused it, so it\'s only on this phone: $reason.',
+          if (fixable) 'Changing it tries again.',
+        ].join(' ');
 }
 
 /// The API's lists ([json]) with this phone's sessions. The phone's copy wins
@@ -193,13 +220,12 @@ Future<History> _withPhone(
         session,
         pendingUpload: waiting,
         refused: switch (pending[session.id]) {
-          OutboxEntry(:final error?, :final status) => Refusal(
+          OutboxEntry(:final error?, :final status) => Refusal.of(
             error,
+            status,
             // Edited from History, it may be in the list without a revision.
             onServer:
                 onServer.contains(session.id) || byId.containsKey(session.id),
-            // The workout isn't the user's: no change to the session helps.
-            fixable: status != 404,
           ),
           _ => null,
         },

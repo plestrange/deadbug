@@ -261,12 +261,19 @@ void main() {
     test('a refused one says why, and what\'s on the server', () async {
       final store = LocalStore(SharedPreferencesAsync());
       final repo = SessionRepository(api(), store);
-      for (final id in ['new', 'edited', 'synced', 'other', 'waiting']) {
+      for (final id in [
+        'new',
+        'edited',
+        'synced',
+        'other',
+        'deleted',
+        'waiting',
+      ]) {
         await store.saveSession(
           session(id, DateTime.utc(2026, 10, 19, 7)).toJson(),
         );
       }
-      await store.saveRevisions({'synced': 3});
+      await store.saveRevisions({'synced': 3, 'deleted': 1});
       await store.saveOutbox({
         'new': OutboxEntry(revision: 1, error: 'Logged twice', status: 409),
         'edited': OutboxEntry(revision: 1, error: 'Logged twice', status: 409),
@@ -275,6 +282,11 @@ void main() {
           revision: 1,
           error: 'Workout not found',
           status: 404,
+        ),
+        'deleted': OutboxEntry(
+          revision: 2,
+          error: 'This session ID is already in use',
+          status: 409,
         ),
         'waiting': OutboxEntry(revision: 1),
       });
@@ -300,6 +312,12 @@ void main() {
         said('other'),
         'The server refused it, so it\'s only on this phone: '
         'Workout not found.',
+      );
+      // Deleted on the web since: not "an older copy", and editing won't help.
+      expect(
+        said('deleted'),
+        'It was deleted on another device, so the server won\'t take it. '
+        'Delete it here too if you don\'t need it.',
       );
       expect(byId['waiting']?.pendingUpload, isTrue);
       expect(byId['waiting']?.refused, isNull);
