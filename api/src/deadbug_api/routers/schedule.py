@@ -42,9 +42,13 @@ class _Workouts:
     def __contains__(self, workout_id: uuid.UUID) -> bool:
         return workout_id in self._rows
 
-    def _current(self, workout_id: uuid.UUID) -> uuid.UUID:
+    def _current(self, workout_id: uuid.UUID) -> uuid.UUID | None:
+        """The newest version, or None if that was deleted: then the workout was. Only the
+        current version can be deleted, so a deleted one is always the newest."""
         seen = {workout_id}
         while (nxt := self._next.get(workout_id)) is not None and nxt not in seen:
+            if nxt not in self._rows:
+                return None
             workout_id = nxt
             seen.add(nxt)
         return workout_id
@@ -53,6 +57,8 @@ class _Workouts:
         if workout_id is None or workout_id not in self._rows:
             return None
         current = self._current(workout_id)
+        if current is None:
+            return None
         row = self._rows[current]
         return schemas.ScheduledWorkout(
             id=current,
