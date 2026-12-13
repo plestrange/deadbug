@@ -252,7 +252,14 @@ class SessionRepository {
           await _finish(id, entry.revision, error: e.message);
           continue;
         }
-        return; // no signal, server trouble or signed out: try again later
+        // No signal, server trouble or signed out: everything waits.
+        if (e.isTemporary || e.statusCode == 401 || e.statusCode == 403) {
+          return;
+        }
+        // Anything else is about this session alone (e.g. a 404 from an API
+        // that didn't yet take a session of a deleted workout). It stays
+        // queued, to try again next time, and the others go on.
+        continue;
       }
     }
   }

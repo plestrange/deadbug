@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
+from deadbug_api.config import settings
 from deadbug_api.models import SessionExercise, SetLog, User
 from deadbug_api.models.enums import Sides
 from tests.factories import builtin_exercise, custom_exercise, user
@@ -383,6 +384,30 @@ def test_someone_elses_session_id_is_refused(
     db.flush()
     response = put(client, str(taken.id), start(template(client, pt)))
     assert response.status_code == 409
+
+
+def test_a_session_of_a_deleted_workout_still_saves(client: TestClient, pt: dict[str, Any]) -> None:
+    # One started before the workout was deleted, and one logged afterwards from the
+    # phone's copy of the template (e.g. offline).
+    body = start(template(client, pt))
+    started = new_id()
+    assert put(client, started, body).status_code == 200
+    later = start(template(client, pt), status="completed")
+    assert client.delete(f"/workouts/{pt['id']}").status_code == 204
+
+    log(body["blocks"][0]["exercises"][1], 1, reps=8)
+    saved = put(client, started, body | {"status": "completed"})
+    assert saved.status_code == 200, saved.json()
+    assert saved.json()["workout_id"] == pt["id"]
+    assert put(client, new_id(), later).status_code == 200
+
+
+def test_someone_elses_workout_is_refused(
+    client: TestClient, pt: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = start(template(client, pt))
+    monkeypatch.setattr(settings, "dev_user_id", "someone-else")  # sign in as someone else
+    assert put(client, new_id(), body).status_code == 404
 
 
 def test_resume_must_point_into_the_session(client: TestClient, pt: dict[str, Any]) -> None:
