@@ -35,7 +35,6 @@ jobs:
           --health-cmd "pg_isready -U deadbug -d deadbug"
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DUMP: ${{ runner.temp }}/deadbug.dump
       LOCAL: postgresql://deadbug:deadbug@localhost:5432/deadbug
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +43,8 @@ jobs:
           workload_identity_provider: ${{ vars.WIF_PROVIDER }}
           service_account: ${{ vars.DEPLOYER }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      # The runner context isn't available in a job's env, only in steps.
+      - run: echo "DUMP=$RUNNER_TEMP/deadbug.dump" >>"$GITHUB_ENV"
       - name: Back up
         run: api/backup.sh nightly
         env:
