@@ -1,4 +1,9 @@
+import 'dart:math' as math;
+
+import 'package:deadbug/config.dart';
+import 'package:deadbug/auth/auth.dart';
 import 'package:deadbug/providers.dart';
+import 'package:deadbug/screens/account_menu.dart';
 import 'package:deadbug/screens/workouts_screen.dart';
 import 'package:deadbug/sessions/session_repository.dart';
 import 'package:deadbug/theme.dart';
@@ -58,19 +63,34 @@ void main() {
     expect(await tester.runAsync(loadThemeMode), ThemeMode.light);
   });
 
-  testWidgets('the menu ends with the build number', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          workoutsProvider.overrideWith((ref) => Stream.value([])),
-          unfinishedSessionsProvider.overrideWith((ref) => []),
-        ],
-        child: const MaterialApp(home: WorkoutsScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    expect(find.text('Local build'), findsOneWidget); // no APP_BUILD in tests
-  });
+  for (final email in [null, 'me@example.com']) {
+    testWidgets('the menu ends with the build number '
+        '(${email == null ? 'signed out' : 'signed in'})', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            workoutsProvider.overrideWith((ref) => Stream.value([])),
+            unfinishedSessionsProvider.overrideWith((ref) => []),
+            signedInEmailProvider.overrideWithValue(email),
+          ],
+          child: const MaterialApp(home: WorkoutsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(AccountMenu));
+      await tester.pumpAndSettle();
+      final label = find.text(Config.buildLabel);
+      expect(label, findsOneWidget);
+      // Its entry is the lowest in the menu; dividers and items without
+      // text count too.
+      final entries = find.byWidgetPredicate((w) => w is PopupMenuEntry);
+      double top(Element e) =>
+          (e.renderObject! as RenderBox).localToGlobal(Offset.zero).dy;
+      final lowest = entries.evaluate().map(top).reduce(math.max);
+      expect(
+        top(find.ancestor(of: label, matching: entries).evaluate().single),
+        lowest,
+      );
+    });
+  }
 }
