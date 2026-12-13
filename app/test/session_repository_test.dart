@@ -16,6 +16,9 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 class FakeServer {
   bool online = true;
   int? refuseWith;
+
+  /// Refuse uploads of these sessions only, with this status.
+  final refuseSession = <String, int>{};
   Completer<void>? holdUploads;
 
   /// Completes when an upload reaches the server (while it's being held).
@@ -53,6 +56,9 @@ class FakeServer {
           return http.Response('{"detail": "Refused"}', refuseWith!);
         }
         final id = path.split('/').last;
+        if (refuseSession[id] case final status?) {
+          return http.Response('{"detail": "Workout not found"}', status);
+        }
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         final base = body['base_revision'];
         if (uploads.containsKey(id) &&
@@ -331,6 +337,44 @@ void main() {
     expect(server.uploads.keys, [session.id]);
     expect(await repo.pending(), isEmpty);
   });
+
+  test(
+    'a session the server won\'t take doesn\'t hold up the others',
+    () async {
+      // e.g. a 404 from an API that didn't yet take a session of a deleted workout.
+      await repo.cacheTemplates(['w1']); // so it can start without signal
+      server.online = false;
+      final stuck = await repo.start('w1');
+      final other = await repo.start('w1'); // pauses the first
+      server.refuseSession[stuck.id] = 404;
+      server.online = true;
+      await repo.sync();
+      expect(server.uploads.keys, [other.id]);
+      // Kept to try again, not marked refused: it goes up once the server takes it.
+      expect((await repo.pending())[stuck.id]?.error, isNull);
+
+      server.refuseSession.clear();
+      await repo.sync();
+      expect(server.uploads.keys, containsAll([stuck.id, other.id]));
+      expect(await repo.pending(), isEmpty);
+    },
+  );
+
+  test(
+    'signed out or server trouble: everything waits, nothing is refused',
+    () async {
+      for (final status in [401, 403, 500, 503]) {
+        server.refuseWith = status;
+        final session = await repo.start('w1');
+        await repo.sync();
+        expect(server.uploads, isEmpty, reason: '$status');
+        expect((await repo.pending())[session.id]?.error, isNull);
+      }
+      server.refuseWith = null;
+      await repo.sync();
+      expect(server.uploads, hasLength(4));
+    },
+  );
 
   test('deleting a session removes it from the server and the phone', () async {
     final session = await repo.start('w1');

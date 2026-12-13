@@ -25,6 +25,7 @@ from deadbug_api.models import (
     SessionExercise,
     SetLog,
     User,
+    Workout,
     WorkoutBlock,
 )
 from deadbug_api.models.enums import BlockFlow, SessionStatus
@@ -251,7 +252,7 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
             status.HTTP_412_PRECONDITION_FAILED, "This workout was changed on another device"
         )
     if body.workout_id is not None:
-        plans.get_workout(db, user, body.workout_id)  # any version of your own
+        _check_workout(db, user, body.workout_id)
     _check_exercises(db, user, body)
 
     # Starting a workout pauses whichever one was running.
@@ -318,6 +319,14 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
     session.resume_session_exercise_id = body.resume_session_exercise_id
     db.flush()
     return session
+
+
+def _check_workout(db: DbSession, user: User, workout_id: uuid.UUID) -> None:
+    """Any version of one of your workouts, deleted ones included: a session started
+    before its workout was deleted, or logged from the phone's copy of it, still saves."""
+    workout = db.get(Workout, workout_id)
+    if workout is None or workout.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workout not found")
 
 
 def _planned_resistance(db: DbSession, ex: schemas.SessionExerciseIn) -> str | None:
