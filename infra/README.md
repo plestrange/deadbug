@@ -56,11 +56,15 @@ it, which the project's owner already has.
 
 1. Pick a copy: `gcloud storage ls gs://PROJECT-backups/nightly/ gs://PROJECT-backups/pre-deploy/`
 2. Download it: `gcloud storage cp gs://PROJECT-backups/nightly/DATE.dump .`
-3. Try it locally first, in the docker-compose Postgres (`docker compose up -d` at the top):
+3. Try it locally first, in the docker-compose Postgres (`docker compose up -d` at the top).
+   Neon gives every column a `pg_attver` setting that only Neon understands, so those lines
+   are left out:
 
    ```
-   docker exec -i deadbug-postgres-1 psql -U deadbug -c 'create database restored'
-   docker exec -i deadbug-postgres-1 pg_restore -U deadbug -d restored --no-owner --no-privileges < DATE.dump
+   docker exec deadbug-postgres-1 psql -U deadbug -c 'create database restored'
+   docker exec -i deadbug-postgres-1 pg_restore --no-owner --no-privileges -f - < DATE.dump \
+     | grep -vE '^ALTER TABLE ONLY .* ALTER COLUMN .* SET \(pg_attver=[0-9]+\);$' \
+     | docker exec -i deadbug-postgres-1 psql -U deadbug -d restored -v ON_ERROR_STOP=1 --single-transaction
    ```
 
 4. To put it back in production, restore into a new Neon branch rather than over `main`

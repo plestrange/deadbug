@@ -19,6 +19,7 @@ jobs:
   backup:
     runs-on: ubuntu-24.04
     concurrency: backup
+    timeout-minutes: 20 # a stuck run would otherwise hold the queue for 6 hours
     permissions:
       contents: read
       id-token: write # to sign in to Google Cloud (Workload Identity Federation)
@@ -48,10 +49,15 @@ jobs:
         env:
           BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      # Neon gives every column a pg_attver setting that only Neon understands; plain
+      # Postgres refuses it, and the table with it, so those lines are left out here.
       - name: Restore it into an empty database
+        shell: bash # with pipefail, so a pg_restore failure isn't hidden by the pipe
         run: |
-          docker run --rm -i --network host postgres:17-alpine \
-            pg_restore --exit-on-error --no-owner --no-privileges --dbname="$LOCAL" <"$DUMP"
+          docker run --rm -i postgres:17-alpine pg_restore --no-owner --no-privileges -f - <"$DUMP" \
+            | grep -vE '^ALTER TABLE ONLY .* ALTER COLUMN .* SET \(pg_attver=[0-9]+\);$' \
+            | docker run --rm -i --network host postgres:17-alpine \
+                psql -q -v ON_ERROR_STOP=1 --single-transaction "$LOCAL" >/dev/null
           docker run --rm --network host postgres:17-alpine psql "$LOCAL" -c "
             select 'users' as table_name, count(*) as rows from users
             union all select 'workouts', count(*) from workouts
