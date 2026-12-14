@@ -41,13 +41,57 @@ void main() {
     expect(
       dropped.message,
       'Another device saved PT routine first, so 2 sets from this phone '
-      'weren\'t kept. They\'re listed in the Error log.',
+      'weren\'t kept. Details are in the Error log.',
     );
     expect(
       dropped.logLine,
       'Not kept, another device saved first: PT routine, started '
-      '2026-12-12T07:00:00.000Z (session s1). Sets: Goblet squat, round 2: '
-      '8 reps; Goblet squat, round 3: 12 reps, 25 lb',
+      '2026-12-12T07:00:00.000Z (session s1). Not kept: Goblet squat, '
+      'round 2: 8 reps; Goblet squat, round 3: 12 reps, 25 lb',
+    );
+  });
+
+  test('a resistance the server filled in isn\'t a change', () {
+    final mine = session(
+      's1',
+      started,
+      exercises: [
+        exercise('Push-up', sets: [set(1, reps: 10)]),
+      ],
+    );
+    final theirs = copy(mine);
+    // Sent with none; the server sends back the exercise's.
+    theirs.blocks.first.exercises.first.sets.first.resistance =
+        'loaded_bodyweight';
+    expect(Dropped.between(mine, theirs).sets, isEmpty);
+  });
+
+  test('a set deleted here that the other copy has is back', () {
+    final mine = session(
+      's1',
+      started,
+      exercises: [
+        exercise('Goblet squat', sets: [set(1, reps: 10), set(2, reps: 10)]),
+      ],
+    );
+    final theirs = copy(mine);
+    mine.blocks.first.exercises.first.sets.removeLast(); // mis-logged
+    mine.blocks.first.exercises.first.sets.first.reps = 9;
+    final dropped = Dropped.between(mine, theirs);
+    expect(dropped.sets, ['Goblet squat, round 1: 9 reps']);
+    expect(dropped.back, ['Goblet squat, round 2: 10 reps']);
+    expect(
+      dropped.message,
+      'Another device saved PT routine first, so 1 set from this phone '
+      'wasn\'t kept and 1 set deleted on this phone is back. Details are in '
+      'the Error log.',
+    );
+    expect(
+      dropped.logLine,
+      endsWith(
+        'Not kept: Goblet squat, round 1: 9 reps. Deleted here, back: '
+        'Goblet squat, round 2: 10 reps',
+      ),
     );
   });
 
