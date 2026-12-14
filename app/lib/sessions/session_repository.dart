@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../errors/error_log.dart';
+import '../messenger.dart';
+import 'dropped.dart';
 import 'flow.dart';
 import 'local_store.dart';
 import 'session.dart';
@@ -27,13 +30,22 @@ class CantStart implements Exception {
 /// it and this device takes the server's copy instead. [pull] brings in
 /// workouts started, carried on or finished elsewhere.
 class SessionRepository {
-  SessionRepository(this._api, this._store, {this.onRefused});
+  SessionRepository(this._api, this._store, {this.onRefused, this.onDropped});
 
   final ApiClient _api;
   final LocalStore _store;
 
   /// Told when the server refuses a session, with a line for the error log.
   final void Function(String message)? onRefused;
+
+  /// Told when another device's copy replaces changes here not yet uploaded.
+  final void Function(Dropped dropped)? onDropped;
+
+  final _dropped = <String, Dropped>{};
+
+  /// What the last replacement of [id] by the server's copy dropped, if it
+  /// dropped anything.
+  Dropped? lastDropped(String id) => _dropped[id];
   final _uploaded = StreamController<String>.broadcast();
   final _replaced = StreamController<String>.broadcast();
   Future<void>? _syncing;
@@ -385,9 +397,18 @@ class SessionRepository {
     }
     final copy = fresh;
     var replaced = false;
+    Dropped? dropped;
     await _locked(() async {
       final outbox = await _store.outbox();
       if (unlessChangedHere && outbox.containsKey(id)) return;
+      // Changes here not yet uploaded go: say which.
+      final mine = outbox.containsKey(id) ? await _store.session(id) : null;
+      if (mine != null) {
+        dropped = Dropped.between(
+          Session.fromJson(mine),
+          copy == null ? null : Session.fromJson(copy),
+        );
+      }
       outbox.remove(id);
       await _store.saveOutbox(outbox);
       final revisions = await _store.revisions();
@@ -401,8 +422,15 @@ class SessionRepository {
       await _store.saveRevisions(revisions);
       replaced = true;
     });
-    if (replaced) _replaced.add(id);
-    return replaced;
+    if (!replaced) return false;
+    if (dropped case final d?) {
+      _dropped[id] = d;
+      onDropped?.call(d);
+    } else {
+      _dropped.remove(id);
+    }
+    _replaced.add(id);
+    return true;
   }
 
   /// The id of a session replaced by the server's copy, because it was
@@ -449,6 +477,15 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
     ref.watch(apiClientProvider),
     ref.watch(localStoreProvider),
     onRefused: (message) => errorLog.record('async', message, null),
+    onDropped: (dropped) {
+      errorLog.record('async', dropped.logLine, null);
+      appMessenger.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(dropped.message),
+          duration: const Duration(seconds: 10),
+        ),
+      );
+    },
   );
   // Retry uploads regularly while the app is open.
   final timer = Timer.periodic(

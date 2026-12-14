@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/sessions/dropped.dart';
 import 'package:deadbug/sessions/local_store.dart';
 import 'package:deadbug/sessions/session.dart';
 import 'package:deadbug/sessions/session_repository.dart';
@@ -507,6 +508,8 @@ void main() {
     test(
       'a save from an older copy is refused, and the server copy taken',
       () async {
+        final told = <Dropped>[];
+        repo = SessionRepository(server.api, store, onDropped: told.add);
         final session = await repo.start('w1');
         await repo.sync(); // revision 1
         // The web carries on with round 1 and 2...
@@ -528,6 +531,25 @@ void main() {
           server.uploads[session.id]!['blocks'][0]['exercises'][0]['sets'],
           hasLength(2),
         );
+        // What was dropped here is said, so it can be entered again.
+        expect(told.single.sets, ['Dead bug, round 1: 10 reps']);
+        expect(repo.lastDropped(session.id), same(told.single));
+      },
+    );
+
+    test(
+      'taken from the server with nothing waiting: nothing dropped',
+      () async {
+        final told = <Dropped>[];
+        repo = SessionRepository(server.api, store, onDropped: told.add);
+        final session = await repo.start('w1');
+        await repo.sync();
+        final web = Session.fromJson(session.toJson());
+        logRound(web, 1);
+        server.savedElsewhere(web.toJson());
+        expect(await repo.pull(force: true), isTrue);
+        expect(told, isEmpty);
+        expect(repo.lastDropped(session.id), isNull);
       },
     );
 
