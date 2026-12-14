@@ -106,7 +106,8 @@ The registry and API address come from Terraform's outputs (`../infra`), or from
 The new version starts with no traffic, tagged `candidate`, at its own address
 (`https://candidate---…`). `deploy.sh` checks its `/health`, which runs `SELECT 1` against
 the database, and only then sends all traffic to the newest version, which is it. If the check fails, the
-deploy stops, deletes the failed version, and the old version keeps serving. If the public
+deploy stops, deletes the failed version, and the old version keeps serving, by name until
+the next deploy. If the public
 address then fails its check too, it goes back to the version that was serving before.
 
 Traffic follows the newest version, so a settings change applied with Terraform (`../infra`)

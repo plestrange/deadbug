@@ -55,7 +55,7 @@ read -r revision candidate < <(
 import json, sys
 tagged = [t for t in json.load(sys.stdin)["status"]["traffic"] if t.get("tag") == "candidate"]
 print(tagged[0]["revisionName"], tagged[0]["url"])'
-)
+) || true # an empty answer is caught just below
 [[ -n ${revision:-} && -n ${candidate:-} ]] || {
   echo "Couldn't find the new version; the old one is still serving." >&2
   exit 1
@@ -68,12 +68,11 @@ check() {
 
 echo "==> Checking $revision at $candidate"
 check "$candidate" || {
-  echo "The new version failed its check; the old one is still serving." >&2
-  # Delete it, so the newest version is the one serving again and traffic can follow the
-  # newest, as Terraform's settings changes expect.
+  # Starting it with --no-traffic left traffic on $previous by name: leave it there, and
+  # take the failed version away. The next deploy moves traffic to the newest again.
   gcloud run services update-traffic deadbug-api --remove-tags=candidate "${run[@]}"
   gcloud run revisions delete "$revision" "${run[@]}"
-  gcloud run services update-traffic deadbug-api --to-latest "${run[@]}"
+  echo "The new version failed its check and was deleted; $previous is still serving." >&2
   exit 1
 }
 
