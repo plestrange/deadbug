@@ -160,9 +160,11 @@ class Refusal {
   /// has had a copy.
   factory Refusal.of(String reason, int? status, {required bool onServer}) {
     // The API's words for a session deleted there (e.g. on the web): its copy
-    // is gone, and it won't take this one whatever changes.
+    // is gone, and it won't take this one whatever changes. Refusals saved
+    // before the status was kept have none; they could only be 409 or 422.
     final deleted =
-        status == 409 && reason == 'This session ID is already in use';
+        (status == 409 || status == null) &&
+        reason == 'This session ID is already in use';
     return Refusal(
       reason,
       onServer: onServer && !deleted,

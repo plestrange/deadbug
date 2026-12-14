@@ -267,13 +267,18 @@ void main() {
         'synced',
         'other',
         'deleted',
+        'deletedBefore',
         'waiting',
       ]) {
         await store.saveSession(
           session(id, DateTime.utc(2026, 10, 19, 7)).toJson(),
         );
       }
-      await store.saveRevisions({'synced': 3, 'deleted': 1});
+      await store.saveRevisions({
+        'synced': 3,
+        'deleted': 1,
+        'deletedBefore': 1,
+      });
       await store.saveOutbox({
         'new': OutboxEntry(revision: 1, error: 'Logged twice', status: 409),
         'edited': OutboxEntry(revision: 1, error: 'Logged twice', status: 409),
@@ -287,6 +292,11 @@ void main() {
           revision: 2,
           error: 'This session ID is already in use',
           status: 409,
+        ),
+        // Refused before the status was kept.
+        'deletedBefore': OutboxEntry(
+          revision: 2,
+          error: 'This session ID is already in use',
         ),
         'waiting': OutboxEntry(revision: 1),
       });
@@ -319,6 +329,7 @@ void main() {
         'It was deleted on another device, so the server won\'t take it. '
         'Delete it here too if you don\'t need it.',
       );
+      expect(said('deletedBefore'), said('deleted'));
       expect(byId['waiting']?.pendingUpload, isTrue);
       expect(byId['waiting']?.refused, isNull);
     });
