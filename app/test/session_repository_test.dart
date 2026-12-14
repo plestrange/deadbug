@@ -17,6 +17,9 @@ class FakeServer {
   bool online = true;
   int? refuseWith;
 
+  /// What a refusal ([refuseWith]) says.
+  String refuseBody = '{"detail": "Refused"}';
+
   /// Refuse uploads of these sessions only, with this status.
   final refuseSession = <String, int>{};
   Completer<void>? holdUploads;
@@ -53,7 +56,7 @@ class FakeServer {
         if (!uploadArrived.isCompleted) uploadArrived.complete();
         await holdUploads?.future;
         if (refuseWith != null) {
-          return http.Response('{"detail": "Refused"}', refuseWith!);
+          return http.Response(refuseBody, refuseWith!);
         }
         final id = path.split('/').last;
         if (refuseSession[id] case final status?) {
@@ -321,6 +324,58 @@ void main() {
     );
   });
 
+  test('refused: kept with the reason, and told to the error log', () async {
+    final told = <String>[];
+    for (final (status, reason) in [
+      (404, 'Workout not found'), // the API's own: the workout isn't theirs
+      (409, 'Refused'),
+      (422, 'Refused'),
+    ]) {
+      // A fresh phone each time: starting another would pause, so change, this one.
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      repo = SessionRepository(
+        server.api,
+        LocalStore(SharedPreferencesAsync()),
+        onRefused: told.add,
+      );
+      server
+        ..refuseWith = status
+        ..refuseBody = jsonEncode({'detail': reason});
+      final session = await repo.start('w1');
+      await repo.sync();
+      final entry = (await repo.pending())[session.id];
+      expect((entry?.error, entry?.status), (reason, status));
+      expect(told.last, startsWith('Upload refused ($status): PT routine'));
+      expect(told.last, contains('(session ${session.id}): $reason'));
+    }
+    expect(told, hasLength(3));
+    await repo.sync(); // a refused one isn't tried, or told, again
+    expect(told, hasLength(3));
+  });
+
+  test('other 404s aren\'t about the session: it waits, not refused', () async {
+    final told = <String>[];
+    repo = SessionRepository(server.api, store, onRefused: told.add);
+    final session = await repo.start('w1');
+    server.refuseWith = 404;
+    for (final body in [
+      '{"detail": "Not Found"}', // no such route: a wrong address
+      '<html>Sign in to the Wi-Fi</html>',
+    ]) {
+      server.refuseBody = body;
+      logRound(session, 1);
+      await repo.save(session);
+      await repo.sync();
+      expect((await repo.pending())[session.id]?.error, isNull, reason: body);
+    }
+    expect(told, isEmpty);
+
+    server.refuseWith = null;
+    await repo.sync();
+    expect(server.uploads.keys, [session.id]);
+  });
+
   test('a refused session waits for the next change', () async {
     server.refuseWith = 409;
     final session = await repo.start('w1');
@@ -341,12 +396,12 @@ void main() {
   test(
     'a session the server won\'t take doesn\'t hold up the others',
     () async {
-      // e.g. a 404 from an API that didn't yet take a session of a deleted workout.
+      // A status the app doesn't expect, e.g. a 400 from a proxy.
       await repo.cacheTemplates(['w1']); // so it can start without signal
       server.online = false;
       final stuck = await repo.start('w1');
       final other = await repo.start('w1'); // pauses the first
-      server.refuseSession[stuck.id] = 404;
+      server.refuseSession[stuck.id] = 400;
       server.online = true;
       await repo.sync();
       expect(server.uploads.keys, [other.id]);

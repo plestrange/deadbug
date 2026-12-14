@@ -591,6 +591,40 @@ class _DateBadge extends StatelessWidget {
   }
 }
 
+/// Why a session isn't on the server yet: an icon and a word, with more in a
+/// tooltip.
+class _UploadMark extends StatelessWidget {
+  const _UploadMark({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.tooltip,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    triggerMode: TooltipTriggerMode.tap,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: color),
+        ),
+      ],
+    ),
+  );
+}
+
 class _SessionTile extends StatelessWidget {
   const _SessionTile(this.session);
 
@@ -670,24 +704,19 @@ class _SessionTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (session.pendingUpload)
-                    Tooltip(
-                      message: 'Not uploaded yet',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.cloud_upload_outlined,
-                            size: 18,
-                            color: pending,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Not uploaded',
-                            style: text.labelMedium?.copyWith(color: pending),
-                          ),
-                        ],
-                      ),
+                  if (session.refused case final refusal?)
+                    _UploadMark(
+                      icon: Icons.cloud_off_outlined,
+                      label: 'Not saved',
+                      color: scheme.error,
+                      tooltip: refusal.explanation,
+                    )
+                  else if (session.pendingUpload)
+                    _UploadMark(
+                      icon: Icons.cloud_upload_outlined,
+                      label: 'Not uploaded',
+                      color: pending,
+                      tooltip: 'Not uploaded yet',
                     ),
                   Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
                 ],

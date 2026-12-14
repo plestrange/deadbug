@@ -32,6 +32,7 @@ class SessionSummary {
     this.endedAt,
     this.cardio = false,
     this.pendingUpload = false,
+    this.refused,
   });
 
   factory SessionSummary.fromJson(Map<String, dynamic> json) => SessionSummary(
@@ -53,6 +54,7 @@ class SessionSummary {
   factory SessionSummary.fromSession(
     Session session, {
     required bool pendingUpload,
+    Refusal? refused,
   }) {
     final exercises = [
       for (final b in session.blocks)
@@ -73,6 +75,7 @@ class SessionSummary {
       roundsDone: rounds.done,
       cardio: exercises.any((e) => e.tracksDistance),
       pendingUpload: pendingUpload,
+      refused: refused,
     );
   }
 
@@ -104,6 +107,10 @@ class SessionSummary {
 
   /// Saved on this phone but not uploaded yet.
   final bool pendingUpload;
+
+  /// Why the server refused it, if it did. It won't be sent again until it
+  /// changes.
+  final Refusal? refused;
 
   Duration? get duration => endedAt?.difference(startedAt);
 
@@ -140,6 +147,58 @@ class History {
   bool get upToDate => !offline && !saved;
 }
 
+/// Why the server wouldn't take a session.
+class Refusal {
+  const Refusal(
+    this.reason, {
+    required this.onServer,
+    required this.fixable,
+    this.deleted = false,
+  });
+
+  /// From the server's [reason] and HTTP [status]; [onServer] if the server
+  /// has had a copy.
+  factory Refusal.of(String reason, int? status, {required bool onServer}) {
+    // The API's words for a session deleted there (e.g. on the web): its copy
+    // is gone, and it won't take this one whatever changes. Refusals saved
+    // before the status was kept have none; they could only be 409 or 422.
+    final deleted =
+        (status == 409 || status == null) &&
+        reason == 'This session ID is already in use';
+    return Refusal(
+      reason,
+      onServer: onServer && !deleted,
+      // A 404: the workout isn't the user's, which no change to it alters.
+      fixable: status != 404 && !deleted,
+      deleted: deleted,
+    );
+  }
+
+  /// The server's own words.
+  final String reason;
+
+  /// The server has an earlier copy, so only the latest change is missing.
+  final bool onServer;
+
+  /// Changing the session can get it taken.
+  final bool fixable;
+
+  /// Deleted on the server, so it's only on this phone for good.
+  final bool deleted;
+
+  /// What happened and what to do, in a sentence or two.
+  String get explanation => deleted
+      ? 'It was deleted on another device, so the server won\'t take it. '
+            'Delete it here too if you don\'t need it.'
+      : [
+          onServer
+              ? 'The server refused your latest change, so it still has an '
+                    'older copy: $reason.'
+              : 'The server refused it, so it\'s only on this phone: $reason.',
+          if (fixable) 'Changing it tries again.',
+        ].join(' ');
+}
+
 /// The API's lists ([json]) with this phone's sessions. The phone's copy wins
 /// while it's waiting to upload, since it's newer.
 Future<History> _withPhone(
@@ -153,6 +212,7 @@ Future<History> _withPhone(
     for (final s in json?['sessions'] as List? ?? const [])
       s['id'] as String: SessionSummary.fromJson(s),
   };
+  final onServer = await repo.onServer();
   for (final session in await repo.finished()) {
     final waiting = pending.containsKey(session.id);
     // An older list can be missing one that has uploaded since.
@@ -161,6 +221,16 @@ Future<History> _withPhone(
       byId[session.id] = SessionSummary.fromSession(
         session,
         pendingUpload: waiting,
+        refused: switch (pending[session.id]) {
+          OutboxEntry(:final error?, :final status) => Refusal.of(
+            error,
+            status,
+            // Edited from History, it may be in the list without a revision.
+            onServer:
+                onServer.contains(session.id) || byId.containsKey(session.id),
+          ),
+          _ => null,
+        },
       );
     }
   }

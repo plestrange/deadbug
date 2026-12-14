@@ -93,6 +93,8 @@ SessionSummary summary(
   DateTime startedAt, {
   String? name,
   bool cardio = false,
+  bool pendingUpload = false,
+  Refusal? refused,
 }) => SessionSummary(
   id: id,
   name: name ?? 'PT routine',
@@ -104,6 +106,8 @@ SessionSummary summary(
   roundsPlanned: 27,
   roundsDone: 27,
   cardio: cardio,
+  pendingUpload: pendingUpload,
+  refused: refused,
 );
 
 void main() {
@@ -253,6 +257,82 @@ void main() {
         expect(history.sessions[2].name, 'From server');
       },
     );
+
+    test('a refused one says why, and what\'s on the server', () async {
+      final store = LocalStore(SharedPreferencesAsync());
+      final repo = SessionRepository(api(), store);
+      for (final id in [
+        'new',
+        'edited',
+        'synced',
+        'other',
+        'deleted',
+        'deletedBefore',
+        'waiting',
+      ]) {
+        await store.saveSession(
+          session(id, DateTime.utc(2026, 10, 19, 7)).toJson(),
+        );
+      }
+      await store.saveRevisions({
+        'synced': 3,
+        'deleted': 1,
+        'deletedBefore': 1,
+      });
+      await store.saveOutbox({
+        'new': OutboxEntry(revision: 1, error: 'Logged twice', status: 409),
+        'edited': OutboxEntry(revision: 1, error: 'Logged twice', status: 409),
+        'synced': OutboxEntry(revision: 2, error: 'Logged twice', status: 422),
+        'other': OutboxEntry(
+          revision: 1,
+          error: 'Workout not found',
+          status: 404,
+        ),
+        'deleted': OutboxEntry(
+          revision: 2,
+          error: 'This session ID is already in use',
+          status: 409,
+        ),
+        // Refused before the status was kept.
+        'deletedBefore': OutboxEntry(
+          revision: 2,
+          error: 'This session ID is already in use',
+        ),
+        'waiting': OutboxEntry(revision: 1),
+      });
+      // Edited from History: the server has it, though this phone has no revision.
+      fromServer = [summaryJson('edited', DateTime.utc(2026, 10, 19, 7))];
+
+      final byId = {
+        for (final s in (await loadHistory(api(), repo)).sessions) s.id: s,
+      };
+      String? said(String id) => byId[id]?.refused?.explanation;
+      expect(
+        said('new'),
+        'The server refused it, so it\'s only on this phone: Logged twice. '
+        'Changing it tries again.',
+      );
+      expect(
+        said('edited'),
+        'The server refused your latest change, so it still has an older '
+        'copy: Logged twice. Changing it tries again.',
+      );
+      expect(said('synced'), startsWith('The server refused your latest'));
+      expect(
+        said('other'),
+        'The server refused it, so it\'s only on this phone: '
+        'Workout not found.',
+      );
+      // Deleted on the web since: not "an older copy", and editing won't help.
+      expect(
+        said('deleted'),
+        'It was deleted on another device, so the server won\'t take it. '
+        'Delete it here too if you don\'t need it.',
+      );
+      expect(said('deletedBefore'), said('deleted'));
+      expect(byId['waiting']?.pendingUpload, isTrue);
+      expect(byId['waiting']?.refused, isNull);
+    });
 
     test('without signal, the phone\'s finished sessions', () async {
       final store = LocalStore(SharedPreferencesAsync());
@@ -404,14 +484,18 @@ void main() {
       summary('s1', DateTime(2026, 9, 29, 7), name: 'September PT'),
     ];
 
-    Future<void> pump(WidgetTester tester, Size size) async {
+    Future<void> pump(
+      WidgetTester tester,
+      Size size, {
+      List<SessionSummary>? shown,
+    }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            historyProvider.overrideWith((ref) => History(sessions)),
+            historyProvider.overrideWith((ref) => History(shown ?? sessions)),
             pastSessionProvider.overrideWith(
               (ref, id) => session(
                 id,
@@ -427,6 +511,37 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    testWidgets('not uploaded yet, or refused and why', (tester) async {
+      await pump(
+        tester,
+        const Size(360, 740),
+        shown: [
+          summary('s3', DateTime(2026, 10, 20, 7), pendingUpload: true),
+          summary(
+            's2',
+            DateTime(2026, 10, 19, 7),
+            pendingUpload: true,
+            refused: const Refusal(
+              'Round 2 is logged twice',
+              onServer: false,
+              fixable: true,
+            ),
+          ),
+        ],
+      );
+      expect(find.text('Not uploaded'), findsOneWidget);
+      expect(find.text('Not saved'), findsOneWidget);
+
+      await tester.tap(find.text('Not saved'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.textContaining('only on this phone: Round 2 is logged twice.'),
+        findsOneWidget,
+      );
+      expect(find.text('PT routine'), findsNWidgets(2)); // didn't open it
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+    });
 
     testWidgets('a phone shows the list by week', (tester) async {
       await pump(tester, const Size(360, 740));

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import '../errors/error_log.dart';
 import 'flow.dart';
 import 'local_store.dart';
 import 'session.dart';
@@ -26,10 +27,13 @@ class CantStart implements Exception {
 /// it and this device takes the server's copy instead. [pull] brings in
 /// workouts started, carried on or finished elsewhere.
 class SessionRepository {
-  SessionRepository(this._api, this._store);
+  SessionRepository(this._api, this._store, {this.onRefused});
 
   final ApiClient _api;
   final LocalStore _store;
+
+  /// Told when the server refuses a session, with a line for the error log.
+  final void Function(String message)? onRefused;
   final _uploaded = StreamController<String>.broadcast();
   final _replaced = StreamController<String>.broadcast();
   Future<void>? _syncing;
@@ -247,18 +251,27 @@ class SessionRepository {
           await _reload(id);
           continue;
         }
-        // Refused: the session itself is invalid, so retrying won't help.
-        if (e.statusCode == 409 || e.statusCode == 422) {
-          await _finish(id, entry.revision, error: e.message);
+        // Refused: the session itself is invalid, so retrying won't help. It
+        // stays on this phone, marked in History, until it changes again.
+        if (refusal(e)) {
+          await _finish(
+            id,
+            entry.revision,
+            error: e.message,
+            status: e.statusCode,
+          );
+          onRefused?.call(
+            'Upload refused (${e.statusCode}): ${json['name']}, started '
+            '${json['started_at']} (session $id): ${e.message}',
+          );
           continue;
         }
         // No signal, server trouble or signed out: everything waits.
         if (e.isTemporary || e.statusCode == 401 || e.statusCode == 403) {
           return;
         }
-        // Anything else is about this session alone (e.g. a 404 from an API
-        // that didn't yet take a session of a deleted workout). It stays
-        // queued, to try again next time, and the others go on.
+        // Anything else is about this session alone. It stays queued, to try
+        // again next time, and the others go on.
         continue;
       }
     }
@@ -271,6 +284,7 @@ class SessionRepository {
     String id,
     int revision, {
     String? error,
+    int? status,
     int? serverRevision,
   }) => _locked(() async {
     if (serverRevision != null) {
@@ -284,7 +298,11 @@ class SessionRepository {
       outbox.remove(id);
       _uploaded.add(id);
     } else {
-      outbox[id] = OutboxEntry(revision: revision, error: error);
+      outbox[id] = OutboxEntry(
+        revision: revision,
+        error: error,
+        status: status,
+      );
     }
     await _store.saveOutbox(outbox);
   });
@@ -383,6 +401,19 @@ class SessionRepository {
 
   /// Sessions waiting to upload, and why any were refused.
   Future<Map<String, OutboxEntry>> pending() => _store.outbox();
+
+  /// Sessions this phone knows the server has a copy of.
+  Future<Set<String>> onServer() async =>
+      (await _store.revisions()).keys.toSet();
+
+  /// The server won't take the session as it is, so sending it again unchanged
+  /// won't help. A 404 counts only when it's the API saying the workout isn't
+  /// this user's: any other (a Wi-Fi sign-in page, a wrong address) has nothing
+  /// to do with the session.
+  static bool refusal(ApiException e) =>
+      e.statusCode == 409 ||
+      e.statusCode == 422 ||
+      (e.statusCode == 404 && e.message == 'Workout not found');
 }
 
 final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());
@@ -404,6 +435,7 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
   final repository = SessionRepository(
     ref.watch(apiClientProvider),
     ref.watch(localStoreProvider),
+    onRefused: (message) => errorLog.record('async', message, null),
   );
   // Retry uploads regularly while the app is open.
   final timer = Timer.periodic(
