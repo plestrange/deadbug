@@ -193,18 +193,23 @@ class SessionRepository {
 
   /// Save a change locally, queue it for upload, and try to upload.
   ///
-  /// [basedOn] is the server revision the change was made to, when it was
-  /// made to a copy fetched from the server (editing a past workout) rather
-  /// than this phone's own. The upload then builds on that copy: if another
+  /// [basedOn] is the copy fetched from the server that the change was made
+  /// to (editing a past workout), when it wasn't this phone's own; its
+  /// [Session.serverRevision] and sets become what the upload builds on. The upload then builds on that copy: if another
   /// device saved since, the server refuses it, rather than this phone's
   /// older idea of the session deciding, or no idea at all overwriting it.
-  Future<void> save(Session session, {bool sync = true, int? basedOn}) async {
+  Future<void> save(
+    Session session, {
+    bool sync = true,
+    Session? basedOn,
+  }) async {
     await _store.saveSession(session.toJson());
     await _locked(() async {
-      if (basedOn != null) {
+      if (basedOn?.serverRevision case final revision?) {
         final revisions = await _store.revisions();
-        revisions[session.id] = basedOn;
+        revisions[session.id] = revision;
         await _store.saveRevisions(revisions);
+        await _store.saveSynced(session.id, Dropped.fingerprints(basedOn!));
       }
       final outbox = await _store.outbox();
       outbox[session.id] = OutboxEntry(
@@ -228,6 +233,7 @@ class SessionRepository {
     // upload still in flight is refused now, and its outbox entry is gone.
     await _changeOutbox((outbox) => outbox.remove(id));
     await _store.deleteSession(id);
+    await _store.deleteSynced(id);
   }
 
   // Uploading
@@ -269,6 +275,7 @@ class SessionRepository {
           id,
           entry.revision,
           serverRevision: saved is Map ? saved['revision'] as int? : null,
+          uploaded: json,
         );
       } on ApiException catch (e) {
         // Carried on with on another device since: take its copy.
@@ -311,11 +318,19 @@ class SessionRepository {
     String? error,
     int? status,
     int? serverRevision,
+    Map<String, dynamic>? uploaded,
   }) => _locked(() async {
     if (serverRevision != null) {
       final revisions = await _store.revisions();
       revisions[id] = serverRevision;
       await _store.saveRevisions(revisions);
+    }
+    // The server has what was sent, whatever changed here since.
+    if (uploaded != null && error == null) {
+      await _store.saveSynced(
+        id,
+        Dropped.fingerprints(Session.fromJson(uploaded)),
+      );
     }
     final outbox = await _store.outbox();
     if (outbox[id]?.revision != revision) return;
@@ -407,6 +422,7 @@ class SessionRepository {
         dropped = Dropped.between(
           Session.fromJson(mine),
           copy == null ? null : Session.fromJson(copy),
+          synced: await _store.synced(id),
         );
       }
       outbox.remove(id);
@@ -414,9 +430,14 @@ class SessionRepository {
       final revisions = await _store.revisions();
       if (copy == null) {
         await _store.deleteSession(id);
+        await _store.deleteSynced(id);
         revisions.remove(id);
       } else {
         await _store.saveSession(copy);
+        await _store.saveSynced(
+          id,
+          Dropped.fingerprints(Session.fromJson(copy)),
+        );
         revisions[id] = copy['revision'] as int;
       }
       await _store.saveRevisions(revisions);

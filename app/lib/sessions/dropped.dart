@@ -13,8 +13,17 @@ class Dropped {
   });
 
   /// [mine] is this phone's copy as it was; [theirs] the server's copy that
-  /// replaced it, or null if it was deleted there.
-  factory Dropped.between(Session mine, Session? theirs) {
+  /// replaced it, or null if it was deleted there. [synced] is each set as
+  /// the server last had it, as far as this phone knows ([fingerprints]): what
+  /// changed here is measured from it, so sets the other device logged or
+  /// changed aren't taken for this phone's. Without it (a session from before
+  /// it was kept), every set here the other copy lacks counts, and none as
+  /// back.
+  factory Dropped.between(
+    Session mine,
+    Session? theirs, {
+    Map<String, String>? synced,
+  }) {
     Map<String, (String, SetLog)> sets(Session? s) => {
       for (final b in s?.blocks ?? const <SessionBlock>[])
         for (final e in b.exercises)
@@ -22,23 +31,34 @@ class Dropped {
     };
     final here = sets(mine);
     final there = sets(theirs);
+    bool keptThere(String id, SetLog set) =>
+        there[id] != null && fingerprint(there[id]!.$2) == fingerprint(set);
     return Dropped(
       sessionId: mine.id,
       name: mine.name,
       startedAt: mine.startedAt,
       sets: [
-        // Logged here and not there, or changed here.
+        // Logged or changed here, and not as it was here there.
         for (final MapEntry(key: id, value: (name, set)) in here.entries)
-          if (there[id] == null || _values(there[id]!.$2) != _values(set))
+          if (synced?[id] != fingerprint(set) && !keptThere(id, set))
             describe(name, set),
       ],
       back: [
-        // Deleted here, still there.
-        for (final MapEntry(key: id, value: (name, set)) in there.entries)
-          if (!here.containsKey(id)) describe(name, set),
+        // Deleted here since, still there.
+        if (synced != null)
+          for (final MapEntry(key: id, value: (name, set)) in there.entries)
+            if (synced.containsKey(id) && !here.containsKey(id))
+              describe(name, set),
       ],
     );
   }
+
+  /// Each set of [session] by id, as [fingerprint]s: what to keep as synced.
+  static Map<String, String> fingerprints(Session session) => {
+    for (final b in session.blocks)
+      for (final e in b.exercises)
+        for (final s in e.sets) s.id: fingerprint(s),
+  };
 
   final String sessionId;
   final String name;
@@ -97,10 +117,11 @@ class Dropped {
     ].join('. ');
   }
 
-  /// What the phone logged. Not the resistance: the server works that out
-  /// again when it sends a set back (from the exercise, when the set has
-  /// none), so it can differ without anything having changed here.
-  static String _values(SetLog s) => [
+  /// What the phone logged, to tell whether a set changed. Not the
+  /// resistance: the server works that out again when it sends a set back
+  /// (from the exercise, when the set has none), so it can differ without
+  /// anything having changed.
+  static String fingerprint(SetLog s) => [
     s.round,
     s.side,
     s.reps,

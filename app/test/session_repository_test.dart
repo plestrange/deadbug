@@ -532,7 +532,14 @@ void main() {
           hasLength(2),
         );
         // What was dropped here is said, so it can be entered again.
+        // The web's two rounds are its own: not "deleted here" or "from here".
         expect(told.single.sets, ['Dead bug, round 1: 10 reps']);
+        expect(told.single.back, isEmpty);
+        expect(
+          told.single.message,
+          'Another device saved PT routine first, so 1 set from this phone '
+          'wasn\'t kept. Details are in the Error log.',
+        );
         expect(repo.lastDropped(session.id), same(told.single));
       },
     );

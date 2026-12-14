@@ -24,6 +24,7 @@ class LocalStore {
   static const _historyKey = 'history';
   static const _noRunPlanDismissedKey = 'no_run_plan_dismissed';
   static const _revisionsKey = 'session_revisions';
+  static const _syncedPrefix = 'synced:';
   static const _deviceIdKey = 'device_id';
 
   Future<Map<String, dynamic>?> _read(String key) async {
@@ -124,6 +125,16 @@ class LocalStore {
 
   Future<void> saveRevisions(Map<String, int> revisions) =>
       _write(_revisionsKey, revisions);
+
+  /// Each set of session [id] as the server last had it, as far as this phone
+  /// knows: set id to [Dropped.fingerprint]. Null if it doesn't know.
+  Future<Map<String, String>?> synced(String id) async =>
+      (await _read('$_syncedPrefix$id'))?.cast<String, String>();
+
+  Future<void> saveSynced(String id, Map<String, String> sets) =>
+      _write('$_syncedPrefix$id', sets);
+
+  Future<void> deleteSynced(String id) => _prefs.remove('$_syncedPrefix$id');
 
   /// This install's id, made the first time it's asked for.
   Future<String> deviceId() async {

@@ -146,7 +146,8 @@ void main() {
         final shown = await container().read(pastSessionProvider('s1').future);
         server.savedElsewhere('s1', clamshells().toJson()..['name'] = 'Laptop');
 
-        await repo.save(shown..name = 'Phone', basedOn: shown.serverRevision);
+        final edited = Session.fromJson(shown.toJson())..name = 'Phone';
+        await repo.save(edited, basedOn: shown);
         await repo.sync();
         expect(server.bases, [1]);
         expect(server.sessions['s1']!['name'], 'Laptop'); // kept

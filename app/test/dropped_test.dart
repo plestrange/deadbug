@@ -24,6 +24,7 @@ void main() {
       ],
     );
     final theirs = copy(mine);
+    final synced = Dropped.fingerprints(mine);
     // Here: round 2 changed to 8 reps, and a round 3 logged.
     final squat = mine.blocks.first.exercises.first;
     squat.sets[1].reps = 8;
@@ -33,7 +34,7 @@ void main() {
         ..weightUnit = 'lb',
     );
 
-    final dropped = Dropped.between(mine, theirs);
+    final dropped = Dropped.between(mine, theirs, synced: synced);
     expect(dropped.sets, [
       'Goblet squat, round 2: 8 reps',
       'Goblet squat, round 3: 12 reps, 25 lb',
@@ -49,6 +50,43 @@ void main() {
       '2026-12-12T07:00:00.000Z (session s1). Not kept: Goblet squat, '
       'round 2: 8 reps; Goblet squat, round 3: 12 reps, 25 lb',
     );
+  });
+
+  test('what the other device logged or changed isn\'t this phone\'s', () {
+    final mine = session(
+      's1',
+      started,
+      exercises: [
+        exercise('Goblet squat', sets: [set(1, reps: 10)]),
+      ],
+    );
+    final synced = Dropped.fingerprints(mine);
+    final theirs = copy(mine);
+    final there = theirs.blocks.first.exercises.first.sets;
+    there.first.reps = 12; // changed there
+    there.add(set(2, reps: 10)); // logged there
+    mine.blocks.first.exercises.first.sets.add(set(2, reps: 8)); // logged here
+
+    final dropped = Dropped.between(mine, theirs, synced: synced);
+    expect(dropped.sets, ['Goblet squat, round 2: 8 reps']);
+    expect(dropped.back, isEmpty);
+  });
+
+  test('not knowing what was synced: what the other copy lacks, none back', () {
+    final mine = session(
+      's1',
+      started,
+      exercises: [
+        exercise('Goblet squat', sets: [set(1, reps: 10), set(2, reps: 10)]),
+      ],
+    );
+    final theirs = copy(mine);
+    mine.blocks.first.exercises.first.sets
+      ..removeLast()
+      ..add(set(3, reps: 8));
+    final dropped = Dropped.between(mine, theirs);
+    expect(dropped.sets, ['Goblet squat, round 3: 8 reps']);
+    expect(dropped.back, isEmpty);
   });
 
   test('a resistance the server filled in isn\'t a change', () {
@@ -75,9 +113,10 @@ void main() {
       ],
     );
     final theirs = copy(mine);
+    final synced = Dropped.fingerprints(mine);
     mine.blocks.first.exercises.first.sets.removeLast(); // mis-logged
     mine.blocks.first.exercises.first.sets.first.reps = 9;
-    final dropped = Dropped.between(mine, theirs);
+    final dropped = Dropped.between(mine, theirs, synced: synced);
     expect(dropped.sets, ['Goblet squat, round 1: 9 reps']);
     expect(dropped.back, ['Goblet squat, round 2: 10 reps']);
     expect(
