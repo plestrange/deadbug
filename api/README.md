@@ -105,18 +105,29 @@ The registry and API address come from Terraform's outputs (`../infra`), or from
 
 The new version starts with no traffic, tagged `candidate`, at its own address
 (`https://candidate---…`). `deploy.sh` checks its `/health`, which runs `SELECT 1` against
-the database, and only then sends all traffic to it. If the check fails, the deploy stops
-and the old version keeps serving; the failed one stays, unused, until the next deploy
-moves the tag. Terraform ignores the service's traffic, so an apply never moves it.
+the database, and only then sends all traffic to the newest version, which is it. If the check fails, the
+deploy stops, deletes the failed version, and the old version keeps serving. If the public
+address then fails its check too, it goes back to the version that was serving before.
+
+Traffic follows the newest version, so a settings change applied with Terraform (`../infra`)
+goes live straight away, unchecked, as before. Terraform ignores the service's traffic
+otherwise, so an apply never moves it.
 
 ### Going back to an earlier version
 
-Cloud Run keeps earlier versions. Send all traffic back to one:
+Cloud Run keeps earlier versions, but the image registry keeps only the last 5 images
+(`infra/api.tf`), and a version whose image is gone can't start. So only the last few
+deploys can be gone back to; check that the version's image is still there first.
 
 ```sh
 gcloud run revisions list --service=deadbug-api --region=us-west1     # newest first
+gcloud artifacts docker images list us-west1-docker.pkg.dev/PROJECT/deadbug/api --include-tags
 gcloud run services update-traffic deadbug-api --region=us-west1 --to-revisions=REVISION=100
 ```
+
+Traffic then stays on that version by name: a later Terraform settings change won't reach
+it. The next deploy moves it back to the newest; to do that by hand,
+`gcloud run services update-traffic deadbug-api --region=us-west1 --to-latest`.
 
 The database stays migrated: the earlier version runs against the newer schema. That's fine
 while migrations only add (see below). If a migration itself was the problem, undo it with

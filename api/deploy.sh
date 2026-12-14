@@ -41,6 +41,11 @@ if $seed; then
 fi
 
 run=(--region="$region" --project="$project" --quiet)
+# The version serving now, to go back to if the switch goes wrong.
+previous=$(gcloud run services describe deadbug-api "${run[@]}" --format=json | python3 -c '
+import json, sys
+traffic = json.load(sys.stdin)["status"]["traffic"]
+print(max(traffic, key=lambda t: t.get("percent", 0))["revisionName"])')
 
 echo "==> Starting the new version, with no traffic yet"
 # Tagged "candidate", it gets its own address to check it at before anyone uses it.
@@ -64,12 +69,24 @@ check() {
 echo "==> Checking $revision at $candidate"
 check "$candidate" || {
   echo "The new version failed its check; the old one is still serving." >&2
+  # Delete it, so the newest version is the one serving again and traffic can follow the
+  # newest, as Terraform's settings changes expect.
+  gcloud run services update-traffic deadbug-api --remove-tags=candidate "${run[@]}"
+  gcloud run revisions delete "$revision" "${run[@]}"
+  gcloud run services update-traffic deadbug-api --to-latest "${run[@]}"
   exit 1
 }
 
+# To the newest version, rather than to it by name: a settings change made with Terraform
+# later creates a newer one, which then gets the traffic too.
 echo "==> Switching all traffic to $revision"
-gcloud run services update-traffic deadbug-api --to-revisions="$revision=100" "${run[@]}"
+gcloud run services update-traffic deadbug-api --to-latest "${run[@]}"
 
 echo "==> Checking it"
 url=${API_URL:-$(terraform -chdir="$infra" output -raw api_url)}
-check "$url"
+check "$url" || {
+  echo "The public address failed its check: going back to $previous." >&2
+  gcloud run services update-traffic deadbug-api --to-revisions="$previous=100" "${run[@]}"
+  echo "Traffic is on $previous by name now; see README.md, Going back." >&2
+  exit 1
+}
