@@ -69,10 +69,10 @@ check() {
 echo "==> Checking $revision at $candidate"
 check "$candidate" || {
   # Starting it with --no-traffic left traffic on $previous by name: leave it there, and
-  # take the failed version away. The next deploy moves traffic to the newest again.
+  # take the failed version's address away. (Cloud Run won't delete a service's newest
+  # version.) The next deploy that passes moves traffic to the newest again.
   gcloud run services update-traffic deadbug-api --remove-tags=candidate "${run[@]}"
-  gcloud run revisions delete "$revision" "${run[@]}"
-  echo "The new version failed its check and was deleted; $previous is still serving." >&2
+  echo "The new version, $revision, failed its check; $previous is still serving." >&2
   exit 1
 }
 

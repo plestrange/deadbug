@@ -105,14 +105,18 @@ The registry and API address come from Terraform's outputs (`../infra`), or from
 
 The new version starts with no traffic, tagged `candidate`, at its own address
 (`https://candidate---…`). `deploy.sh` checks its `/health`, which runs `SELECT 1` against
-the database, and only then sends all traffic to the newest version, which is it. If the check fails, the
-deploy stops, deletes the failed version, and the old version keeps serving, by name until
-the next deploy. If the public
-address then fails its check too, it goes back to the version that was serving before.
+the database, and only then sends all traffic to the newest version, which is it. Then it
+checks the public address, and if that fails, goes back to the version that was serving.
 
-Traffic follows the newest version, so a settings change applied with Terraform (`../infra`)
-goes live straight away, unchecked, as before. Terraform ignores the service's traffic
-otherwise, so an apply never moves it.
+If the candidate fails its check, the deploy stops and the old version keeps serving, by
+name. The failed version stays, untagged and without traffic, as the newest (Cloud Run
+won't delete a service's newest version), until a deploy that passes. Until then, don't
+send traffic to the newest (`--to-latest`), and a Terraform settings change gets no
+traffic either.
+
+Otherwise traffic follows the newest version, so a settings change applied with Terraform
+(`../infra`) goes live straight away, unchecked, as before. Terraform ignores the service's
+traffic, so an apply never moves it.
 
 ### Going back to an earlier version
 
@@ -127,7 +131,8 @@ gcloud run services update-traffic deadbug-api --region=us-west1 --to-revisions=
 ```
 
 Traffic then stays on that version by name: a later Terraform settings change won't reach
-it. The next deploy moves it back to the newest; to do that by hand,
+it. The next deploy that passes moves it back to the newest. To do that by hand, once the
+newest version is a good one (not one that failed its check),
 `gcloud run services update-traffic deadbug-api --region=us-west1 --to-latest`.
 
 The database stays migrated: the earlier version runs against the newer schema. That's fine
