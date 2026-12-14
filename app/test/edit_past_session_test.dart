@@ -159,6 +159,7 @@ void main() {
   Future<void> openEditor(
     WidgetTester tester, {
     Future<void> Function()? before,
+    String at = '/history/s1/edit',
   }) async {
     setUpStorage();
     server.sessions['s1'] = clamshells().toJson();
@@ -176,7 +177,7 @@ void main() {
         ],
         child: MaterialApp.router(
           routerConfig: GoRouter(
-            initialLocation: '/history/s1/edit',
+            initialLocation: at,
             routes: [
               GoRoute(
                 path: '/history/:id',
@@ -255,6 +256,36 @@ void main() {
     expect(saved['name'], 'Laptop');
     expect(saved['blocks'][0]['exercises'][0]['sets'][0]['reps'], 11);
   });
+
+  testWidgets(
+    'a copy viewed earlier, since changed elsewhere, isn\'t the base',
+    (tester) async {
+      await openEditor(tester, at: '/history/s1');
+      final context = tester.element(find.text('Workout'));
+      final container = ProviderScope.containerOf(context);
+      await tester.runAsync(
+        () => container.read(pastSessionProvider('s1').future), // revision 1
+      );
+      server.savedElsewhere('s1', clamshells().toJson()..['name'] = 'Laptop');
+
+      GoRouter.of(context).go('/history/s1/edit');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Round 1 · Left'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.remove).last); // 12 -> 11
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(repo.sync);
+
+      expect(server.bases, [2]); // the editor's own, fresh copy
+      final saved = server.sessions['s1']!;
+      expect(saved['name'], 'Laptop');
+      expect(saved['blocks'][0]['exercises'][0]['sets'][0]['reps'], 11);
+    },
+  );
 
   testWidgets('leaving with changes asks first', (tester) async {
     await openEditor(tester);

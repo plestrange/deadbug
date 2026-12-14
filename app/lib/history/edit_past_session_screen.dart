@@ -29,14 +29,14 @@ class EditPastSessionScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(pastSessionProvider(id));
+    final session = ref.watch(editableSessionProvider(id));
     return switch (session) {
       AsyncData(:final value) => _Editor(value),
       _ => Scaffold(
         appBar: AppBar(title: const Text('Edit workout')),
         body: AsyncBody(
           value: session,
-          onRetry: () => ref.invalidate(pastSessionProvider(id)),
+          onRetry: () => ref.invalidate(editableSessionProvider(id)),
           builder: (_) => const SizedBox(),
         ),
       ),
