@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:deadbug/api/api_client.dart';
 import 'package:deadbug/history/edit_past_session_screen.dart';
 import 'package:deadbug/history/history.dart';
+import 'package:deadbug/sessions/dropped.dart';
 import 'package:deadbug/sessions/local_store.dart';
 import 'package:deadbug/sessions/session.dart';
 import 'package:deadbug/sessions/session_repository.dart';
@@ -152,6 +153,26 @@ void main() {
         expect(server.bases, [1]);
         expect(server.sessions['s1']!['name'], 'Laptop'); // kept
         expect((await repo.session('s1'))!.name, 'Laptop'); // the phone took it
+      },
+    );
+
+    test(
+      'what the laptop changed after it was opened isn\'t "not kept"',
+      () async {
+        final told = <Dropped>[];
+        repo = SessionRepository(server.api, store, onDropped: told.add);
+        server.savedElsewhere('s1', clamshells().toJson());
+        final shown = await container().read(pastSessionProvider('s1').future);
+        // The laptop corrects the left side...
+        final laptop = clamshells().toJson();
+        laptop['blocks'][0]['exercises'][0]['sets'][0]['reps'] = 10;
+        server.savedElsewhere('s1', laptop);
+        // ...while the phone changes the right.
+        final edited = Session.fromJson(shown.toJson());
+        edited.blocks.first.exercises.first.sets[1].reps = 11;
+        await repo.save(edited, basedOn: shown);
+        await repo.sync();
+        expect(told.single.sets, ['Clamshell, round 1, right: 11 reps']);
       },
     );
   });

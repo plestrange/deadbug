@@ -545,6 +545,28 @@ void main() {
     );
 
     test(
+      'a set the web corrected after the upload isn\'t "not kept"',
+      () async {
+        final told = <Dropped>[];
+        repo = SessionRepository(server.api, store, onDropped: told.add);
+        final session = await repo.start('w1');
+        logRound(session, 1);
+        await repo.save(session);
+        await repo.sync(); // the phone's round 1, as synced
+        // The web corrects round 1...
+        final web = Session.fromJson(session.toJson());
+        web.blocks.first.exercises.first.sets.last.reps = 12;
+        server.savedElsewhere(web.toJson());
+        // ...while the phone logs round 2.
+        logRound(session, 2);
+        await repo.save(session);
+        await repo.sync();
+        // Only round 2 was the phone's: round 1 is as it was synced here.
+        expect(told.single.sets, ['Dead bug, round 2: 10 reps']);
+      },
+    );
+
+    test(
       'taken from the server with nothing waiting: nothing dropped',
       () async {
         final told = <Dropped>[];
