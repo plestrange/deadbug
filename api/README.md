@@ -93,7 +93,7 @@ A push to `main` that changes `api/` is tested and then deployed by GitHub Actio
 (`.github/workflows/api.yml`), which runs `deploy.sh`. To deploy from the Mac instead:
 
 ```sh
-./deploy.sh           # build, push, migrate Neon, switch Cloud Run to the new image
+./deploy.sh           # build, push, back up and migrate Neon, check, switch Cloud Run over
 ./deploy.sh --seed    # also load or refresh the built-in exercise library
 ```
 
@@ -102,6 +102,34 @@ commit (`-dirty` if there are uncommitted changes in `api/`). Migrations run fro
 `deploy.sh` runs, against Neon, using the connection string in Secret Manager, before the new code goes live.
 The registry and API address come from Terraform's outputs (`../infra`), or from
 `IMAGE_REPOSITORY` and `API_URL` in GitHub Actions. Seeding is only ever done by hand.
+
+The new version starts with no traffic, tagged `candidate`, at its own address
+(`https://candidate---…`). `deploy.sh` checks its `/health`, which runs `SELECT 1` against
+the database, and only then sends all traffic to it. If the check fails, the deploy stops
+and the old version keeps serving; the failed one stays, unused, until the next deploy
+moves the tag. Terraform ignores the service's traffic, so an apply never moves it.
+
+### Going back to an earlier version
+
+Cloud Run keeps earlier versions. Send all traffic back to one:
+
+```sh
+gcloud run revisions list --service=deadbug-api --region=us-west1     # newest first
+gcloud run services update-traffic deadbug-api --region=us-west1 --to-revisions=REVISION=100
+```
+
+The database stays migrated: the earlier version runs against the newer schema. That's fine
+while migrations only add (see below). If a migration itself was the problem, undo it with
+`uv run alembic downgrade -1` against production (prefixed as for `tidy_names` above), or
+restore the copy `deploy.sh` took just before it (`pre-deploy/` in the backups bucket; see
+`../infra/README.md`).
+
+### Migrations that are safe to switch over
+
+Migrations run before the switch, so for a minute or two the old version runs against the
+new schema, and going back means the same. Write migrations so the old code still works:
+add tables, columns (nullable or with a default) and indexes. To rename or remove
+something, first deploy code that no longer uses it, and remove it in a later deploy.
 
 ## Configuration
 

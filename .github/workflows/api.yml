@@ -1,5 +1,6 @@
 # Tests the API on every push and pull request that touches it; on main, then deploys it
-# (api/deploy.sh: build and push the image, back up and migrate Neon, switch Cloud Run over).
+# (api/deploy.sh: build and push the image, back up and migrate Neon, start the new version
+# without traffic, check it, then switch Cloud Run over).
 name: API
 
 on:

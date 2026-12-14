@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy the API to Cloud Run: build the image, push it, back up and migrate the database,
-# switch over.
+# start the new version without traffic, check it, then switch over. If the check fails, the
+# old version keeps serving. To go back to an earlier version afterwards, see README.md.
 #
 #   ./deploy.sh           # everything
 #   ./deploy.sh --seed    # also load or refresh the built-in exercise library
@@ -39,9 +40,36 @@ if $seed; then
     --project="$project" --quiet) uv run python -m deadbug_api.seed.free_exercise_db
 fi
 
-echo "==> Deploying to Cloud Run"
-gcloud run deploy deadbug-api --image="$image" --region="$region" --project="$project" --quiet
+run=(--region="$region" --project="$project" --quiet)
+
+echo "==> Starting the new version, with no traffic yet"
+# Tagged "candidate", it gets its own address to check it at before anyone uses it.
+gcloud run deploy deadbug-api --image="$image" --no-traffic --tag=candidate "${run[@]}"
+read -r revision candidate < <(
+  gcloud run services describe deadbug-api "${run[@]}" --format=json | python3 -c '
+import json, sys
+tagged = [t for t in json.load(sys.stdin)["status"]["traffic"] if t.get("tag") == "candidate"]
+print(tagged[0]["revisionName"], tagged[0]["url"])'
+)
+[[ -n ${revision:-} && -n ${candidate:-} ]] || {
+  echo "Couldn't find the new version; the old one is still serving." >&2
+  exit 1
+}
+
+# /health reaches the database. A few tries: Neon may take a moment to wake.
+check() {
+  curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --max-time 30 "$1/health" && echo
+}
+
+echo "==> Checking $revision at $candidate"
+check "$candidate" || {
+  echo "The new version failed its check; the old one is still serving." >&2
+  exit 1
+}
+
+echo "==> Switching all traffic to $revision"
+gcloud run services update-traffic deadbug-api --to-revisions="$revision=100" "${run[@]}"
 
 echo "==> Checking it"
 url=${API_URL:-$(terraform -chdir="$infra" output -raw api_url)}
-curl -fsS "$url/health" && echo
+check "$url"

@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from deadbug_api.config import settings
+from deadbug_api.deps import Db
 from deadbug_api.routers import (
     activities,
     app_errors,
@@ -37,5 +40,10 @@ app.include_router(app_errors.router)
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health(db: Db) -> dict[str, str]:
+    """Up and able to reach the database: what a deploy checks before switching to it."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Database unreachable") from exc
     return {"status": "ok"}
