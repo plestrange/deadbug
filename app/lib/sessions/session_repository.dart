@@ -180,12 +180,25 @@ class SessionRepository {
       _store.saveHistory(history);
 
   /// Save a change locally, queue it for upload, and try to upload.
-  Future<void> save(Session session, {bool sync = true}) async {
+  ///
+  /// [basedOn] is the server revision the change was made to, when it was
+  /// made to a copy fetched from the server (editing a past workout) rather
+  /// than this phone's own. The upload then builds on that copy: if another
+  /// device saved since, the server refuses it, rather than this phone's
+  /// older idea of the session deciding, or no idea at all overwriting it.
+  Future<void> save(Session session, {bool sync = true, int? basedOn}) async {
     await _store.saveSession(session.toJson());
-    await _changeOutbox((outbox) {
+    await _locked(() async {
+      if (basedOn != null) {
+        final revisions = await _store.revisions();
+        revisions[session.id] = basedOn;
+        await _store.saveRevisions(revisions);
+      }
+      final outbox = await _store.outbox();
       outbox[session.id] = OutboxEntry(
         revision: (outbox[session.id]?.revision ?? 0) + 1,
       );
+      await _store.saveOutbox(outbox);
     });
     if (sync) unawaited(this.sync());
   }

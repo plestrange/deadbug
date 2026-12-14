@@ -325,9 +325,8 @@ final pastSessionProvider = FutureProvider.family<Session, String>((
   final local = await repo.session(id);
   if (local != null && (await repo.pending()).containsKey(id)) return local;
   try {
-    return Session.fromJson(
-      await ref.watch(apiClientProvider).get('/sessions/$id'),
-    );
+    final json = await ref.watch(apiClientProvider).get('/sessions/$id');
+    return Session.fromJson(json)..serverRevision = json['revision'] as int?;
   } on ApiException catch (e) {
     if (e.isTemporary && local != null) return local;
     rethrow;

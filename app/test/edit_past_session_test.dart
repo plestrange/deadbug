@@ -18,25 +18,52 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 import 'history_test.dart' show exercise, session, set;
 
-/// A server holding sessions, which can lose signal.
+/// A server holding sessions, which can lose signal. Like the API, each save
+/// bumps a session's revision, and one built on an older revision gets a 412.
 class Server {
   bool online = true;
   final sessions = <String, Map<String, dynamic>>{};
+
+  /// Each session's revision; 1 for one put in [sessions] directly.
+  final revisions = <String, int>{};
+
+  /// The base_revision of each upload, in order.
+  final bases = <int?>[];
+
+  int revision(String id) => revisions[id] ?? 1;
+
+  /// Another device saves [json] over what's there.
+  void savedElsewhere(String id, Map<String, dynamic> json) {
+    revisions[id] = sessions.containsKey(id) ? revision(id) + 1 : 1;
+    sessions[id] = json;
+  }
 
   late final api = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
     httpClient: MockClient((request) async {
       if (!online) throw http.ClientException('no signal');
-      final id = request.url.pathSegments.last;
+      final id = request.url.pathSegments[1]; // /sessions/{id}[/resume]
       if (request.method == 'PUT') {
-        sessions[id] = jsonDecode(request.body);
-        return http.Response(request.body, 200);
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final base = body['base_revision'] as int?;
+        bases.add(base);
+        if (sessions.containsKey(id) && base != null && base != revision(id)) {
+          return http.Response('{"detail": "Changed elsewhere"}', 412);
+        }
+        savedElsewhere(id, body);
+        return http.Response(
+          jsonEncode({...body, 'revision': revision(id)}),
+          200,
+        );
       }
       final found = sessions[id];
       return found == null
           ? http.Response('{"detail": "Session not found"}', 404)
-          : http.Response(jsonEncode(found), 200);
+          : http.Response(
+              jsonEncode({...found, 'revision': revision(id)}),
+              200,
+            );
     }),
   );
 }
@@ -89,6 +116,7 @@ void main() {
       server.sessions['s1'] = mine.toJson()..['name'] = 'Edited on laptop';
       final shown = await container().read(pastSessionProvider('s1').future);
       expect(shown.name, 'Edited on laptop');
+      expect(shown.serverRevision, 1); // so an edit builds on this copy
     });
 
     test('this device\'s while it has changes to upload', () async {
@@ -99,6 +127,7 @@ void main() {
       server.online = true;
       final shown = await container().read(pastSessionProvider('s1').future);
       expect(shown.name, 'Changed here');
+      expect(shown.serverRevision, isNull); // this phone's own
     });
 
     test('this device\'s without signal', () async {
@@ -106,12 +135,34 @@ void main() {
       server.online = false;
       final shown = await container().read(pastSessionProvider('s1').future);
       expect(shown.name, 'PT routine');
+      expect(shown.serverRevision, isNull);
     });
+
+    test(
+      'saved elsewhere after it was opened: refused, not overwritten',
+      () async {
+        // This phone never had it, so it has no revision of its own to send.
+        server.savedElsewhere('s1', clamshells().toJson());
+        final shown = await container().read(pastSessionProvider('s1').future);
+        server.savedElsewhere('s1', clamshells().toJson()..['name'] = 'Laptop');
+
+        await repo.save(shown..name = 'Phone', basedOn: shown.serverRevision);
+        await repo.sync();
+        expect(server.bases, [1]);
+        expect(server.sessions['s1']!['name'], 'Laptop'); // kept
+        expect((await repo.session('s1'))!.name, 'Laptop'); // the phone took it
+      },
+    );
   });
 
-  Future<void> openEditor(WidgetTester tester) async {
+  /// [before] sets the scene once the phone and server are fresh.
+  Future<void> openEditor(
+    WidgetTester tester, {
+    Future<void> Function()? before,
+  }) async {
     setUpStorage();
     server.sessions['s1'] = clamshells().toJson();
+    if (before != null) await tester.runAsync(before);
     tester.view
       ..physicalSize = const Size(390, 844)
       ..devicePixelRatio = 1;
@@ -173,6 +224,36 @@ void main() {
       server.sessions['s1']!['blocks'][0]['exercises'][0]['sets'][0]['reps'],
       11,
     );
+  });
+
+  testWidgets('an edit builds on the copy shown, not this phone\'s older one', (
+    tester,
+  ) async {
+    await openEditor(
+      tester,
+      before: () async {
+        // This phone recorded it (revision 1); then it was edited on the laptop.
+        await store.saveSession(clamshells().toJson());
+        await store.saveRevisions({'s1': 1});
+        server.savedElsewhere('s1', clamshells().toJson()..['name'] = 'Laptop');
+      },
+    );
+
+    await tester.tap(find.text('Round 1 · Left'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.remove).last); // 12 -> 11
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(repo.sync);
+
+    // Before, it said it built on revision 1: refused, and the edit was lost.
+    expect(server.bases, [2]);
+    final saved = server.sessions['s1']!;
+    expect(saved['name'], 'Laptop');
+    expect(saved['blocks'][0]['exercises'][0]['sets'][0]['reps'], 11);
   });
 
   testWidgets('leaving with changes asks first', (tester) async {

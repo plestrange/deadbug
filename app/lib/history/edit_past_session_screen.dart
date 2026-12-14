@@ -82,7 +82,10 @@ class _EditorState extends ConsumerState<_Editor> {
   Future<void> _save() async {
     setState(() => _saving = true);
     _session.renumber();
-    await ref.read(sessionRepositoryProvider).save(_session);
+    // Builds on the copy shown: the server's, unless this phone's own was.
+    await ref
+        .read(sessionRepositoryProvider)
+        .save(_session, basedOn: widget.original.serverRevision);
     // History and the workout update again once it's uploaded.
     ref.invalidate(pastSessionProvider(_session.id));
     ref.invalidate(historyProvider);
