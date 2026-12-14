@@ -104,9 +104,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     }
     setState(() => _session = session);
     _startTimer(session);
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Picked up where another device left off.')),
-    );
+    // If changes here were dropped, the app says so (and which) instead.
+    if (_repo.lastDropped(widget.id) == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Picked up where another device left off.'),
+        ),
+      );
+    }
   }
 
   Future<void> _initCues() async {

@@ -11,6 +11,7 @@ import 'config.dart';
 import 'errors/error_log.dart';
 import 'errors/error_upload.dart';
 import 'history/history.dart' show checkToday, historyProvider;
+import 'messenger.dart';
 import 'router.dart';
 import 'sessions/session_repository.dart';
 import 'theme.dart';
@@ -113,6 +114,7 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
   Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'Dead Bug',
+      scaffoldMessengerKey: appMessenger,
       routerConfig: router,
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),
