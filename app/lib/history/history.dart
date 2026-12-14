@@ -317,22 +317,28 @@ final shownHistoryProvider = Provider<AsyncValue<History>>((ref) {
 /// A past session in full. The server's copy, since it may have been edited
 /// on another device, unless this one has changes still to upload; this
 /// one's copy without signal.
-final pastSessionProvider = FutureProvider.family<Session, String>((
-  ref,
-  id,
-) async {
+final pastSessionProvider = FutureProvider.family<Session, String>(
+  _pastSession,
+);
+
+/// The same, fetched again each time the editor opens: an edit builds on the
+/// copy it was made to ([Session.serverRevision]), so a copy kept from
+/// earlier, since changed on another device, would get the edit refused.
+final editableSessionProvider = FutureProvider.autoDispose
+    .family<Session, String>(_pastSession);
+
+Future<Session> _pastSession(Ref ref, String id) async {
   final repo = ref.watch(sessionRepositoryProvider);
   final local = await repo.session(id);
   if (local != null && (await repo.pending()).containsKey(id)) return local;
   try {
-    return Session.fromJson(
-      await ref.watch(apiClientProvider).get('/sessions/$id'),
-    );
+    final json = await ref.watch(apiClientProvider).get('/sessions/$id');
+    return Session.fromJson(json)..serverRevision = json['revision'] as int?;
   } on ApiException catch (e) {
     if (e.isTemporary && local != null) return local;
     rethrow;
   }
-});
+}
 
 // Dates
 

@@ -92,6 +92,11 @@ class Session {
   final int defaultRestAfterExerciseS;
   final List<SessionBlock> blocks;
 
+  /// The server's revision of this copy, when it was fetched straight from
+  /// the server to show or edit; null for this phone's own copy. Not saved
+  /// with it, since this phone's copy can be older or newer than the server's.
+  int? serverRevision;
+
   bool get isRunning => status == 'in_progress';
 
   /// When something was last logged, else when it started.
