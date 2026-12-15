@@ -60,7 +60,7 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
             {
                 "source_block_id": block.id,
                 "position": position,
-                "name": block.name,
+                "name": block.name[: schemas.NAME_MAX],
                 "flow": block.flow,
                 "rounds": first_set(placement.rounds_override, block.rounds),
                 # Between rounds of a circuit, or between sets of one exercise.
@@ -81,13 +81,17 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
         )
     for block in blocks:
         for exercise in block["exercises"]:
+            # Cut to the session limits: the phone copies this into a session, and text
+            # saved before the limits existed would otherwise get that session refused.
+            if exercise["notes"]:
+                exercise["notes"] = exercise["notes"][: schemas.TEXT_MAX]
             mine = lasts.get(exercise["exercise_id"], {})
             exercise["lasts"] = mine
             exercise["last"] = mine.get(exercise["resistance"] or "")
     return schemas.SessionTemplate.model_validate(
         {
             "workout_id": workout.id,
-            "name": workout.name,
+            "name": workout.name[: schemas.NAME_MAX],
             "default_weight_unit": user.default_weight_unit,
             "default_lead_in_s": user.default_lead_in_s,
             "default_switch_sides_s": user.default_switch_sides_s,

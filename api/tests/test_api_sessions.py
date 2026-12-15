@@ -11,7 +11,16 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from deadbug_api.config import settings
-from deadbug_api.models import Session, SessionBlock, SessionExercise, SetLog, User
+from deadbug_api.models import (
+    Block,
+    BlockExercise,
+    Session,
+    SessionBlock,
+    SessionExercise,
+    SetLog,
+    User,
+    Workout,
+)
 from deadbug_api.models.enums import Sides
 from tests.factories import builtin_exercise, custom_exercise, user
 
@@ -615,3 +624,19 @@ def test_text_stored_before_the_limits_still_reads_back(
     assert got.status_code == 200
     assert got.json()["notes"] == long
     assert got.json()["blocks"][0]["exercises"][0]["notes"] == long
+
+
+def test_a_workout_saved_before_the_limits_still_starts_and_saves(
+    client: TestClient, db: DbSession, pt: dict[str, Any]
+) -> None:
+    long = "x" * 30_000
+    db.execute(update(Workout).values(name=long))
+    db.execute(update(Block).values(name=long))
+    db.execute(update(BlockExercise).values(notes=long))
+    db.expire_all()
+
+    tpl = template(client, pt)
+    assert len(tpl["name"]) == 200
+    assert len(tpl["blocks"][0]["name"]) == 200
+    assert len(tpl["blocks"][0]["exercises"][0]["notes"]) == 20_000
+    assert put(client, new_id(), start(tpl)).status_code == 200
