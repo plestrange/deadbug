@@ -50,7 +50,7 @@ fake_gh later-only "'ccc completed success https://x/C'" "ccc...bbb=behind"
 expect later-only bbb 0 "nothing to wait for"
 
 fake_gh failed "'bbb completed failure https://x/B' '$A'" ""
-expect failed bbb 1 "ended 'failure'"
+expect failed bbb 1 "re-run this job"
 
 fake_gh earlier-failed "'aaa completed failure https://x/A'" "aaa...bbb=ahead"
 expect earlier-failed bbb 1 "ended 'failure'"
@@ -65,6 +65,11 @@ expect superseded bbb 0 "deployed: https://x/C"
 
 fake_gh cancelled "'bbb completed cancelled https://x/B' '$A'" ""
 expect cancelled bbb 1 "ended 'cancelled'"
+
+# Deployed again by hand (Run workflow) after the push's deploy failed: newest first.
+fake_gh redeployed \
+  "'bbb completed success https://x/B2' 'bbb completed failure https://x/B' '$A'" ""
+expect redeployed bbb 0 "deployed: https://x/B2"
 
 fake_gh github-down FAIL ""
 expect github-down bbb 1 "Couldn't look up the API runs"

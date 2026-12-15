@@ -17,8 +17,9 @@ deadline=$((SECONDS + ${WAIT_MINUTES:-90} * 60))
 # Returns 2 if GitHub couldn't be asked, so that's never taken for "no run".
 api_run() {
   local runs sha state conclusion url status newer=""
+  # Every API run on main, pushed or started by hand with Run workflow.
   runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow api.yml --branch main \
-    --event push --limit 20 --json headSha,status,conclusion,url \
+    --limit 20 --json headSha,status,conclusion,url \
     --jq '.[] | "\(.headSha) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.url)"') ||
     return 2
   while read -r sha state conclusion url; do
@@ -56,6 +57,7 @@ while :; do
       exit 0
     fi
     echo "::error::The API run this web app would meet ended '$conclusion', so the web app isn't deployed either: $url"
+    echo "To go on: get the API deployed (push a fix, or Run workflow on the API workflow), then re-run this job."
     exit 1
   fi
   if [ "$SECONDS" -ge "$deadline" ]; then
