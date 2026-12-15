@@ -222,3 +222,12 @@ def test_an_import_batch_has_a_limit(client: TestClient) -> None:
     batch = [run(f"hc-{i}") for i in range(201)]
     assert client.post("/activities/import", json=batch).status_code == 422
     assert client.post("/activities/import", json=batch[:200]).status_code == 200
+
+
+def test_a_record_sent_twice_in_one_batch_imports_once(client: TestClient) -> None:
+    batch = [run("hc-1", distance_m=900.0), run("hc-2", distance_m=5000.0), run("hc-1")]
+    response = client.post("/activities/import", json=batch)
+    assert response.status_code == 200, response.json()
+    # hc-1 once, as last sent; listing again shows no duplicate.
+    assert sorted(a["distance_m"] for a in response.json()) == [970.4, 5000.0]
+    assert len(client.get("/activities").json()) == 2
