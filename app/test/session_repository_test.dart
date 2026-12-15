@@ -148,6 +148,27 @@ class FakeServer {
   };
 }
 
+/// A store that writes sessions in the order asked, as the real one does, and
+/// can hold the next write until [hold] completes.
+class HeldStore extends LocalStore {
+  HeldStore(super.prefs);
+
+  Completer<void>? hold;
+  Future<void> _writes = Future.value();
+
+  @override
+  Future<void> saveSession(Map<String, dynamic> session) {
+    final gate = hold;
+    hold = null;
+    final write = _writes.then((_) async {
+      await gate?.future;
+      await super.saveSession(session);
+    });
+    _writes = write.catchError((_) {});
+    return write;
+  }
+}
+
 void main() {
   late FakeServer server;
   late LocalStore store;
@@ -597,6 +618,29 @@ void main() {
         );
       },
     );
+
+    test('a set saved while a pull brings in a newer copy is kept', () async {
+      final held = HeldStore(SharedPreferencesAsync());
+      repo = SessionRepository(server.api, held);
+      final session = await repo.start('w1');
+      await repo.sync(); // revision 1
+      // Another device saves, so a pull will want this session reloaded...
+      server.savedElsewhere(Session.fromJson(session.toJson()).toJson());
+      // ...just as a set is logged here and its write is still going.
+      logRound(session, 1);
+      final gate = held.hold = Completer();
+      final saving = repo.save(session, sync: false);
+      final pulling = repo.pull(force: true);
+      await pumpEventQueue();
+      gate.complete();
+      await saving;
+      await pulling;
+      expect(
+        (await repo.session(session.id))!.blocks.first.exercises.first.sets,
+        hasLength(1),
+      );
+      expect(await repo.pending(), contains(session.id));
+    });
 
     test('changes here still to upload are left for the upload', () async {
       final session = await repo.start('w1');
