@@ -16,6 +16,7 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Duration
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -25,6 +26,9 @@ import org.json.JSONObject
  */
 class HealthConnectReader(private val context: Context) {
     companion object {
+        /** TEMPORARY: trace runs that ended this recently. */
+        private val TRACE_FOR: Duration = Duration.ofHours(3)
+
         val permissions: Set<String> = setOf(
             HealthPermission.getReadPermission(ExerciseSessionRecord::class),
             HealthPermission.getReadPermission(DistanceRecord::class),
@@ -117,7 +121,8 @@ class HealthConnectReader(private val context: Context) {
             )
         )
         val heartRate = JSONArray()
-        for (record in readAll(HeartRateRecord::class, range, origin)) {
+        val hearts = readAll(HeartRateRecord::class, range, origin)
+        for (record in hearts) {
             for (sample in record.samples) {
                 val t = Duration.between(s.startTime, sample.time).seconds
                 if (t >= 0) heartRate.put(JSONArray().put(t).put(sample.beatsPerMinute))
@@ -134,7 +139,27 @@ class HealthConnectReader(private val context: Context) {
         val duration = totals[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]
             ?: Duration.between(s.startTime, s.endTime)
 
-        return JSONObject()
+        val out = JSONObject()
+        // TEMPORARY (Dec 2026): how Garmin fills in a run that just ended, to
+        // learn when its numbers are complete. The app logs this and strips it
+        // before upload. Remove once that's decided.
+        if (s.endTime.isAfter(Instant.now().minus(TRACE_FOR))) {
+            val state = try {
+                trace(s, range, origin, distance, estimated, hearts)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "failed: $e"
+            }
+            out.put(
+                "_trace",
+                JSONObject()
+                    .put("id", s.metadata.id.take(8))
+                    .put("read", fromEnd(s, Instant.now()))
+                    .put("state", state),
+            )
+        }
+        return out
             .put("sport", sport)
             .put("source_record_id", s.metadata.id)
             .put("source_app", s.metadata.dataOrigin.packageName)
@@ -158,6 +183,56 @@ class HealthConnectReader(private val context: Context) {
             .put("heart_rate_avg", totals[HeartRateRecord.BPM_AVG] ?: JSONObject.NULL)
             .put("heart_rate_max", totals[HeartRateRecord.BPM_MAX] ?: JSONObject.NULL)
             .put("heart_rate", if (heartRate.length() == 0) JSONObject.NULL else heartRate)
+    }
+
+    /** TEMPORARY: [t] as seconds from the end of [s], e.g. "end+640s". */
+    private fun fromEnd(s: ExerciseSessionRecord, t: Instant?): String {
+        if (t == null) return "-"
+        val seconds = Duration.between(s.endTime, t).seconds
+        return if (seconds >= 0) "end+${seconds}s" else "end${seconds}s"
+    }
+
+    /**
+     * TEMPORARY: what Health Connect holds for [s] right now, in one line. All
+     * times are from the end of the run, so the line only changes when the
+     * data does, and the app logs only changes.
+     */
+    private suspend fun trace(
+        s: ExerciseSessionRecord,
+        range: TimeRangeFilter,
+        origin: Set<DataOrigin>,
+        distance: Double?,
+        estimated: Boolean,
+        hearts: List<HeartRateRecord>,
+    ): String {
+        fun after(t: Instant?) = fromEnd(s, t)
+        val distances = readAll(DistanceRecord::class, range, origin)
+        val speeds = readAll(SpeedRecord::class, range, origin)
+        val speedSamples = speeds.flatMap { it.samples }
+        val heartSamples = hearts.flatMap { it.samples }
+        return buildString {
+            append("session modified ${after(s.metadata.lastModifiedTime)}")
+            append(" v${s.metadata.clientRecordVersion}")
+            append(" | sent ${distance?.let { "%.1f m".format(it) } ?: "no distance"}")
+            if (estimated) append(" (from speed)")
+            append(" | distance: ${distances.size} records")
+            if (distances.isNotEmpty()) {
+                append(", %.1f m".format(distances.sumOf { it.distance.inMeters }))
+                append(", ${after(distances.minOf { it.startTime })}")
+                append(" to ${after(distances.maxOf { it.endTime })}")
+                append(", modified ${after(distances.maxOf { it.metadata.lastModifiedTime })}")
+            }
+            append(" | speed: ${speeds.size} records, ${speedSamples.size} samples")
+            if (speedSamples.isNotEmpty()) {
+                append(", last ${after(speedSamples.maxOf { it.time })}")
+                append(", modified ${after(speeds.maxOf { it.metadata.lastModifiedTime })}")
+            }
+            append(" | heart rate: ${heartSamples.size} samples")
+            if (heartSamples.isNotEmpty()) {
+                append(", last ${after(heartSamples.maxOf { it.time })}")
+                append(", modified ${after(hearts.maxOf { it.metadata.lastModifiedTime })}")
+            }
+        }
     }
 
     private suspend fun <T : androidx.health.connect.client.records.Record> readAll(

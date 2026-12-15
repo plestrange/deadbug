@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
+import '../errors/error_log.dart';
 import '../history/history.dart' show historyProvider;
 import '../providers.dart' show distanceUnitKey;
 import 'activity.dart';
@@ -110,6 +111,7 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
       ? now.subtract(firstImport)
       : DateTime.fromMillisecondsSinceEpoch(last).subtract(_overlap);
   final activities = await hc.read(since);
+  await _logTraces(prefs, activities);
   final imported = <ActivitySummary>[];
   for (var i = 0; i < activities.length; i += 100) {
     final saved = await api.post(
@@ -123,6 +125,41 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
   await prefs.setInt(_importedUntilKey, now.millisecondsSinceEpoch);
   await _tell(prefs, hc, imported);
   return activities.length;
+}
+
+/// TEMPORARY (Dec 2026): the last trace logged for each recent run.
+const _tracedKey = 'health_connect_traced';
+
+/// TEMPORARY (Dec 2026): the reader adds a trace for runs that just ended, to
+/// see how Garmin fills them in. Strip it, as the API doesn't take it, and log
+/// it when it differs from last time, so the Error log's 50 lines aren't
+/// filled with repeats.
+Future<void> _logTraces(
+  SharedPreferencesAsync prefs,
+  List<Map<String, dynamic>> activities,
+) async {
+  final saved = await prefs.getString(_tracedKey);
+  final last = saved == null
+      ? <String, dynamic>{}
+      : jsonDecode(saved) as Map<String, dynamic>;
+  final now = <String, String>{};
+  for (final a in activities) {
+    if (a.remove('_trace') case {
+      'id': final String id,
+      'read': final String read,
+      'state': final String state,
+    }) {
+      now[id] = state;
+      if (last[id] != state) {
+        await errorLog.record(
+          'async',
+          'Health Connect trace (temporary): $id read $read | $state',
+          null,
+        );
+      }
+    }
+  }
+  await prefs.setString(_tracedKey, jsonEncode(now));
 }
 
 /// Notify about the ones not seen before. The first time, everything
