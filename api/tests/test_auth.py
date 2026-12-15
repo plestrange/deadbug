@@ -112,12 +112,26 @@ def api(db: Session, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         app.dependency_overrides.clear()
 
 
-def test_first_sign_in_creates_the_account(api: TestClient, db: Session) -> None:
+def test_first_sign_in_creates_the_account(
+    api: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "signups_open", True)
     me = api.get("/me", headers={"Authorization": f"Bearer {token()}"})
     assert me.status_code == 200
     assert me.json()["id"] == "firebase-uid-1"
     user = db.get(User, "firebase-uid-1")
     assert (user.email, user.display_name) == ("me@example.com", "Me")
+
+
+def test_with_sign_ups_closed_only_existing_accounts_get_in(api: TestClient, db: Session) -> None:
+    signed_in = {"Authorization": f"Bearer {token()}"}
+    refused = api.get("/me", headers=signed_in)
+    assert (refused.status_code, refused.json()) == (403, {"detail": "Sign-ups are closed"})
+    assert db.get(User, "firebase-uid-1") is None
+
+    db.add(User(id="firebase-uid-1", email="me@example.com"))
+    db.flush()
+    assert api.get("/me", headers=signed_in).json()["id"] == "firebase-uid-1"
 
 
 def test_no_or_bad_sign_in_is_refused(api: TestClient) -> None:

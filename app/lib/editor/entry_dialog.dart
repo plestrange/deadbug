@@ -10,6 +10,7 @@ import '../models/resistance.dart';
 import '../providers.dart';
 import '../weights/bodyweight.dart';
 import 'draft.dart';
+import '../text_limits.dart';
 
 /// Edit one exercise's targets. Returns true if anything was saved.
 /// [needsHoldTime] asks for a timed hold's seconds, which the workout timer
@@ -303,6 +304,7 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
                 ),
                 const SizedBox(height: 16),
                 TextField(
+                  inputFormatters: textLimit,
                   controller: _notes,
                   decoration: const InputDecoration(
                     labelText: 'Note for this workout',

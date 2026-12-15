@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     dev_api_key: str | None = None
     dev_user_id: str = "dev-user"
 
+    # Whether someone signing in for the first time gets an account. Off, only people who
+    # already have one can use the API: the web app's address is public, and anyone with a
+    # Google account could otherwise sign in and store data. Turn it on briefly to let
+    # someone new in. The development key's user is always created.
+    signups_open: bool = False
+
     # Web pages allowed to call the API from a browser (CORS). The default allows the
     # Flutter web app on any localhost port during development.
     cors_origin_regex: str = r"http://(localhost|127\.0\.0\.1)(:\d+)?"

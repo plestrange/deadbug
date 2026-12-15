@@ -12,6 +12,7 @@ import '../history/history.dart' show historyProvider;
 import '../providers.dart';
 import '../screens/common.dart';
 import 'activity.dart';
+import '../text_limits.dart';
 
 final activityProvider = FutureProvider.autoDispose.family<Activity, String>((
   ref,
@@ -590,6 +591,7 @@ class _FeelingState extends ConsumerState<_Feeling> {
         ),
         const SizedBox(height: 8),
         TextField(
+          inputFormatters: textLimit,
           controller: _notes,
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(hintText: 'Add detail'),

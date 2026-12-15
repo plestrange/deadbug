@@ -216,3 +216,9 @@ def test_a_measured_distance_cant_be_typed_over(client: TestClient) -> None:
     [imported] = client.post("/activities/import", json=[run(distance_estimated=False)]).json()
     response = client.patch(f"/activities/{imported['id']}", json={"distance_m": 1.0})
     assert response.status_code == 422
+
+
+def test_an_import_batch_has_a_limit(client: TestClient) -> None:
+    batch = [run(f"hc-{i}") for i in range(201)]
+    assert client.post("/activities/import", json=batch).status_code == 422
+    assert client.post("/activities/import", json=batch[:200]).status_code == 200

@@ -11,6 +11,7 @@ import '../progress/progress.dart';
 import '../progress/progress_screen.dart' show Sparkline;
 import '../providers.dart';
 import 'common.dart';
+import '../text_limits.dart';
 
 /// A Google search for the exercise, for more than the instructions here. "exercise"
 /// keeps names like Superman or Good morning on topic.
@@ -163,6 +164,7 @@ class _NoteCard extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: const Text('My note'),
         content: TextField(
+          inputFormatters: textLimit,
           controller: controller,
           autofocus: true,
           maxLines: 4,

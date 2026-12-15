@@ -2,8 +2,9 @@
 
 import uuid
 from datetime import timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Body, HTTPException, status
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -61,7 +62,9 @@ def _get(db: Db, user: User, activity_id: uuid.UUID) -> Activity:
 
 @router.post("/import")
 def import_activities(
-    db: Db, user: CurrentUser, body: list[schemas.ActivityIn]
+    db: Db,
+    user: CurrentUser,
+    body: Annotated[list[schemas.ActivityIn], Body(max_length=schemas.LIST_MAX)],
 ) -> list[schemas.ActivitySummary]:
     """Add or update activities read from Health Connect, matched on source_record_id.
 

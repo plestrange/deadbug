@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../sessions/session.dart' show newId;
 import 'band_widgets.dart';
 import 'bands.dart';
+import '../text_limits.dart';
 
 /// Your sets of bands, each lightest first: add, rename, reorder or remove.
 /// Saved together, like the weekly plan.
@@ -275,6 +276,7 @@ Future<String?> _askName(
     builder: (context) => AlertDialog(
       title: Text(title),
       content: TextField(
+        inputFormatters: nameLimit,
         controller: controller,
         autofocus: true,
         textCapitalization: TextCapitalization.sentences,
@@ -351,6 +353,7 @@ class _BandDialogState extends State<_BandDialog> {
           ),
           const SizedBox(height: 16),
           TextField(
+            inputFormatters: nameLimit,
             controller: _note,
             decoration: const InputDecoration(
               labelText: 'Note (optional)',

@@ -17,6 +17,7 @@ import 'plan_pickers.dart';
 import 'plan_providers.dart';
 import 'run_plan.dart';
 import 'run_plan_calendar.dart';
+import '../text_limits.dart';
 
 const _months = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
@@ -453,6 +454,7 @@ class _RunPlanEditorScreenState extends ConsumerState<RunPlanEditorScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               TextField(
+                                inputFormatters: [CodePointLimit(100)],
                                 controller: _name,
                                 decoration: const InputDecoration(
                                   labelText: 'Name',
