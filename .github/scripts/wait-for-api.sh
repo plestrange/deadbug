@@ -12,8 +12,9 @@ set -euo pipefail
 deadline=$((SECONDS + ${WAIT_MINUTES:-90} * 60))
 
 # Prints "state conclusion url" for the API run this web app will meet: the newest one
-# at or before $SHA, or, if that was cancelled because a newer push superseded it, the
-# closest newer one that wasn't. Prints nothing if there's none among the recent runs.
+# at or before $SHA, or, if that one ended without deploying (superseded by a newer push,
+# or failed and since fixed), the closest newer one that wasn't cancelled. A newer run
+# deploys a later commit, which has this one's API changes too. Prints nothing if there's none among the recent runs.
 # Returns 2 if GitHub couldn't be asked, so that's never taken for "no run".
 api_run() {
   local runs sha state conclusion url status newer=""
@@ -27,12 +28,12 @@ api_run() {
     if [ "$sha" != "$SHA" ]; then
       status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$SHA" --jq .status) || return 2
       if [ "$status" != ahead ]; then
-        # A later commit's run (newest first): the one to wait for if ours was superseded.
+        # A later commit's run (newest first): the one to wait for if ours didn't deploy.
         [ "$conclusion" = cancelled ] || newer="$state $conclusion $url"
         continue
       fi
     fi
-    if [ "$conclusion" = cancelled ] && [ -n "$newer" ]; then
+    if [ "$state" = completed ] && [ "$conclusion" != success ] && [ -n "$newer" ]; then
       echo "$newer"
     else
       echo "$state $conclusion $url"

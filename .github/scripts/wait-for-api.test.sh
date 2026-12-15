@@ -63,6 +63,12 @@ fake_gh superseded \
   "ccc...bbb=behind"
 expect superseded bbb 0 "deployed: https://x/C"
 
+# Failed, then fixed by a later push: a re-run of the web job goes on.
+fake_gh fixed-later \
+  "'ccc completed success https://x/C' 'bbb completed failure https://x/B' '$A'" \
+  "ccc...bbb=behind"
+expect fixed-later bbb 0 "deployed: https://x/C"
+
 fake_gh cancelled "'bbb completed cancelled https://x/B' '$A'" ""
 expect cancelled bbb 1 "ended 'cancelled'"
 
