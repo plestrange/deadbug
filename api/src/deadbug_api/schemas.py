@@ -23,6 +23,14 @@ class ApiModel(BaseModel):
 
 
 NonNegative = Annotated[int, Field(ge=0)]
+
+# Limits on what one request can hold, far above any real use, so a bug or a misused account
+# can't fill the database. Most lists also have their own.
+NAME_MAX = 200  # a name or a short label
+TEXT_MAX = 20_000  # notes, descriptions, instructions
+LIST_MAX = 200  # blocks, exercises, bands
+SETS_MAX = 1_000  # one exercise's sets in a session
+Name = Annotated[str, Field(max_length=NAME_MAX)]
 # A weight as people enter it: up to 2 decimals, sent and returned as a JSON number. Below
 # zero is assistance, only on a bodyweight lift (loaded_bodyweight).
 Weight = Annotated[
@@ -99,9 +107,9 @@ class Exercise(ExerciseSummary):
 
 class ExerciseCreate(ApiModel):
     id: uuid.UUID | None = Field(None, description="Generated on the device; optional")
-    name: str = Field(min_length=1)
-    description: str | None = None
-    instructions: str | None = None
+    name: str = Field(min_length=1, max_length=NAME_MAX)
+    description: str | None = Field(None, max_length=TEXT_MAX)
+    instructions: str | None = Field(None, max_length=TEXT_MAX)
     tracks_reps: bool = True
     tracks_duration: bool = False
     tracks_weight: bool = False
@@ -111,16 +119,16 @@ class ExerciseCreate(ApiModel):
     default_sides: Sides = Sides.both_together
     resistances: list[Resistance] = []
     default_resistance: Resistance | None = Field(None, description="Defaults to the first")
-    equipment: str | None = None
-    muscles: list[str] = []
+    equipment: str | None = Field(None, max_length=NAME_MAX)
+    muscles: list[Name] = Field([], max_length=50)
 
 
 class ExerciseUpdate(ApiModel):
     """Only the fields you send are changed."""
 
-    name: str | None = Field(None, min_length=1)
-    description: str | None = None
-    instructions: str | None = None
+    name: str | None = Field(None, min_length=1, max_length=NAME_MAX)
+    description: str | None = Field(None, max_length=TEXT_MAX)
+    instructions: str | None = Field(None, max_length=TEXT_MAX)
     tracks_reps: bool | None = None
     tracks_duration: bool | None = None
     tracks_weight: bool | None = None
@@ -130,17 +138,19 @@ class ExerciseUpdate(ApiModel):
     default_sides: Sides | None = None
     resistances: list[Resistance] | None = None
     default_resistance: Resistance | None = None
-    equipment: str | None = None
-    muscles: list[str] | None = None
+    equipment: str | None = Field(None, max_length=NAME_MAX)
+    muscles: list[Name] | None = Field(None, max_length=50)
 
 
 class ExerciseDuplicate(ApiModel):
     id: uuid.UUID | None = None
-    name: str | None = Field(None, min_length=1, description="Defaults to the original's name")
+    name: str | None = Field(
+        None, min_length=1, max_length=NAME_MAX, description="Defaults to the original's name"
+    )
 
 
 class NoteBody(ApiModel):
-    note: str = Field(min_length=1)
+    note: str = Field(min_length=1, max_length=TEXT_MAX)
 
 
 # Workout plans
@@ -168,7 +178,7 @@ class BlockExerciseIn(ApiModel):
     lead_in_s_override: NonNegative | None = None
     switch_sides_s_override: NonNegative | None = None
     rest_after_exercise_s_override: NonNegative | None = None
-    notes: str | None = None
+    notes: str | None = Field(None, max_length=TEXT_MAX)
 
     @model_validator(mode="after")
     def _weight_has_unit(self) -> Self:
@@ -222,7 +232,7 @@ class BlockIn(ApiModel):
 
     id: uuid.UUID | None = None
     fork: bool = False
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=NAME_MAX)
     flow: BlockFlow
     rounds: int = Field(1, ge=1)
     lead_in_s_override: NonNegative | None = None
@@ -232,7 +242,7 @@ class BlockIn(ApiModel):
     folder_id: uuid.UUID | None = Field(
         None, description="Leave out to keep the block's folder; null for none"
     )
-    exercises: list[BlockExerciseIn] = []
+    exercises: list[BlockExerciseIn] = Field([], max_length=LIST_MAX)
 
     @model_validator(mode="after")
     def _fork_needs_id(self) -> Self:
@@ -249,12 +259,12 @@ class PlacementIn(ApiModel):
 
 class WorkoutIn(ApiModel):
     id: uuid.UUID | None = Field(None, description="For a new workout: generated on the device")
-    name: str = Field(min_length=1)
-    notes: str | None = None
+    name: str = Field(min_length=1, max_length=NAME_MAX)
+    notes: str | None = Field(None, max_length=TEXT_MAX)
     folder_id: uuid.UUID | None = Field(
         None, description="Leave out to keep the workout's folder; null for none"
     )
-    blocks: list[PlacementIn] = []
+    blocks: list[PlacementIn] = Field([], max_length=LIST_MAX)
 
 
 class WorkoutRef(ApiModel):
@@ -364,7 +374,7 @@ class Me(ApiModel):
 class MeUpdate(ApiModel):
     """Only the fields you send are changed."""
 
-    display_name: str | None = None
+    display_name: str | None = Field(None, max_length=NAME_MAX)
     default_weight_unit: WeightUnit | None = None
     default_distance_unit: DistanceUnit | None = None
     default_lead_in_s: NonNegative | None = None
@@ -403,13 +413,13 @@ BandColour = Literal[
 class BandIn(ApiModel):
     id: uuid.UUID = Field(description="Generated on the device")
     colour: BandColour
-    note: str | None = Field(None, min_length=1, description='e.g. "long"')
+    note: str | None = Field(None, min_length=1, max_length=NAME_MAX, description='e.g. "long"')
 
 
 class BandKindIn(ApiModel):
     id: uuid.UUID = Field(description="Generated on the device")
-    name: str = Field(min_length=1)
-    bands: list[BandIn] = Field(description="Lightest first")
+    name: str = Field(min_length=1, max_length=NAME_MAX)
+    bands: list[BandIn] = Field(max_length=LIST_MAX, description="Lightest first")
 
     @field_validator("name")
     @classmethod
@@ -423,7 +433,7 @@ class BandsIn(ApiModel):
     """Every set as it should be now. Sets and bands left out are removed; sets already
     logged with a band still show it."""
 
-    kinds: list[BandKindIn]
+    kinds: list[BandKindIn] = Field(max_length=LIST_MAX)
 
 
 class BandOut(BandIn):
@@ -471,7 +481,7 @@ class SessionExerciseFields(ApiModel):
     lead_in_s: NonNegative
     switch_sides_s: NonNegative
     rest_after_exercise_s: NonNegative
-    notes: str | None = None
+    notes: str | None = Field(None, max_length=TEXT_MAX)
 
     @model_validator(mode="after")
     def _checks(self) -> Self:
@@ -485,7 +495,7 @@ class SessionExerciseFields(ApiModel):
 
 class SessionBlockFields(ApiModel):
     position: NonNegative
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=NAME_MAX)
     flow: BlockFlow
     rounds: int = Field(ge=1)
     rest_between_rounds_s: NonNegative
@@ -551,28 +561,28 @@ class SessionExerciseIn(SessionExerciseFields):
     first_round: int = Field(
         1, ge=1, description="Added partway through a circuit: it joins from this round on"
     )
-    sets: list[SetLogIn] = []
+    sets: list[SetLogIn] = Field([], max_length=SETS_MAX)
 
 
 class SessionBlockIn(SessionBlockFields):
     id: uuid.UUID
     source_block_id: uuid.UUID | None = None
-    exercises: list[SessionExerciseIn] = []
+    exercises: list[SessionExerciseIn] = Field([], max_length=LIST_MAX)
 
 
 class SessionIn(ApiModel):
     """The whole session as the phone has it now. Uploading it again is harmless."""
 
     workout_id: uuid.UUID | None = None
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=NAME_MAX)
     status: SessionStatus
     started_at: datetime
     ended_at: datetime | None = None
     resume_session_exercise_id: uuid.UUID | None = None
     resume_round: int | None = Field(None, ge=1)
     resume_side: Side | None = None
-    notes: str | None = None
-    blocks: list[SessionBlockIn] = []
+    notes: str | None = Field(None, max_length=TEXT_MAX)
+    blocks: list[SessionBlockIn] = Field([], max_length=LIST_MAX)
     base_revision: int | None = Field(
         None,
         description="The revision this device last had. If another device has saved since,"
@@ -764,10 +774,14 @@ class ActivityIn(ApiModel):
     """One activity as read from Health Connect. Sending it again updates it."""
 
     sport: Sport
-    source_record_id: str = Field(min_length=1, description="Health Connect's record ID")
-    source_app: str = Field(description="The app that recorded it, e.g. Garmin Connect")
+    source_record_id: str = Field(
+        min_length=1, max_length=NAME_MAX, description="Health Connect's record ID"
+    )
+    source_app: str = Field(
+        max_length=NAME_MAX, description="The app that recorded it, e.g. Garmin Connect"
+    )
     external_id: str | None = Field(
-        None, description="That app's own ID; Garmin Connect's activity number"
+        None, max_length=NAME_MAX, description="That app's own ID; Garmin Connect's activity number"
     )
     started_at: datetime
     ended_at: datetime
@@ -800,7 +814,7 @@ class ActivityManualIn(ApiModel):
     distance_m: float | None = Field(None, ge=0)
     heart_rate_avg: int | None = Field(None, ge=20, le=250)
     feeling: Feeling | None = None
-    notes: str | None = None
+    notes: str | None = Field(None, max_length=TEXT_MAX)
 
 
 class ActivitySummary(ApiModel):
@@ -834,7 +848,7 @@ class ActivityUpdate(ApiModel):
     added by hand."""
 
     feeling: Feeling | None = None
-    notes: str | None = None
+    notes: str | None = Field(None, max_length=TEXT_MAX)
     hidden: bool | None = None
     sport: Literal["running", "cycling"] | None = None
     started_at: datetime | None = None

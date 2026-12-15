@@ -40,7 +40,7 @@ def current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)] = None,
     x_api_key: Annotated[str | None, Security(dev_key_header)] = None,
 ) -> User:
-    """The signed-in user, created on first sign-in.
+    """The signed-in user, created on first sign-in if sign-ups are open.
 
     Normally a Firebase ID token; locally, the development key can stand in for one.
     """
@@ -51,6 +51,8 @@ def current_user(
         except InvalidToken as exc:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in") from exc
         user_id, email, name = claims["sub"], claims.get("email"), claims.get("name")
+        if not settings.signups_open and db.get(User, user_id) is None:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign-ups are closed")
     elif (
         settings.dev_api_key is not None
         and x_api_key is not None

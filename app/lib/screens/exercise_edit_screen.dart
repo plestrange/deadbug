@@ -10,6 +10,7 @@ import '../models/exercise.dart';
 import '../models/resistance.dart';
 import '../providers.dart';
 import 'common.dart';
+import '../text_limits.dart';
 
 /// Edit one of your own exercises. Its defaults (metrics, sides) pre-fill it
 /// when it's added to a plan; plans that already use it keep their own
@@ -185,6 +186,7 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
       padding: const EdgeInsets.all(16),
       children: [
         TextField(
+          inputFormatters: nameLimit,
           controller: _name,
           decoration: const InputDecoration(labelText: 'Name'),
         ),
@@ -291,6 +293,7 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
         ),
         const SizedBox(height: 8),
         TextField(
+          inputFormatters: nameLimit,
           controller: _equipment,
           decoration: const InputDecoration(
             labelText: 'Equipment',
@@ -298,6 +301,7 @@ class _ExerciseFormState extends ConsumerState<_ExerciseForm> {
           ),
         ),
         TextField(
+          inputFormatters: textLimit,
           controller: _instructions,
           decoration: const InputDecoration(
             labelText: 'Instructions',

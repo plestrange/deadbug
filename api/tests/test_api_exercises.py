@@ -123,3 +123,10 @@ def test_other_users_exercises_are_invisible(client: TestClient, db: DbSession) 
     theirs = custom_exercise(db, user(db, "someone-else"), "Secret move")
     assert client.get(f"/exercises/{theirs.id}").status_code == 404
     assert client.get("/exercises").json() == []
+
+
+def test_overlong_text_is_refused(client: TestClient) -> None:
+    assert client.post("/exercises", json={"name": "x" * 201}).status_code == 422
+    assert client.post("/exercises", json={"name": "x" * 200}).status_code == 201
+    too_long = {"name": "Clamshell", "instructions": "x" * 20_001}
+    assert client.post("/exercises", json=too_long).status_code == 422

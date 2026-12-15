@@ -32,6 +32,7 @@ import '../weights/plate_line.dart';
 import '../weights/weights.dart';
 import '../weights/bodyweight.dart';
 import '../models/hold.dart';
+import '../text_limits.dart';
 
 /// The guided workout screen: one step at a time, with a big Done button.
 class SessionScreen extends ConsumerStatefulWidget {
@@ -713,6 +714,7 @@ class _EndEarlyDialogState extends State<_EndEarlyDialog> {
           ),
           const SizedBox(height: 8),
           TextField(
+            inputFormatters: textLimit,
             controller: _detail,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(hintText: 'Add detail'),
@@ -2103,6 +2105,7 @@ class _AllDone extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           TextFormField(
+            inputFormatters: textLimit,
             initialValue: session.notes,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(

@@ -6,6 +6,7 @@ import '../models/exercise.dart';
 import '../names.dart';
 import '../providers.dart';
 import '../screens/common.dart';
+import '../text_limits.dart';
 
 /// Search the library and pick an exercise, or create a custom one by name.
 ///
@@ -85,6 +86,7 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
     final results = ref.watch(exercisesProvider(_search));
 
     final search = TextField(
+      inputFormatters: nameLimit,
       autofocus: true,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(

@@ -14,6 +14,7 @@ import '../models/hold.dart';
 import 'draft.dart';
 import 'entry_dialog.dart';
 import 'pickers.dart';
+import '../text_limits.dart';
 
 /// Create a workout, or edit one ([id] is the version being edited).
 ///
@@ -224,6 +225,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
                     padding: const EdgeInsets.all(16),
                     children: [
                       TextField(
+                        inputFormatters: nameLimit,
                         controller: _name,
                         decoration: const InputDecoration(
                           labelText: 'Workout name',
@@ -232,6 +234,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
                         onChanged: (v) => setState(() => draft.name = v),
                       ),
                       TextField(
+                        inputFormatters: textLimit,
                         controller: _notes,
                         decoration: const InputDecoration(labelText: 'Notes'),
                         maxLines: null,
@@ -369,6 +372,7 @@ class _BlockEditorState extends State<_BlockEditor> {
               children: [
                 Expanded(
                   child: TextField(
+                    inputFormatters: nameLimit,
                     controller: _name,
                     decoration: const InputDecoration(
                       labelText: 'Block name',
