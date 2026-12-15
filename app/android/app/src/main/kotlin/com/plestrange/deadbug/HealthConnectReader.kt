@@ -121,7 +121,8 @@ class HealthConnectReader(private val context: Context) {
             )
         )
         val heartRate = JSONArray()
-        for (record in readAll(HeartRateRecord::class, range, origin)) {
+        val hearts = readAll(HeartRateRecord::class, range, origin)
+        for (record in hearts) {
             for (sample in record.samples) {
                 val t = Duration.between(s.startTime, sample.time).seconds
                 if (t >= 0) heartRate.put(JSONArray().put(t).put(sample.beatsPerMinute))
@@ -144,7 +145,7 @@ class HealthConnectReader(private val context: Context) {
         // before upload. Remove once that's decided.
         if (s.endTime.isAfter(Instant.now().minus(TRACE_FOR))) {
             val state = try {
-                trace(s, range, origin, distance, estimated)
+                trace(s, range, origin, distance, estimated, hearts)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -202,12 +203,12 @@ class HealthConnectReader(private val context: Context) {
         origin: Set<DataOrigin>,
         distance: Double?,
         estimated: Boolean,
+        hearts: List<HeartRateRecord>,
     ): String {
         fun after(t: Instant?) = fromEnd(s, t)
         val distances = readAll(DistanceRecord::class, range, origin)
         val speeds = readAll(SpeedRecord::class, range, origin)
         val speedSamples = speeds.flatMap { it.samples }
-        val hearts = readAll(HeartRateRecord::class, range, origin)
         val heartSamples = hearts.flatMap { it.samples }
         return buildString {
             append("session modified ${after(s.metadata.lastModifiedTime)}")
