@@ -69,6 +69,12 @@ fake_gh fixed-later \
   "ccc...bbb=behind"
 expect fixed-later bbb 0 "deployed: https://x/C"
 
+# Failed twice in a row, then deployed: the deployed one counts.
+fake_gh failed-twice \
+  "'ddd completed success https://x/D' 'ccc completed failure https://x/C' 'bbb completed failure https://x/B'" \
+  "ddd...bbb=behind ccc...bbb=behind"
+expect failed-twice bbb 0 "deployed: https://x/D"
+
 fake_gh cancelled "'bbb completed cancelled https://x/B' '$A'" ""
 expect cancelled bbb 1 "ended 'cancelled'"
 

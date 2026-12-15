@@ -13,7 +13,7 @@ deadline=$((SECONDS + ${WAIT_MINUTES:-90} * 60))
 
 # Prints "state conclusion url" for the API run this web app will meet: the newest one
 # at or before $SHA, or, if that one ended without deploying (superseded by a newer push,
-# or failed and since fixed), the closest newer one that wasn't cancelled. A newer run
+# or failed and since fixed), the closest newer one that deployed or is still going. A newer run
 # deploys a later commit, which has this one's API changes too. Prints nothing if there's none among the recent runs.
 # Returns 2 if GitHub couldn't be asked, so that's never taken for "no run".
 api_run() {
@@ -29,7 +29,10 @@ api_run() {
       status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$SHA" --jq .status) || return 2
       if [ "$status" != ahead ]; then
         # A later commit's run (newest first): the one to wait for if ours didn't deploy.
-        [ "$conclusion" = cancelled ] || newer="$state $conclusion $url"
+        # One that ended without deploying (failed or cancelled) is skipped too.
+        if [ "$state" != completed ] || [ "$conclusion" = success ]; then
+          newer="$state $conclusion $url"
+        fi
         continue
       fi
     fi
