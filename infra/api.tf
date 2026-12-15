@@ -103,6 +103,9 @@ resource "google_cloud_run_v2_service" "api" {
   lifecycle {
     ignore_changes = [
       template[0].containers[0].image,
+      # Deploys move traffic, with a check in between and a tag on the version being
+      # checked (api/deploy.sh); Terraform leaves it to them.
+      traffic,
       client,
       client_version,
     ]

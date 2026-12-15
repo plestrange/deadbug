@@ -93,7 +93,7 @@ A push to `main` that changes `api/` is tested and then deployed by GitHub Actio
 (`.github/workflows/api.yml`), which runs `deploy.sh`. To deploy from the Mac instead:
 
 ```sh
-./deploy.sh           # build, push, migrate Neon, switch Cloud Run to the new image
+./deploy.sh           # build, push, back up and migrate Neon, check, switch Cloud Run over
 ./deploy.sh --seed    # also load or refresh the built-in exercise library
 ```
 
@@ -102,6 +102,51 @@ commit (`-dirty` if there are uncommitted changes in `api/`). Migrations run fro
 `deploy.sh` runs, against Neon, using the connection string in Secret Manager, before the new code goes live.
 The registry and API address come from Terraform's outputs (`../infra`), or from
 `IMAGE_REPOSITORY` and `API_URL` in GitHub Actions. Seeding is only ever done by hand.
+
+The new version starts with no traffic, tagged `candidate`, at its own address
+(`https://candidate---…`). `deploy.sh` checks its `/health`, which runs `SELECT 1` against
+the database, and only then sends all traffic to the newest version, which is it. Then it
+checks the public address, and if that fails, goes back to the version that was serving.
+
+If the candidate fails its check, the deploy stops and the old version keeps serving, by
+name. The failed version stays, untagged and without traffic, as the newest (Cloud Run
+won't delete a service's newest version), until a deploy that passes. Until then, don't
+send traffic to the newest (`--to-latest`), and a Terraform settings change gets no
+traffic either.
+
+Otherwise traffic follows the newest version, so a settings change applied with Terraform
+(`../infra`) goes live straight away, unchecked, as before. Terraform ignores the service's
+traffic, so an apply never moves it.
+
+### Going back to an earlier version
+
+Cloud Run keeps earlier versions, but the image registry keeps only the last 5 images
+(`infra/api.tf`), and a version whose image is gone can't start. So only the last few
+deploys can be gone back to; check that the version's image is still there first.
+
+```sh
+gcloud run revisions list --service=deadbug-api --region=us-west1     # newest first
+gcloud artifacts docker images list us-west1-docker.pkg.dev/PROJECT/deadbug/api --include-tags
+gcloud run services update-traffic deadbug-api --region=us-west1 --to-revisions=REVISION=100
+```
+
+Traffic then stays on that version by name: a later Terraform settings change won't reach
+it. The next deploy that passes moves it back to the newest. To do that by hand, once the
+newest version is a good one (not one that failed its check),
+`gcloud run services update-traffic deadbug-api --region=us-west1 --to-latest`.
+
+The database stays migrated: the earlier version runs against the newer schema. That's fine
+while migrations only add (see below). If a migration itself was the problem, undo it with
+`uv run alembic downgrade -1` against production (prefixed as for `tidy_names` above), or
+restore the copy `deploy.sh` took just before it (`pre-deploy/` in the backups bucket; see
+`../infra/README.md`).
+
+### Migrations that are safe to switch over
+
+Migrations run before the switch, so for a minute or two the old version runs against the
+new schema, and going back means the same. Write migrations so the old code still works:
+add tables, columns (nullable or with a default) and indexes. To rename or remove
+something, first deploy code that no longer uses it, and remove it in a later deploy.
 
 ## Configuration
 

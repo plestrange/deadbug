@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy the API to Cloud Run: build the image, push it, back up and migrate the database,
-# switch over.
+# start the new version without traffic, check it, then switch over. If the check fails, the
+# old version keeps serving. To go back to an earlier version afterwards, see README.md.
 #
 #   ./deploy.sh           # everything
 #   ./deploy.sh --seed    # also load or refresh the built-in exercise library
@@ -39,9 +40,52 @@ if $seed; then
     --project="$project" --quiet) uv run python -m deadbug_api.seed.free_exercise_db
 fi
 
-echo "==> Deploying to Cloud Run"
-gcloud run deploy deadbug-api --image="$image" --region="$region" --project="$project" --quiet
+run=(--region="$region" --project="$project" --quiet)
+# The version serving now, to go back to if the switch goes wrong.
+previous=$(gcloud run services describe deadbug-api "${run[@]}" --format=json | python3 -c '
+import json, sys
+traffic = json.load(sys.stdin)["status"]["traffic"]
+print(max(traffic, key=lambda t: t.get("percent", 0))["revisionName"])')
+
+echo "==> Starting the new version, with no traffic yet"
+# Tagged "candidate", it gets its own address to check it at before anyone uses it.
+gcloud run deploy deadbug-api --image="$image" --no-traffic --tag=candidate "${run[@]}"
+read -r revision candidate < <(
+  gcloud run services describe deadbug-api "${run[@]}" --format=json | python3 -c '
+import json, sys
+tagged = [t for t in json.load(sys.stdin)["status"]["traffic"] if t.get("tag") == "candidate"]
+print(tagged[0]["revisionName"], tagged[0]["url"])'
+) || true # an empty answer is caught just below
+[[ -n ${revision:-} && -n ${candidate:-} ]] || {
+  echo "Couldn't find the new version; the old one is still serving." >&2
+  exit 1
+}
+
+# /health reaches the database. A few tries: Neon may take a moment to wake.
+check() {
+  curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --max-time 30 "$1/health" && echo
+}
+
+echo "==> Checking $revision at $candidate"
+check "$candidate" || {
+  # Starting it with --no-traffic left traffic on $previous by name: leave it there, and
+  # take the failed version's address away. (Cloud Run won't delete a service's newest
+  # version.) The next deploy that passes moves traffic to the newest again.
+  gcloud run services update-traffic deadbug-api --remove-tags=candidate "${run[@]}"
+  echo "The new version, $revision, failed its check; $previous is still serving." >&2
+  exit 1
+}
+
+# To the newest version, rather than to it by name: a settings change made with Terraform
+# later creates a newer one, which then gets the traffic too.
+echo "==> Switching all traffic to $revision"
+gcloud run services update-traffic deadbug-api --to-latest "${run[@]}"
 
 echo "==> Checking it"
 url=${API_URL:-$(terraform -chdir="$infra" output -raw api_url)}
-curl -fsS "$url/health" && echo
+check "$url" || {
+  echo "The public address failed its check: going back to $previous." >&2
+  gcloud run services update-traffic deadbug-api --to-revisions="$previous=100" "${run[@]}"
+  echo "Traffic is on $previous by name now; see README.md, Going back." >&2
+  exit 1
+}
