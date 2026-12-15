@@ -15,7 +15,12 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
   });
 
-  Future<void> pump(WidgetTester tester, List<(String, Folder?)> items) async {
+  Future<void> pump(
+    WidgetTester tester,
+    List<(String, Folder?)> items, {
+    String? first,
+    bool manage = true,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
@@ -27,6 +32,8 @@ void main() {
                   items: items,
                   folderOf: (i) => i.$2,
                   itemBuilder: (i) => Text(i.$1),
+                  first: first,
+                  manage: manage,
                 ),
               ],
             ),
@@ -86,5 +93,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Rename'), findsOneWidget);
     expect(find.text('Delete folder'), findsOneWidget);
+  });
+
+  testWidgets('a picker lists the workout\'s folder first and open', (
+    tester,
+  ) async {
+    await SharedPreferencesAsync().setStringList('folded_folders_workouts', [
+      'f2',
+    ]);
+    final items = [('PT routine', pt), ('PT + Legs', strength)];
+    await pump(tester, items, first: 'f2', manage: false);
+    // Folded on the list, but open here, and above PT.
+    expect(find.text('PT + Legs'), findsOneWidget);
+    expect(y(tester, 'strength  1'), lessThan(y(tester, 'PT  1')));
+    // No Rename or Delete in a picker.
+    expect(find.byTooltip('Folder options'), findsNothing);
+    // Opening it wasn't remembered.
+    expect(
+      await SharedPreferencesAsync().getStringList('folded_folders_workouts'),
+      ['f2'],
+    );
+
+    // A tap folds it, as it was shown open.
+    await tester.tap(find.text('strength  1', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('PT + Legs'), findsNothing);
+    expect(
+      await SharedPreferencesAsync().getStringList('folded_folders_workouts'),
+      ['f2'],
+    );
+    // And another opens it, remembered.
+    await tester.tap(find.text('strength  1', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('PT + Legs'), findsOneWidget);
+    expect(
+      await SharedPreferencesAsync().getStringList('folded_folders_workouts'),
+      isEmpty,
+    );
   });
 }

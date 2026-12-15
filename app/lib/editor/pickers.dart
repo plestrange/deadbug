@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import '../folders/folders.dart';
 import '../models/exercise.dart';
 import '../names.dart';
 import '../providers.dart';
@@ -271,10 +272,13 @@ class _MineTag extends StatelessWidget {
   }
 }
 
-/// Pick one of your existing blocks. Returns the API's block JSON.
+/// Pick one of your existing blocks, grouped in folders as on the Blocks tab.
+/// [folderId], the workout's folder, comes first and open. Returns the API's
+/// block JSON.
 Future<Map<String, dynamic>?> pickBlock(
-  BuildContext context,
-) => showDialog<Map<String, dynamic>>(
+  BuildContext context, {
+  String? folderId,
+}) => showDialog<Map<String, dynamic>>(
   context: context,
   builder: (context) => Consumer(
     builder: (context, ref, _) {
@@ -289,18 +293,22 @@ Future<Map<String, dynamic>?> pickBlock(
             onRetry: () => ref.invalidate(blocksProvider),
             builder: (list) => list.isEmpty
                 ? const Center(child: Text('No blocks yet'))
-                : ListView(
-                    children: [
-                      for (final b in list)
-                        ListTile(
-                          title: Text(b['name']),
-                          subtitle: Text(
-                            '${(b['exercises'] as List).length} exercises'
-                            '${(b['used_in'] as List).isEmpty ? '' : ' · in ${(b['used_in'] as List).map((w) => w['name']).join(', ')}'}',
-                          ),
-                          onTap: () => Navigator.pop(context, b),
+                : SingleChildScrollView(
+                    child: FolderSections<Map<String, dynamic>>(
+                      list: 'blocks',
+                      items: list,
+                      folderOf: (b) => Folder.maybe(b['folder']),
+                      first: folderId,
+                      manage: false,
+                      itemBuilder: (b) => ListTile(
+                        title: Text(b['name']),
+                        subtitle: Text(
+                          '${(b['exercises'] as List).length} exercises'
+                          '${(b['used_in'] as List).isEmpty ? '' : ' · in ${(b['used_in'] as List).map((w) => w['name']).join(', ')}'}',
                         ),
-                    ],
+                        onTap: () => Navigator.pop(context, b),
+                      ),
+                    ),
                   ),
           ),
         ),
