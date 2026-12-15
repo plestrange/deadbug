@@ -70,11 +70,12 @@ def import_activities(
 
     Safe to repeat. Hidden activities stay hidden, and aren't in the response.
     """
-    if len(body) > 500:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "At most 500 at a time")
     if not body:
         return []
-    rows = [{**a.model_dump(), "user_id": user.id} for a in body]
+    # One row per record, the last if it's sent twice: Postgres refuses an upsert that
+    # touches the same row twice, which would fail the whole batch every time.
+    latest = {a.source_record_id: a for a in body}
+    rows = [{**a.model_dump(), "user_id": user.id} for a in latest.values()]
     stmt = insert(Activity).values(rows)
     new = stmt.excluded
     # A distance you typed in stays until the watch sends one it measured.
