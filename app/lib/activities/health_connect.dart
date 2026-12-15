@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
+import '../errors/error_log.dart';
 import '../history/history.dart' show historyProvider;
 import '../providers.dart' show distanceUnitKey;
 import 'activity.dart';
@@ -110,6 +111,13 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
       ? now.subtract(firstImport)
       : DateTime.fromMillisecondsSinceEpoch(last).subtract(_overlap);
   final activities = await hc.read(since);
+  // TEMPORARY (Dec 2026): the reader adds a trace for runs that just ended,
+  // to see how Garmin fills them in. Log it; the API doesn't take it.
+  for (final a in activities) {
+    if (a.remove('_trace') case final String trace) {
+      await errorLog.record('async', trace, null);
+    }
+  }
   final imported = <ActivitySummary>[];
   for (var i = 0; i < activities.length; i += 100) {
     final saved = await api.post(

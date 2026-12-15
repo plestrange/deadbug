@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:deadbug/activities/activity.dart';
 import 'package:deadbug/activities/health_connect.dart';
 import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/errors/error_log.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,9 @@ class FakeHealthConnect extends HealthConnect {
   FakeHealthConnect();
 
   final records = <String>[];
+
+  /// TEMPORARY: the reader's trace line for some records.
+  final traces = <String, String>{};
   final notified = <Map<String, String>>[];
 
   /// What backgroundStatus says before and after the permission prompt.
@@ -62,7 +66,7 @@ class FakeHealthConnect extends HealthConnect {
 
   @override
   Future<List<Map<String, dynamic>>> read(DateTime since) async => [
-    for (final id in records) {'source_record_id': id},
+    for (final id in records) {'source_record_id': id, '_trace': ?traces[id]},
   ];
 
   @override
@@ -85,6 +89,7 @@ Map<String, dynamic> summary(String id) => {
 
 void main() {
   late FakeHealthConnect hc;
+  final sentKeys = <String>{};
   var offline = false;
   // The API sends back each record as an activity with the same id.
   final api = ApiClient(
@@ -93,6 +98,9 @@ void main() {
     httpClient: MockClient((request) async {
       if (offline) return http.Response('Service unavailable', 503);
       final sent = jsonDecode(request.body) as List;
+      sentKeys.addAll([
+        for (final a in sent) ...(a as Map).keys.cast<String>(),
+      ]);
       return http.Response(
         jsonEncode([for (final a in sent) summary(a['source_record_id'])]),
         200,
@@ -259,5 +267,14 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  test('TEMPORARY: a trace goes to the Error log, not the API', () async {
+    hc.records.addAll(['a', 'b']);
+    hc.traces['a'] = 'Health Connect trace (temporary): a';
+    await importActivities(api, hc);
+    expect(sentKeys, isNot(contains('_trace')));
+    final logged = [for (final e in await errorLog.entries()) e.message];
+    expect(logged, contains('Health Connect trace (temporary): a'));
   });
 }

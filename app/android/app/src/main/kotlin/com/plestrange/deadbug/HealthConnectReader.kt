@@ -25,6 +25,9 @@ import org.json.JSONObject
  */
 class HealthConnectReader(private val context: Context) {
     companion object {
+        /** TEMPORARY: trace runs that ended this recently. */
+        private val TRACE_FOR: Duration = Duration.ofHours(3)
+
         val permissions: Set<String> = setOf(
             HealthPermission.getReadPermission(ExerciseSessionRecord::class),
             HealthPermission.getReadPermission(DistanceRecord::class),
@@ -134,7 +137,19 @@ class HealthConnectReader(private val context: Context) {
         val duration = totals[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]
             ?: Duration.between(s.startTime, s.endTime)
 
-        return JSONObject()
+        val out = JSONObject()
+        // TEMPORARY (Dec 2026): how Garmin fills in a run that just ended, to
+        // learn when its numbers are complete. The app logs this and strips it
+        // before upload. Remove once that's decided.
+        if (s.endTime.isAfter(Instant.now().minus(TRACE_FOR))) {
+            val line = try {
+                trace(s, range, origin, distance, estimated)
+            } catch (e: Exception) {
+                "Health Connect trace (temporary) failed: $e"
+            }
+            out.put("_trace", line)
+        }
+        return out
             .put("sport", sport)
             .put("source_record_id", s.metadata.id)
             .put("source_app", s.metadata.dataOrigin.packageName)
@@ -158,6 +173,47 @@ class HealthConnectReader(private val context: Context) {
             .put("heart_rate_avg", totals[HeartRateRecord.BPM_AVG] ?: JSONObject.NULL)
             .put("heart_rate_max", totals[HeartRateRecord.BPM_MAX] ?: JSONObject.NULL)
             .put("heart_rate", if (heartRate.length() == 0) JSONObject.NULL else heartRate)
+    }
+
+    /** TEMPORARY: what Health Connect holds for [s] right now, in one line. */
+    private suspend fun trace(
+        s: ExerciseSessionRecord,
+        range: TimeRangeFilter,
+        origin: Set<DataOrigin>,
+        distance: Double?,
+        estimated: Boolean,
+    ): String {
+        fun ago(t: Instant?) = if (t == null) "-" else "${Duration.between(t, Instant.now()).seconds}s ago"
+        fun after(t: Instant?) = if (t == null) "-" else "end${Duration.between(s.endTime, t).seconds.let { if (it >= 0) "+$it" else "$it" }}s"
+        val distances = readAll(DistanceRecord::class, range, origin)
+        val speeds = readAll(SpeedRecord::class, range, origin)
+        val speedSamples = speeds.flatMap { it.samples }
+        val hearts = readAll(HeartRateRecord::class, range, origin)
+        val heartSamples = hearts.flatMap { it.samples }
+        return buildString {
+            append("Health Connect trace (temporary): ${s.metadata.id.take(8)}")
+            append(" ended ${ago(s.endTime)}, session modified ${ago(s.metadata.lastModifiedTime)}")
+            append(" v${s.metadata.clientRecordVersion}")
+            append(" | sent ${distance?.let { "%.1f m".format(it) } ?: "no distance"}")
+            if (estimated) append(" (from speed)")
+            append(" | distance: ${distances.size} records")
+            if (distances.isNotEmpty()) {
+                append(", %.1f m".format(distances.sumOf { it.distance.inMeters }))
+                append(", ${after(distances.minOf { it.startTime })}")
+                append(" to ${after(distances.maxOf { it.endTime })}")
+                append(", modified ${ago(distances.maxOf { it.metadata.lastModifiedTime })}")
+            }
+            append(" | speed: ${speeds.size} records, ${speedSamples.size} samples")
+            if (speedSamples.isNotEmpty()) {
+                append(", last ${after(speedSamples.maxOf { it.time })}")
+                append(", modified ${ago(speeds.maxOf { it.metadata.lastModifiedTime })}")
+            }
+            append(" | heart rate: ${heartSamples.size} samples")
+            if (heartSamples.isNotEmpty()) {
+                append(", last ${after(heartSamples.maxOf { it.time })}")
+                append(", modified ${ago(hearts.maxOf { it.metadata.lastModifiedTime })}")
+            }
+        }
     }
 
     private suspend fun <T : androidx.health.connect.client.records.Record> readAll(
