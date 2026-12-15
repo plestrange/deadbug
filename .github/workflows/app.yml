@@ -1,15 +1,15 @@
 # Tests the app on every push and pull request that touches it; on main, then publishes the
 # laptop (web) app to Firebase Hosting and sends the phone app to Firebase App Distribution.
 # The release APK is built once (build), opened on an emulator (launch), then sent as is
-# (phone).
+# (phone). The web deploy waits for the API deploy at or before its commit, if one is running.
 name: App
 
 on:
   push:
     branches: [main]
-    paths: [app/**, .github/workflows/app.yml]
+    paths: [app/**, .github/workflows/app.yml, .github/scripts/wait-for-api.sh]
   pull_request:
-    paths: [app/**, .github/workflows/app.yml]
+    paths: [app/**, .github/workflows/app.yml, .github/scripts/wait-for-api.sh]
   workflow_dispatch:
 
 permissions:
@@ -158,6 +158,7 @@ jobs:
     concurrency: deploy-web
     permissions:
       contents: read
+      actions: read # to find this commit's API run
       id-token: write # to sign in to Google Cloud (Workload Identity Federation)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -174,6 +175,15 @@ jobs:
       - run: printf '%s' "$PROD_CONFIG" > prod.json
         env:
           PROD_CONFIG: ${{ vars.PROD_CONFIG }}
+      # A push that changes the API too starts the API workflow at the same time. Wait until
+      # the API this web app will meet (the newest API run at or before this commit) has
+      # deployed, so the web app never goes out ahead of an API it may need.
+      - name: Wait for the API deploy
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: .github/scripts/wait-for-api.sh
       - run: ./tool/deploy_web.sh
         env:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
