@@ -1,15 +1,15 @@
 # Tests the app on every push and pull request that touches it; on main, then publishes the
 # laptop (web) app to Firebase Hosting and sends the phone app to Firebase App Distribution.
 # The release APK is built once (build), opened on an emulator (launch), then sent as is
-# (phone). The web deploy waits for the same commit's API deploy, if there is one.
+# (phone). The web deploy waits for the API deploy at or before its commit, if one is running.
 name: App
 
 on:
   push:
     branches: [main]
-    paths: [app/**, .github/workflows/app.yml]
+    paths: [app/**, .github/workflows/app.yml, .github/scripts/wait-for-api.sh]
   pull_request:
-    paths: [app/**, .github/workflows/app.yml]
+    paths: [app/**, .github/workflows/app.yml, .github/scripts/wait-for-api.sh]
   workflow_dispatch:
 
 permissions:
@@ -175,36 +175,15 @@ jobs:
       - run: printf '%s' "$PROD_CONFIG" > prod.json
         env:
           PROD_CONFIG: ${{ vars.PROD_CONFIG }}
-      # A push that changes the API too starts the API workflow at the same time. Wait for
-      # it, so the web app never goes out ahead of the API it may need; if the API didn't
-      # deploy, neither does this. A push without API changes has no API run and goes on.
-      - name: Wait for this commit's API deploy
+      # A push that changes the API too starts the API workflow at the same time. Wait until
+      # the API this web app will meet (the newest API run at or before this commit) has
+      # deployed, so the web app never goes out ahead of an API it may need.
+      - name: Wait for the API deploy
+        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
-        run: |
-          for _ in $(seq 1 120); do # 30 minutes
-            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow api.yml --commit "$SHA" \
-              --event push --limit 1 --json status,conclusion,url \
-              --jq '.[0] // empty | "\(.status) \(.conclusion) \(.url)"')
-            if [ -z "$run" ]; then
-              echo "No API run for this commit: nothing to wait for."
-              exit 0
-            fi
-            read -r state conclusion url <<< "$run"
-            if [ "$state" = completed ]; then
-              if [ "$conclusion" = success ]; then
-                echo "The API deployed: $url"
-                exit 0
-              fi
-              echo "::error::This commit's API run ended '$conclusion', so the web app isn't deployed either: $url"
-              exit 1
-            fi
-            echo "Waiting for the API run ($state): $url"
-            sleep 15
-          done
-          echo "::error::This commit's API run didn't finish within 30 minutes."
-          exit 1
+        run: .github/scripts/wait-for-api.sh
       - run: ./tool/deploy_web.sh
         env:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
