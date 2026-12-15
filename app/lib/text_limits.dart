@@ -11,3 +11,9 @@ final nameLimit = [LengthLimitingTextInputFormatter(nameMax)];
 
 /// For notes, instructions and other free text.
 final textLimit = [LengthLimitingTextInputFormatter(textMax)];
+
+/// [text] cut to [textMax], for text put together in code rather than typed
+/// into one field. Counts code points, as the API does.
+String fitText(String text) => text.runes.length <= textMax
+    ? text
+    : String.fromCharCodes(text.runes.take(textMax));

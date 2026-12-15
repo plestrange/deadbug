@@ -437,6 +437,9 @@ class BandsIn(ApiModel):
 
 
 class BandOut(BandIn):
+    # Responses repeat their input's fields without its length limits, so a row stored
+    # before a limit existed still reads back instead of failing with a 500.
+    note: str | None = None
     removed: bool
 
 
@@ -503,6 +506,7 @@ class SessionBlockFields(ApiModel):
 
 
 class TemplateExercise(SessionExerciseFields):
+    notes: str | None = None  # without the input limit; see BandOut
     source_block_exercise_id: uuid.UUID
     exercise_name: str
     resistances: list[Resistance] = Field([], description="What it can be done with")
@@ -515,6 +519,7 @@ class TemplateExercise(SessionExerciseFields):
 
 
 class TemplateBlock(SessionBlockFields):
+    name: str  # without the input limit; see BandOut
     source_block_id: uuid.UUID
     exercises: list[TemplateExercise]
 
@@ -596,16 +601,20 @@ class SetLogOut(SetLogIn):
 
 
 class SessionExerciseOut(SessionExerciseIn):
+    notes: str | None = None  # without the input limit; see BandOut
     exercise_name: str
     resistances: list[Resistance] = []
     sets: list[SetLogOut]
 
 
 class SessionBlockOut(SessionBlockIn):
+    name: str  # without the input limit; see BandOut
     exercises: list[SessionExerciseOut]
 
 
 class SessionOut(SessionIn):
+    name: str  # without the input limits; see BandOut
+    notes: str | None = None
     id: uuid.UUID
     blocks: list[SessionBlockOut]
     revision: int = Field(description="Goes up with every save")
@@ -774,14 +783,13 @@ class ActivityIn(ApiModel):
     """One activity as read from Health Connect. Sending it again updates it."""
 
     sport: Sport
-    source_record_id: str = Field(
-        min_length=1, max_length=NAME_MAX, description="Health Connect's record ID"
-    )
-    source_app: str = Field(
-        max_length=NAME_MAX, description="The app that recorded it, e.g. Garmin Connect"
-    )
+    # No length limits on these three: the phone passes on whatever another app wrote,
+    # and one refused record would stop every later import. The batch limit and Cloud
+    # Run's 32 MB request cap still bound them.
+    source_record_id: str = Field(min_length=1, description="Health Connect's record ID")
+    source_app: str = Field(description="The app that recorded it, e.g. Garmin Connect")
     external_id: str | None = Field(
-        None, max_length=NAME_MAX, description="That app's own ID; Garmin Connect's activity number"
+        None, description="That app's own ID; Garmin Connect's activity number"
     )
     started_at: datetime
     ended_at: datetime

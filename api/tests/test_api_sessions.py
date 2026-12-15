@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from deadbug_api.config import settings
-from deadbug_api.models import SessionExercise, SetLog, User
+from deadbug_api.models import Session, SessionBlock, SessionExercise, SetLog, User
 from deadbug_api.models.enums import Sides
 from tests.factories import builtin_exercise, custom_exercise, user
 
@@ -591,3 +591,27 @@ def test_resume_of_someone_elses_or_a_deleted_session_is_not_found(
     put(client, session_id, start(template(client, pt)))
     client.delete(f"/sessions/{session_id}")
     assert client.get(f"/sessions/{session_id}/resume").status_code == 404
+
+
+def test_text_stored_before_the_limits_still_reads_back(
+    client: TestClient, db: DbSession, pt: dict[str, Any]
+) -> None:
+    session_id = new_id()
+    assert put(client, session_id, start(template(client, pt))).status_code == 200
+    long = "x" * 30_000
+    sid = uuid.UUID(session_id)
+    db.execute(update(Session).where(Session.id == sid).values(name=long, notes=long))
+    blocks = select(SessionBlock.id).where(SessionBlock.session_id == sid)
+    db.execute(update(SessionBlock).where(SessionBlock.session_id == sid).values(name=long))
+    db.execute(
+        update(SessionExercise)
+        .where(SessionExercise.session_block_id.in_(blocks))
+        .values(notes=long)
+    )
+    db.expire_all()
+    db.flush()
+
+    got = client.get(f"/sessions/{session_id}")
+    assert got.status_code == 200
+    assert got.json()["notes"] == long
+    assert got.json()["blocks"][0]["exercises"][0]["notes"] == long

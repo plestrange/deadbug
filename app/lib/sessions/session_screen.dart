@@ -481,7 +481,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     unawaited(letGo()); // don't hold up leaving the screen
     await _change((s) {
       // Added to any note already written, rather than replacing it.
-      if (reason != null) s.notes = [?s.notes, reason].join('\n');
+      if (reason != null) s.notes = fitText([?s.notes, reason].join('\n'));
       s.finish();
     });
     ref.invalidate(historyProvider); // it updates again once uploaded
