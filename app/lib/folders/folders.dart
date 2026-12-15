@@ -190,6 +190,8 @@ class FolderSections<T> extends ConsumerStatefulWidget {
     required this.items,
     required this.folderOf,
     required this.itemBuilder,
+    this.first,
+    this.manage = true,
     this.prefs,
   });
 
@@ -198,6 +200,13 @@ class FolderSections<T> extends ConsumerStatefulWidget {
   final List<T> items;
   final Folder? Function(T) folderOf;
   final Widget Function(T) itemBuilder;
+
+  /// A folder's id to list first and open, even if it's folded: the folder of
+  /// the workout a block is being picked for. Opening it isn't remembered.
+  final String? first;
+
+  /// Folder headings offer Rename and Delete; off in a picker.
+  final bool manage;
 
   /// For tests.
   final SharedPreferencesAsync? prefs;
@@ -211,6 +220,11 @@ const _none = '';
 
 class _FolderSectionsState<T> extends ConsumerState<FolderSections<T>> {
   Set<String> _folded = {};
+
+  /// [FolderSections.first] until its heading is tapped.
+  late String? _open = widget.first;
+
+  bool _isFolded(String id) => id != _open && _folded.contains(id);
 
   SharedPreferencesAsync get _prefs => widget.prefs ?? SharedPreferencesAsync();
   String get _key => 'folded_folders_${widget.list}';
@@ -231,7 +245,15 @@ class _FolderSectionsState<T> extends ConsumerState<FolderSections<T>> {
   }
 
   void _toggle(String id) {
-    setState(() => _folded.contains(id) ? _folded.remove(id) : _folded.add(id));
+    setState(() {
+      if (id == _open) {
+        // Shown open whatever was remembered, so a tap folds it.
+        _open = null;
+        _folded.add(id);
+      } else if (!_folded.remove(id)) {
+        _folded.add(id);
+      }
+    });
     _prefs.setStringList(_key, _folded.toList()).catchError((_) {});
   }
 
@@ -309,7 +331,9 @@ class _FolderSectionsState<T> extends ConsumerState<FolderSections<T>> {
     }
     final sections = byFolder.values.toList()
       ..sort(
-        (a, b) => a.$1.name.toLowerCase().compareTo(b.$1.name.toLowerCase()),
+        (a, b) => (a.$1.id == widget.first) != (b.$1.id == widget.first)
+            ? (a.$1.id == widget.first ? -1 : 1)
+            : a.$1.name.toLowerCase().compareTo(b.$1.name.toLowerCase()),
       );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,12 +342,12 @@ class _FolderSectionsState<T> extends ConsumerState<FolderSections<T>> {
           _Heading(
             name: folder.name,
             count: items.length,
-            folded: _folded.contains(folder.id),
+            folded: _isFolded(folder.id),
             onToggle: () => _toggle(folder.id),
-            onRename: () => _rename(folder),
-            onDelete: () => _delete(folder),
+            onRename: widget.manage ? () => _rename(folder) : null,
+            onDelete: widget.manage ? () => _delete(folder) : null,
           ),
-          if (!_folded.contains(folder.id))
+          if (!_isFolded(folder.id))
             for (final item in items) widget.itemBuilder(item),
         ],
         if (loose.isNotEmpty) ...[

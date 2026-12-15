@@ -153,7 +153,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
   }
 
   Future<void> _addExistingBlock() async {
-    final json = await pickBlock(context);
+    final json = await pickBlock(context, folderId: _draft!.folder?.id);
     if (json == null) return;
     setState(() {
       _draft!.placements.add(
