@@ -109,6 +109,25 @@ def test_a_deleted_workouts_earlier_versions_still_count(
     assert set(slot["workout_version_ids"]) == {legs["id"], new["id"]}
 
 
+def test_saving_still_works_with_a_deleted_workout_planned(
+    client: TestClient, ex: dict[str, str]
+) -> None:
+    legs = create(client, "PT + Legs", stretching(ex))
+    planned = {"kind": "workout", "workout_id": legs["id"]}
+    template(client, "2026-11-30", {"weekday": MON, **planned})
+    days(client, {"date": "2026-12-01", "items": [planned]})
+    assert client.delete(f"/workouts/{legs['id']}").status_code == 204
+
+    # The app sends the deleted workout back with any other change; it's kept, still
+    # shown as deleted, instead of the whole save being refused.
+    slots = template(client, "2026-12-07", {"weekday": MON, **planned}, run(TUE))
+    assert slots[0]["workout"] is None and slots[0]["workout_id"] == legs["id"]
+    assert slots[0]["workout_version_ids"] == [legs["id"]]
+    [day] = days(client, {"date": "2026-12-01", "items": [planned, {"kind": "running"}]})
+    assert day["items"][0]["workout"] is None
+    assert [i["kind"] for i in day["items"]] == ["workout", "running"]
+
+
 def test_version_ids_for_live_workouts_and_runs(client: TestClient, ex: dict[str, str]) -> None:
     legs = create(client, "PT + Legs", stretching(ex))
     slots = template(
