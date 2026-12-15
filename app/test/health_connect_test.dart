@@ -20,8 +20,8 @@ class FakeHealthConnect extends HealthConnect {
 
   final records = <String>[];
 
-  /// TEMPORARY: the reader's trace line for some records.
-  final traces = <String, String>{};
+  /// TEMPORARY: the reader's trace for some records.
+  final traces = <String, Map<String, String>>{};
   final notified = <Map<String, String>>[];
 
   /// What backgroundStatus says before and after the permission prompt.
@@ -269,12 +269,27 @@ void main() {
     });
   });
 
-  test('TEMPORARY: a trace goes to the Error log, not the API', () async {
+  test('TEMPORARY: a trace goes to the Error log when it changes', () async {
+    Future<List<String>> traced() async => [
+      for (final e in await errorLog.entries())
+        if (e.message.startsWith('Health Connect trace')) e.message,
+    ];
     hc.records.addAll(['a', 'b']);
-    hc.traces['a'] = 'Health Connect trace (temporary): a';
+    hc.traces['a'] = {'id': 'a', 'read': 'end+60s', 'state': 'no distance'};
     await importActivities(api, hc);
     expect(sentKeys, isNot(contains('_trace')));
-    final logged = [for (final e in await errorLog.entries()) e.message];
-    expect(logged, contains('Health Connect trace (temporary): a'));
+    expect(await traced(), [
+      'Health Connect trace (temporary): a read end+60s | no distance',
+    ]);
+
+    // The same again later: not logged twice.
+    hc.traces['a'] = {'id': 'a', 'read': 'end+960s', 'state': 'no distance'};
+    await importActivities(api, hc);
+    expect(await traced(), hasLength(1));
+
+    hc.traces['a'] = {'id': 'a', 'read': 'end+1860s', 'state': 'sent 5000 m'};
+    await importActivities(api, hc);
+    expect(await traced(), hasLength(2));
+    expect((await traced()).last, contains('end+1860s | sent 5000 m'));
   });
 }
