@@ -48,9 +48,6 @@ class _Workouts:
         self._rows = {r.id: r for r in rows if r.deleted_at is None}
         self._newest = {r.id: self._walk(r.id) for r in rows}
 
-    def __contains__(self, workout_id: uuid.UUID) -> bool:
-        return workout_id in self._rows
-
     def _walk(self, workout_id: uuid.UUID) -> uuid.UUID:
         seen = {workout_id}
         while (nxt := self._next.get(workout_id)) is not None and nxt not in seen:
@@ -79,8 +76,10 @@ class _Workouts:
         )
 
     def check(self, workout_ids: Iterable[uuid.UUID | None]) -> None:
+        """Each must be a version of one of the user's workouts. A deleted one is kept: the
+        plan still shows it as deleted, and the phone sends it back with every save."""
         for workout_id in workout_ids:
-            if workout_id is not None and workout_id not in self:
+            if workout_id is not None and workout_id not in self._next:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "Workout not found")
 
 
