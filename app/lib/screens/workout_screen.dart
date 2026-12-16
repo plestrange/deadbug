@@ -7,6 +7,7 @@ import '../bands/bands.dart';
 import '../models/exercise.dart';
 import '../models/workout.dart';
 import '../providers.dart';
+import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -151,8 +152,11 @@ Future<bool> changeWorkout(
   String name,
   String action,
 ) async {
-  if (action == 'delete' && !await _confirmDelete(context, name)) {
-    return false;
+  if (action == 'delete') {
+    final unfinished = await unfinishedOf(ref, id, name);
+    if (!context.mounted || !await _confirmDelete(context, name, unfinished)) {
+      return false;
+    }
   }
   if (!context.mounted) return false;
   final api = ref.read(apiClientProvider);
@@ -190,14 +194,49 @@ Future<bool> changeWorkout(
   return true;
 }
 
-Future<bool> _confirmDelete(BuildContext context, String name) async =>
+/// How many unfinished sessions on this phone are of the workout [id]: started
+/// from it, or, as an edit makes a new version, with its [name] (null when
+/// another workout has that name too, so it says nothing).
+int unfinishedCount(Iterable<Session> unfinished, String id, String? name) =>
+    unfinished
+        .where((s) => s.workoutId == id || (name != null && s.name == name))
+        .length;
+
+/// [unfinishedCount] for the workout [id] called [name], from what this phone
+/// has. Only for a warning, so 0 if anything goes wrong reading it.
+Future<int> unfinishedOf(WidgetRef ref, String id, String name) async {
+  try {
+    final others = [
+      for (final w in ref.read(fetchedWorkoutsProvider).value ?? const [])
+        if (w['id'] != id) w['name'],
+      for (final w in ref.read(archivedWorkoutsProvider).value ?? const [])
+        if (w.id != id) w.name,
+    ];
+    return unfinishedCount(
+      await ref.read(unfinishedSessionsProvider.future),
+      id,
+      others.contains(name) ? null : name,
+    );
+  } catch (_) {
+    return 0;
+  }
+}
+
+Future<bool> _confirmDelete(
+  BuildContext context,
+  String name,
+  int unfinished,
+) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Delete $name?'),
-        content: const Text(
-          'Your history keeps the times you did it. To hide it but keep '
-          'it, archive it instead.',
+        content: Text(
+          [
+            if (unfinished > 0) deleteUnfinishedNote(unfinished),
+            'Your history keeps the times you did it. To hide it but keep '
+                'it, archive it instead.',
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(
@@ -361,3 +400,10 @@ class _BlockCard extends ConsumerWidget {
     );
   }
 }
+
+/// What the delete dialog says about [count] (at least 1) unfinished sessions.
+String deleteUnfinishedNote(int count) => count == 1
+    ? 'You have an unfinished session of it. It stays: you can still resume '
+          'and finish it.'
+    : 'You have $count unfinished sessions of it. They stay: you can still '
+          'resume and finish them.';
