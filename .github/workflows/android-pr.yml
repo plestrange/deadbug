@@ -1,0 +1,36 @@
+# On pull requests that touch Android code, the app's dependencies, the launch check or Dart
+# that Android starts by name, builds
+# the release APK and opens it on an emulator (android-build.yml), so a crash at launch is
+# caught before main. Other app pull requests only run the App workflow's tests; main always
+# builds and checks before the phone gets it.
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - app/android/**
+      - app/pubspec.yaml
+      - app/pubspec.lock
+      - app/tool/launch_check.sh
+      # Dart that the Android side starts by name (@pragma('vm:entry-point')): ImportWorker.kt
+      # runs backgroundImport in main.dart, and the foreground task starts keep_alive.dart's
+      # handler. Breaking one only shows in a release build. Add any new entry point here.
+      - app/lib/main.dart
+      - app/lib/timer/keep_alive.dart
+      - .github/workflows/android-build.yml
+      - .github/workflows/android-pr.yml
+
+permissions:
+  contents: read
+
+# A newer push to the pull request cancels the run still going.
+concurrency:
+  group: android-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    uses: ./.github/workflows/android-build.yml
+    permissions:
+      contents: read
+      id-token: write # asked for by the build job; only used on main

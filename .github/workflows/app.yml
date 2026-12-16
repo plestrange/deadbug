@@ -1,16 +1,22 @@
 # Tests the app on every push and pull request that touches it; on main, then publishes the
 # laptop (web) app to Firebase Hosting and sends the phone app to Firebase App Distribution.
-# The release APK is built once (build), opened on an emulator (launch), then sent as is
-# (phone). The web deploy waits for the API deploy at or before its commit, if one is running.
+# On main the release APK is built once and opened on an emulator (android-build.yml), then
+# sent as is (phone). The web deploy waits for the API deploy at or before its commit, if one
+# is running.
 name: App
 
 on:
   push:
     branches: [main]
-    paths: [app/**, .github/workflows/app.yml, .github/scripts/wait-for-api.sh]
+    paths: [app/**, .github/workflows/app.yml, .github/workflows/android-build.yml]
   pull_request:
-    paths: [app/**, .github/workflows/app.yml, .github/scripts/wait-for-api.sh]
+    paths: [app/**, .github/workflows/app.yml]
   workflow_dispatch:
+
+# A newer push to a pull request cancels its run still going; runs on main always finish.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('app-pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -32,124 +38,16 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-  # One release build, used for both the launch check and the phone, so the phone gets the
-  # exact APK that was checked. arm64 for phones and x86_64 for the emulator. On main it's
-  # signed with the release key and numbered; on pull requests, the debug key is enough.
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  # The release build and its launch check (android-build.yml). Only here on main: on pull
+  # requests the Android workflow runs them, and only when Android code or the app's
+  # dependencies change. Dart changes can't break what R8 strips, and the build is half of
+  # this repo's Actions minutes.
+  android:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/android-build.yml
     permissions:
       contents: read
       id-token: write # to sign in to Google Cloud (Workload Identity Federation)
-    env:
-      RELEASE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-    steps:
-      # The release build filled the runner's disk (12 MB left on 2026-12-13), so the Gradle
-      # cache couldn't be saved and every main build started from nothing. Remove preinstalled
-      # tools this job never uses; the Android SDK stays.
-      - name: Free disk space
-        working-directory: .
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift
-          sudo docker image prune --all --force > /dev/null
-          df -h /
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.7
-          cache: true
-      # Gradle's downloads and build cache, so a build doesn't start from nothing. Restored
-      # from the newest match if the build files changed. Only main saves it (below): a pull
-      # request's cache can't be read by main or other pull requests, and at 1.8 GB each they
-      # filled most of the repo's 10 GB.
-      - id: gradle-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('app/android/**/*.gradle*', 'app/android/gradle/wrapper/gradle-wrapper.properties', 'app/pubspec.lock') }}
-          restore-keys: gradle-${{ runner.os }}-
-      - run: printf '%s' "$PROD_CONFIG" > prod.json
-        env:
-          PROD_CONFIG: ${{ vars.PROD_CONFIG }}
-      - if: env.RELEASE == 'true'
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        with:
-          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
-          service_account: ${{ vars.DEPLOYER }}
-      - if: env.RELEASE == 'true'
-        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-      # The signing key, where Gradle looks for it (android/app/build.gradle.kts).
-      - if: env.RELEASE == 'true'
-        run: |
-          umask 077
-          mkdir -p ~/.config/deadbug
-          for s in key password; do
-            gcloud secrets versions access latest --secret "android-upload-$s" \
-              --project "$GCP_PROJECT" --out-file ~/.config/deadbug/android-upload.${s/key/p12}
-          done
-        env:
-          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
-      # The project's Gradle settings allow 8 GB, and the Kotlin compiler takes as much again:
-      # more than a runner's 16 GB. On 2026-11-30 two release builds hung that way and
-      # couldn't even be cancelled. These override the project's for CI only.
-      - name: Limit Gradle's memory
-        run: |
-          mkdir -p ~/.gradle
-          cat > ~/.gradle/gradle.properties <<'PROPS'
-          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
-          kotlin.daemon.jvmargs=-Xmx2g
-          PROPS
-      # Version codes must go up; start past the hand-installed builds (version code 1).
-      - run: >-
-          flutter build apk --release --dart-define-from-file=prod.json
-          --dart-define=APP_BUILD=${{ github.run_number }}
-          --target-platform android-arm64,android-x64
-          ${{ env.RELEASE == 'true' && format('--build-number {0}', github.run_number) || '' }}
-        timeout-minutes: 20
-      - run: rm -f ~/.config/deadbug/android-upload.*
-        if: always()
-      - if: env.RELEASE == 'true' && steps.gradle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: app-release
-          path: app/build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 7
-          if-no-files-found: error
-
-  # Opens the release build on an emulator: unit tests run the code before R8 shrinks it,
-  # so they can't see a crash from something R8 removed.
-  launch:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: app-release
-          path: ${{ runner.temp }}
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          working-directory: app
-          script: ./tool/launch_check.sh $RUNNER_TEMP/app-release.apk
 
   deploy:
     needs: test
@@ -191,7 +89,7 @@ jobs:
 
   # Sends the checked APK to Firebase App Distribution; the phone's App Tester offers it.
   phone:
-    needs: [test, launch]
+    needs: [test, android]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
