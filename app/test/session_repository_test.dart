@@ -621,7 +621,8 @@ void main() {
 
     test('a set saved while a pull brings in a newer copy is kept', () async {
       final held = HeldStore(SharedPreferencesAsync());
-      repo = SessionRepository(server.api, held);
+      final told = <Dropped>[];
+      repo = SessionRepository(server.api, held, onDropped: told.add);
       final session = await repo.start('w1');
       await repo.sync(); // revision 1
       // Another device saves, so a pull will want this session reloaded...
@@ -640,6 +641,12 @@ void main() {
         hasLength(1),
       );
       expect(await repo.pending(), contains(session.id));
+
+      // Its upload builds on revision 1, so the server refuses it and its
+      // copy is taken: the set isn't kept, but it's said, not lost silently.
+      await repo.sync();
+      expect(await repo.pending(), isEmpty);
+      expect(told.single.sets, ['Dead bug, round 1: 10 reps']);
     });
 
     test('changes here still to upload are left for the upload', () async {
