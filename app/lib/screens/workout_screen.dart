@@ -7,6 +7,7 @@ import '../bands/bands.dart';
 import '../models/exercise.dart';
 import '../models/workout.dart';
 import '../providers.dart';
+import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -151,8 +152,15 @@ Future<bool> changeWorkout(
   String name,
   String action,
 ) async {
-  if (action == 'delete' && !await _confirmDelete(context, name)) {
-    return false;
+  if (action == 'delete') {
+    final paused = pausedOf(
+      await ref.read(unfinishedSessionsProvider.future),
+      id,
+      name,
+    );
+    if (!context.mounted || !await _confirmDelete(context, name, paused)) {
+      return false;
+    }
   }
   if (!context.mounted) return false;
   final api = ref.read(apiClientProvider);
@@ -190,14 +198,29 @@ Future<bool> changeWorkout(
   return true;
 }
 
-Future<bool> _confirmDelete(BuildContext context, String name) async =>
+/// How many unfinished sessions on this phone are of the workout [id]: started
+/// from it, or, as an edit makes a new version, with its [name].
+int pausedOf(Iterable<Session> unfinished, String id, String name) =>
+    unfinished.where((s) => s.workoutId == id || s.name == name).length;
+
+Future<bool> _confirmDelete(
+  BuildContext context,
+  String name,
+  int paused,
+) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Delete $name?'),
-        content: const Text(
-          'Your history keeps the times you did it. To hide it but keep '
-          'it, archive it instead.',
+        content: Text(
+          [
+            if (paused > 0)
+              'You have ${paused == 1 ? 'a paused session' : '$paused paused sessions'} '
+                  'of it. ${paused == 1 ? 'It stays' : 'They stay'}: you can '
+                  'still resume and finish ${paused == 1 ? 'it' : 'them'}.',
+            'Your history keeps the times you did it. To hide it but keep '
+                'it, archive it instead.',
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(
