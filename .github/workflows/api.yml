@@ -11,6 +11,11 @@ on:
     paths: [api/**, .github/workflows/api.yml]
   workflow_dispatch:
 
+# A newer push to a pull request cancels its run still going; runs on main always finish.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('api-pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
