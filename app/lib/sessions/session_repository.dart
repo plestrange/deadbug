@@ -203,8 +203,11 @@ class SessionRepository {
     bool sync = true,
     Session? basedOn,
   }) async {
-    await _store.saveSession(session.toJson());
+    // The write and its outbox entry together, inside the lock: a reload
+    // between them would see nothing queued and replace this change with the
+    // server's copy, which the queued upload would then send.
     await _locked(() async {
+      await _store.saveSession(session.toJson());
       if (basedOn?.serverRevision case final revision?) {
         final revisions = await _store.revisions();
         revisions[session.id] = revision;
