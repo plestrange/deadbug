@@ -605,10 +605,14 @@ void main() {
         await repo.save(session);
         await repo.sync();
         expect(await repo.pending(), isEmpty);
-        expect(
-          server.uploads[session.id]!['blocks'][0]['exercises'][0]['sets'],
-          hasLength(2),
-        );
+        // The server kept the web's sets, and this phone now has them too.
+        List<String> ids(Map<String, dynamic> json) => [
+          for (final set in json['blocks'][0]['exercises'][0]['sets'])
+            set['id'] as String,
+        ];
+        final webSets = ids(web.toJson());
+        expect(ids(server.uploads[session.id]!), webSets);
+        expect(ids((await store.session(session.id))!), webSets);
         expect(
           (await store.revisions())[session.id],
           server.revisions[session.id],
