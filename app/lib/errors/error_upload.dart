@@ -29,11 +29,11 @@ Future<int> uploadErrors(
       for (final e in batch)
         {
           ...e.toJson()..remove('sent'),
-          // The API refuses the whole batch for one over-long line, and that
-          // line would be sent again every time. The phone keeps it whole.
-          'message': fitText(e.message),
-          'route': e.route == null ? null : fitText(e.route!, routeMax),
-          'stack': e.stack == null ? null : fitText(e.stack!),
+          // The API refuses the whole batch for one line it can't take, and
+          // that line would be sent again every time. The phone keeps it whole.
+          'message': _fit(e.message, textMax),
+          'route': e.route == null ? null : _fit(e.route!, routeMax),
+          'stack': e.stack == null ? null : _fit(e.stack!, textMax),
           // The log keeps local times, without an offset.
           'time': e.time.toUtc().toIso8601String(),
           'app_build': appBuild.isEmpty ? null : appBuild,
@@ -57,3 +57,8 @@ Timer uploadErrorsEvery(
   unawaited(uploadErrors(api(), log));
   return Timer.periodic(every, (_) => uploadErrors(api(), log));
 }
+
+/// [text] as the API takes it: at most [max] code points, and without NUL,
+/// which the database refuses in text.
+String _fit(String text, int max) =>
+    fitText(text.replaceAll('\u0000', ''), max);

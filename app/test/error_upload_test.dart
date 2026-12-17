@@ -84,6 +84,20 @@ void main() {
     expect((await log.entries()).single.message, hasLength(30000));
   });
 
+  test('NUL goes without, as the database refuses it', () async {
+    await log.seen('/a\u0000b');
+    await log.record(
+      'async',
+      'bad \u0000byte',
+      StackTrace.fromString('x\u0000y'),
+    );
+    await uploadErrors(api(), log);
+    final line = posted.single.single as Map;
+    expect(line['message'], 'bad byte');
+    expect(line['route'], '/ab');
+    expect(line['stack'], 'xy');
+  });
+
   test('times go as UTC', () async {
     log = ErrorLog(SharedPreferencesAsync(), () => DateTime(2026, 12, 8, 9));
     await log.record('async', 'boom', null);
