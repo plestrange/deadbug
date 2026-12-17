@@ -1,6 +1,7 @@
 """Progress per exercise over time."""
 
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter
 
@@ -20,8 +21,10 @@ def all_progress(db: Db, user: CurrentUser) -> list[schemas.ExerciseProgress]:
 
 @router.get("/{exercise_id}")
 def exercise_progress(
-    db: Db, user: CurrentUser, exercise_id: uuid.UUID
+    db: Db, user: CurrentUser, exercise_id: uuid.UUID, utc_offset_s: progress.UtcOffset = 0
 ) -> schemas.ExerciseProgressDetail:
     """One exercise's best set from each workout, with every set logged. No points if you
     haven't logged it yet."""
-    return progress.exercise_progress(db, user, _get_visible(db, user, exercise_id))
+    return progress.exercise_progress(
+        db, user, _get_visible(db, user, exercise_id), timedelta(seconds=utc_offset_s)
+    )

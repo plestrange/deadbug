@@ -35,9 +35,10 @@ def workout(
     day: int,
     *exercises: tuple[Exercise, list[dict[str, Any]]],
     status: str = "completed",
+    hours: float = 0,
 ) -> str:
-    """Save a workout done on DAY1 + day, logging these sets of these exercises."""
-    started = DAY1 + timedelta(days=day)
+    """Save a workout done on DAY1 + day (and hours), logging these sets of these exercises."""
+    started = DAY1 + timedelta(days=day, hours=hours)
     session_id = new_id()
     body = {
         "name": "PT routine",
@@ -249,6 +250,26 @@ def test_rep_maxes_screen(client: TestClient, ex: dict[str, Exercise]) -> None:
     [line] = squat["lines"]
     assert (line["resistance"], line["weight_unit"]) == (None, "lb")
     assert maxes(line) == [(1, 200), (5, 150)]
+
+
+def test_maxes_are_dated_by_your_day(client: TestClient, ex: dict[str, Exercise]) -> None:
+    ex["squat"].tracks_weight = True
+    # 9 pm on Oct 14 in Pacific time (UTC-7), which is Oct 15 in UTC.
+    evening = workout(client, 0, (ex["squat"], [lb(5, 150)]), hours=21)
+    pacific = {"utc_offset_s": -7 * 3600}
+    [squat] = client.get("/rep-maxes").json()
+    assert squat["latest"] == "2026-10-15"
+    [squat] = client.get("/rep-maxes", params=pacific).json()
+    assert squat["latest"] == "2026-10-14"
+
+    # The same max added by hand for Oct 14: the earlier one counts, so by UTC the hand
+    # one, and by your day a tie, which goes to the workout.
+    put_max(client, ex["squat"], reps=5, weight=150, achieved_on="2026-10-14")
+    utc = client.get(f"/progress/{ex['squat'].id}").json()["rep_maxes"][0]
+    assert utc["session_id"] is None
+    local = client.get(f"/progress/{ex['squat'].id}", params=pacific).json()["rep_maxes"][0]
+    assert local["session_id"] == evening
+    assert client.get("/rep-maxes", params={"utc_offset_s": 15 * 3600}).status_code == 422
 
 
 def test_a_max_needs_a_weighted_exercise(client: TestClient, ex: dict[str, Exercise]) -> None:

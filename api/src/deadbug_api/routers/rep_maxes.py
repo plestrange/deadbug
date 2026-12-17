@@ -2,6 +2,7 @@
 add by hand."""
 
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
@@ -16,10 +17,12 @@ router = APIRouter(prefix="/rep-maxes", tags=["progress"])
 
 
 @router.get("")
-def all_rep_maxes(db: Db, user: CurrentUser) -> list[schemas.ExerciseRepMaxes]:
+def all_rep_maxes(
+    db: Db, user: CurrentUser, utc_offset_s: progress.UtcOffset = 0
+) -> list[schemas.ExerciseRepMaxes]:
     """Every lift with a max, the most recently set first, with a table for each thing it's
     done with."""
-    return progress.all_rep_maxes(db, user)
+    return progress.all_rep_maxes(db, user, timedelta(seconds=utc_offset_s))
 
 
 @router.put("/{rep_max_id}", status_code=status.HTTP_204_NO_CONTENT)
