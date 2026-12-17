@@ -260,6 +260,13 @@ def _stale(session: Session, body: schemas.SessionIn) -> bool:
 
 
 def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.SessionIn) -> Session:
+    # One save per user at a time, until commit: two saves of one session at once (phone
+    # and web, or a retry while the first is still running) take turns, so the second
+    # sees the first's revision and sets rather than both rewriting them and colliding.
+    # The user's row rather than the session's, so a first save (no session row yet) is
+    # covered too, and saves of two sessions can't deadlock over the pause below, which
+    # touches the user's other sessions.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
     session = db.get(Session, session_id)
     if session is not None and (session.user_id != user.id or session.deleted_at is not None):
         raise _Conflict("This session ID is already in use")
@@ -271,7 +278,9 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
         _check_workout(db, user, body.workout_id)
     _check_exercises(db, user, body)
 
-    # Starting a workout pauses whichever one was running.
+    # Starting a workout pauses whichever one was running. A new revision, so other
+    # devices' pulls take the paused copy. The device that saved it last is kept, so
+    # that device's own upload of it, maybe paused there too, isn't refused as stale.
     if body.status == SessionStatus.in_progress:
         db.execute(
             update(Session)
@@ -281,7 +290,11 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
                 Session.status == SessionStatus.in_progress,
                 Session.deleted_at.is_(None),
             )
-            .values(status=SessionStatus.paused, updated_at=func.now())
+            .values(
+                status=SessionStatus.paused,
+                revision=func.coalesce(Session.revision, 0) + 1,
+                updated_at=func.now(),
+            )
         )
     if session is None:
         session = Session(id=session_id, user_id=user.id)

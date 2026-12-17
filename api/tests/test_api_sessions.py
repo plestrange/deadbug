@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from deadbug_api.config import settings
@@ -340,6 +340,44 @@ def test_starting_a_workout_pauses_the_running_one(client: TestClient, pt: dict[
     put(client, second, start(t))
     statuses = {s["id"]: s["status"] for s in client.get("/sessions").json()}
     assert statuses == {first: "paused", second: "in_progress"}
+
+
+def test_pausing_another_session_gives_it_a_new_revision(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    """So another device's pull sees it paused, while the device that ran it can still
+    upload it."""
+    t = template(client, pt)
+    first, second = new_id(), new_id()
+    phone = {**start(t), "device_id": "phone"}
+    assert put(client, first, phone).json()["revision"] == 1
+    put(client, second, {**start(t), "device_id": "web"})
+    revisions = {s["id"]: s["revision"] for s in client.get("/sessions").json()}
+    assert revisions[first] == 2
+
+    # Another device, building on revision 1, is refused: it takes the paused copy.
+    tablet = {**phone, "device_id": "tablet", "base_revision": 1}
+    assert put(client, first, tablet).status_code == 412
+
+    # The phone, which paused it too, uploads that, building on revision 1.
+    saved = put(client, first, {**phone, "status": "paused", "base_revision": 1})
+    assert saved.status_code == 200
+    assert (saved.json()["status"], saved.json()["revision"]) == ("paused", 3)
+
+
+def test_a_save_locks_the_users_row(client: TestClient, db: DbSession, pt: dict[str, Any]) -> None:
+    session_id = new_id()
+    put(client, session_id, start(template(client, pt)))
+    statements: list[str] = []
+    event.listen(db.connection(), "before_cursor_execute", lambda *a: statements.append(a[2]))
+    put(client, session_id, start(template(client, pt), status="paused"))
+    lock = next(
+        i
+        for i, s in enumerate(statements)
+        if s.lstrip().startswith("SELECT") and "FROM users" in s and "FOR UPDATE" in s
+    )
+    # Before the session is read, so a save that waited sees the first one's revision.
+    assert lock < next(i for i, s in enumerate(statements) if "FROM sessions" in s)
 
 
 def test_a_run_logged_afterwards(client: TestClient, db: DbSession) -> None:
