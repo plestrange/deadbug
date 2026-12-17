@@ -355,22 +355,24 @@ def test_pausing_another_session_gives_it_a_new_revision(
     revisions = {s["id"]: s["revision"] for s in client.get("/sessions").json()}
     assert revisions[first] == 2
 
+    # Another device, building on revision 1, is refused: it takes the paused copy.
+    tablet = {**phone, "device_id": "tablet", "base_revision": 1}
+    assert put(client, first, tablet).status_code == 412
+
     # The phone, which paused it too, uploads that, building on revision 1.
     saved = put(client, first, {**phone, "status": "paused", "base_revision": 1})
     assert saved.status_code == 200
     assert (saved.json()["status"], saved.json()["revision"]) == ("paused", 3)
 
 
-def test_a_save_locks_the_session_row(
-    client: TestClient, db: DbSession, pt: dict[str, Any]
-) -> None:
+def test_a_save_locks_the_users_row(client: TestClient, db: DbSession, pt: dict[str, Any]) -> None:
     session_id = new_id()
     put(client, session_id, start(template(client, pt)))
     statements: list[str] = []
     event.listen(db.connection(), "before_cursor_execute", lambda *a: statements.append(a[2]))
     put(client, session_id, start(template(client, pt), status="paused"))
     assert any(
-        s.lstrip().startswith("SELECT") and "FROM sessions" in s and "FOR UPDATE" in s
+        s.lstrip().startswith("SELECT") and "FROM users" in s and "FOR UPDATE" in s
         for s in statements
     )
 

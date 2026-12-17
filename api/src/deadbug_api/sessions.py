@@ -260,10 +260,14 @@ def _stale(session: Session, body: schemas.SessionIn) -> bool:
 
 
 def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.SessionIn) -> Session:
-    # Locked until commit: two saves of one session at once (phone and web, or a retry
-    # while the first is still running) take turns, so the second sees the first's
-    # revision and sets rather than both rewriting the sets and colliding.
-    session = db.get(Session, session_id, with_for_update=True)
+    # One save per user at a time, until commit: two saves of one session at once (phone
+    # and web, or a retry while the first is still running) take turns, so the second
+    # sees the first's revision and sets rather than both rewriting them and colliding.
+    # The user's row rather than the session's, so a first save (no session row yet) is
+    # covered too, and saves of two sessions can't deadlock over the pause below, which
+    # touches the user's other sessions.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    session = db.get(Session, session_id)
     if session is not None and (session.user_id != user.id or session.deleted_at is not None):
         raise _Conflict("This session ID is already in use")
     if session is not None and _stale(session, body):
