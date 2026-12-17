@@ -25,6 +25,10 @@ class FakeServer {
   final refuseSession = <String, int>{};
   Completer<void>? holdUploads;
 
+  /// Save the next upload, then lose its answer and the signal, as a timeout
+  /// on a weak signal does.
+  bool loseReply = false;
+
   /// Completes when an upload reaches the server (while it's being held).
   Completer<void> uploadArrived = Completer();
   final uploads = <String, Map<String, dynamic>>{};
@@ -65,15 +69,23 @@ class FakeServer {
         }
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         final base = body['base_revision'];
-        if (uploads.containsKey(id) &&
-            base != null &&
-            base != revisions[id] &&
-            body['device_id'] != savedBy[id]) {
+        final device = body['device_id'];
+        // As the API's _stale: without a base, stale when another known
+        // device saved last.
+        final stale = base != null
+            ? base != revisions[id] && device != savedBy[id]
+            : device != null && savedBy[id] != null && device != savedBy[id];
+        if (uploads.containsKey(id) && stale) {
           return http.Response('{"detail": "Changed elsewhere"}', 412);
         }
         uploads[id] = body;
         revisions[id] = (revisions[id] ?? 0) + 1;
-        savedBy[id] = body['device_id'];
+        savedBy[id] = device;
+        if (loseReply) {
+          loseReply = false;
+          online = false;
+          throw http.ClientException('timed out');
+        }
         return http.Response(
           jsonEncode({...body, 'revision': revisions[id]}),
           200,
@@ -562,6 +574,47 @@ void main() {
           'wasn\'t kept. Details are in the Error log.',
         );
         expect(repo.lastDropped(session.id), same(told.single));
+      },
+    );
+
+    test(
+      'a lost answer, then the web carries on: the retry takes its copy',
+      () async {
+        final told = <Dropped>[];
+        repo = SessionRepository(server.api, store, onDropped: told.add);
+        await repo.cacheTemplates(['w1']);
+        server.online = false;
+        final session = await repo.start('w1');
+        logRound(session, 1);
+        await repo.save(session);
+        await repo.sync(); // without signal: waits
+        server
+          ..online = true
+          ..loseReply = true;
+        await repo.sync(); // reaches the server; the answer doesn't come back
+        expect(server.uploads[session.id], isNotNull);
+        expect(await repo.pending(), isNotEmpty);
+        expect((await store.revisions())[session.id], isNull);
+        // The web carries on from the server's copy and logs round 2...
+        final web = Session.fromJson(server.uploads[session.id]!);
+        logRound(web, 2);
+        server.savedElsewhere(web.toJson());
+        // ...while this phone logs its own round 2, then retries.
+        server.online = true;
+        logRound(session, 2);
+        await repo.save(session);
+        await repo.sync();
+        expect(await repo.pending(), isEmpty);
+        expect(
+          server.uploads[session.id]!['blocks'][0]['exercises'][0]['sets'],
+          hasLength(2),
+        );
+        expect(
+          (await store.revisions())[session.id],
+          server.revisions[session.id],
+        );
+        // Round 1 reached the server: only the round 2 logged since is lost.
+        expect(told.single.sets, ['Dead bug, round 2: 10 reps']);
       },
     );
 

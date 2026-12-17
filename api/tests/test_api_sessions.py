@@ -590,6 +590,17 @@ def test_a_lost_answer_doesnt_let_the_retry_overwrite_another_device(
     assert len(sets) == 1
 
 
+def test_a_save_over_one_stored_without_a_device_is_taken(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    # Sessions saved before devices were kept, or by an old build: the phone may
+    # edit one offline, with no revision for it.
+    body = start(template(client, pt))
+    session_id = new_id()
+    put(client, session_id, body)
+    assert put(client, session_id, {**body, "device_id": "phone"}).status_code == 200
+
+
 def test_a_retry_without_a_base_revision_from_the_same_device_is_taken(
     client: TestClient, pt: dict[str, Any]
 ) -> None:
