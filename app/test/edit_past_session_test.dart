@@ -21,6 +21,16 @@ import 'history_test.dart' show exercise, session, set;
 
 /// A server holding sessions, which can lose signal. Like the API, each save
 /// bumps a session's revision, and one built on an older revision gets a 412.
+/// A store that fails to save revisions, as if the app were stopped just
+/// before: after the session is written, before it's queued.
+class StopsBeforeRevisions extends LocalStore {
+  StopsBeforeRevisions(super.prefs);
+
+  @override
+  Future<void> saveRevisions(Map<String, int> revisions) =>
+      throw StateError('stopped');
+}
+
 class Server {
   bool online = true;
   final sessions = <String, Map<String, dynamic>>{};
@@ -153,6 +163,31 @@ void main() {
         expect(server.bases, [1]);
         expect(server.sessions['s1']!['name'], 'Laptop'); // kept
         expect((await repo.session('s1'))!.name, 'Laptop'); // the phone took it
+      },
+    );
+
+    test(
+      'stopped partway through saving an edit: finished next open',
+      () async {
+        server.savedElsewhere('s1', clamshells().toJson());
+        final shown = await container().read(pastSessionProvider('s1').future);
+        final edited = Session.fromJson(shown.toJson())..name = 'Phone';
+        final stopping = StopsBeforeRevisions(SharedPreferencesAsync());
+        await expectLater(
+          SessionRepository(
+            server.api,
+            stopping,
+          ).save(edited, basedOn: shown, sync: false),
+          throwsStateError,
+        );
+        expect((await repo.session('s1'))!.name, 'Phone'); // written...
+        expect(await repo.pending(), isEmpty); // ...but not queued
+        // Opened again.
+        await repo.finishStoppedSave();
+        await repo.sync();
+        expect(server.bases, [1]); // built on the copy it was edited from
+        expect(server.sessions['s1']!['name'], 'Phone');
+        expect(await store.pendingSave(), isNull);
       },
     );
 

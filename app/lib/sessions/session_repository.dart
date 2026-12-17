@@ -208,23 +208,51 @@ class SessionRepository {
   }) async {
     // The write and its outbox entry together, inside the lock: a reload
     // between them would see nothing queued and replace this change with the
-    // server's copy, which the queued upload would then send.
+    // server's copy, which the queued upload would then send. And all of it
+    // noted in one write first: if the app is stopped partway, the next open
+    // finishes it ([finishStoppedSave]).
     await _locked(() async {
-      await _store.saveSession(session.toJson());
-      if (basedOn?.serverRevision case final revision?) {
-        final revisions = await _store.revisions();
-        revisions[session.id] = revision;
-        await _store.saveRevisions(revisions);
-        await _store.saveSynced(session.id, Dropped.fingerprints(basedOn!));
-      }
-      final outbox = await _store.outbox();
-      outbox[session.id] = OutboxEntry(
-        revision: (outbox[session.id]?.revision ?? 0) + 1,
-      );
-      await _store.saveOutbox(outbox);
+      final save = {
+        'session': session.toJson(),
+        if (basedOn?.serverRevision case final revision?) ...{
+          'revision': revision,
+          'synced': Dropped.fingerprints(basedOn!),
+        },
+      };
+      await _store.savePendingSave(save);
+      await _apply(save);
+      await _store.clearPendingSave();
     });
     if (sync) unawaited(this.sync());
   }
+
+  /// Write what [save] noted. Each write is safe to repeat.
+  Future<void> _apply(Map<String, dynamic> save) async {
+    final session = save['session'] as Map<String, dynamic>;
+    final id = session['id'] as String;
+    await _store.saveSession(session);
+    if (save['revision'] case final int revision) {
+      final revisions = await _store.revisions();
+      revisions[id] = revision;
+      await _store.saveRevisions(revisions);
+      await _store.saveSynced(
+        id,
+        (save['synced'] as Map<String, dynamic>).cast<String, String>(),
+      );
+    }
+    final outbox = await _store.outbox();
+    outbox[id] = OutboxEntry(revision: (outbox[id]?.revision ?? 0) + 1);
+    await _store.saveOutbox(outbox);
+  }
+
+  /// Finish a save the app was stopped in the middle of, at app open: the
+  /// change would otherwise sit on this phone, never queued to upload.
+  Future<void> finishStoppedSave() => _locked(() async {
+    final save = await _store.pendingSave();
+    if (save == null) return;
+    await _apply(save);
+    await _store.clearPendingSave();
+  });
 
   /// Delete a session from the server and this phone. Needs signal, so it
   /// can't come back from another device's copy; throws [ApiException]
@@ -612,6 +640,8 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
       );
     },
   );
+  // First: the lock runs these in turn, so nothing else sees a half save.
+  unawaited(repository.finishStoppedSave());
   unawaited(repository.queueNeverSent());
   unawaited(repository.pruneFinished());
   // Retry uploads regularly while the app is open.

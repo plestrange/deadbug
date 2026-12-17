@@ -27,6 +27,7 @@ class LocalStore {
   static const _syncedPrefix = 'synced:';
   static const _deviceIdKey = 'device_id';
   static const _knownUnsentKey = 'finished_without_revision';
+  static const _pendingSaveKey = 'pending_save';
 
   Future<Map<String, dynamic>?> _read(String key) async {
     final text = await _prefs.getString(key);
@@ -157,6 +158,15 @@ class LocalStore {
 
   Future<void> saveKnownUnsent(Set<String> ids) =>
       _prefs.setStringList(_knownUnsentKey, ids.toList());
+
+  /// A save not yet finished: everything it writes, in one write, so a save
+  /// the app is stopped in the middle of can be finished next time.
+  Future<Map<String, dynamic>?> pendingSave() => _read(_pendingSaveKey);
+
+  Future<void> savePendingSave(Map<String, dynamic> save) =>
+      _write(_pendingSaveKey, save);
+
+  Future<void> clearPendingSave() => _prefs.remove(_pendingSaveKey);
 
   /// This install's id, made the first time it's asked for.
   Future<String> deviceId() async {
