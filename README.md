@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="app/web/icons/Icon-512.png" alt="The Dead Bug icon: a beetle on its back, legs kicking, in a sweatband" width="128">
+</p>
+
 # Dead Bug
 
 A workout tracker built for circuits, timed holds and per-side exercises, with automatic
