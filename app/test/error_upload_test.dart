@@ -66,6 +66,44 @@ void main() {
     expect(posted[1].single['count'], 2);
   });
 
+  test('an over-long line goes cut to what the API takes', () async {
+    // Code points, as the API counts them: an emoji is one, not two.
+    await log.seen('/${'🏃' * 3000}');
+    await log.record(
+      'flutter',
+      'x' * 30000,
+      StackTrace.fromString('🏃' * 30000),
+    );
+    await uploadErrors(api(), log);
+    final line = posted.single.single as Map;
+    expect((line['message'] as String).runes.length, 20000);
+    expect((line['route'] as String).runes.length, 2000);
+    expect((line['stack'] as String).runes.length, 20000);
+    expect(await log.unsent(), isEmpty);
+    // The phone keeps the whole line.
+    expect((await log.entries()).single.message, hasLength(30000));
+  });
+
+  test('half an emoji goes replaced, as the database refuses it', () async {
+    await log.record('async', 'a\uD83Cb', null);
+    await uploadErrors(api(), log);
+    expect(posted.single.single['message'], 'a\uFFFDb');
+  });
+
+  test('NUL goes without, as the database refuses it', () async {
+    await log.seen('/a\u0000b');
+    await log.record(
+      'async',
+      'bad \u0000byte',
+      StackTrace.fromString('x\u0000y'),
+    );
+    await uploadErrors(api(), log);
+    final line = posted.single.single as Map;
+    expect(line['message'], 'bad byte');
+    expect(line['route'], '/ab');
+    expect(line['stack'], 'xy');
+  });
+
   test('times go as UTC', () async {
     log = ErrorLog(SharedPreferencesAsync(), () => DateTime(2026, 12, 8, 9));
     await log.record('async', 'boom', null);
