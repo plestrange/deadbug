@@ -321,6 +321,44 @@ def test_blocks_list_shows_current_blocks_with_usage(
     ]
 
 
+def test_blocks_list_keeps_each_blocks_own_details(
+    client: TestClient, db: DbSession, ex: dict[str, str]
+) -> None:
+    """Built together, nothing of one block ends up on another."""
+    bird_dog = builtin_exercise(db, "Bird dog", ref="Bird_Dog")
+    db.flush()
+    balance = {
+        "name": "Balance",
+        "flow": "straight_sets",
+        "rounds": 2,
+        "exercises": [{"exercise_id": str(bird_dog.id), "target_reps": 8}],
+    }
+    create(client, "Morning", core(ex))
+    create(client, "Evening", balance, stretching(ex))
+    knee = client.post("/folders", json={"name": "Knee"}).json()
+    by_name = {b["name"]: b for b in client.get("/blocks").json()}
+    client.put(f"/blocks/{by_name['Balance']['id']}/folder", json={"folder_id": knee["id"]})
+    # Merged since (a merged exercise keeps what it was done with).
+    bird_dog.merged_into_id = uuid.UUID(ex["dead_bug"])
+    bird_dog.default_resistance = "bodyweight"
+    db.flush()
+
+    listed = client.get("/blocks").json()
+    assert [
+        (
+            b["name"],
+            [w["name"] for w in b["used_in"]],
+            b["folder"] and b["folder"]["name"],
+            [e["exercise_name"] for e in b["exercises"]],
+        )
+        for b in listed
+    ] == [
+        ("Balance", ["Evening"], "Knee", ["Dead bug"]),
+        ("Core", ["Morning"], None, ["Plank"]),
+        ("Static stretching", ["Evening"], None, ["Dead bug", "Plank"]),
+    ]
+
+
 def test_delete_a_block_no_workout_uses(client: TestClient, ex: dict[str, str]) -> None:
     spare = client.post("/blocks", json=core(ex)).json()
     assert client.delete(f"/blocks/{spare['id']}").status_code == 204
