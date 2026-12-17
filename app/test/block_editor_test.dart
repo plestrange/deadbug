@@ -28,6 +28,9 @@ class FakeApi {
   /// b1 was deleted elsewhere, unedited.
   bool b1Deleted = false;
 
+  /// Saving b1 gets a 409 that isn't about versions.
+  bool b1Clash = false;
+
   late final client = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
@@ -60,6 +63,9 @@ class FakeApi {
                 jsonEncode({..._core, 'id': 'b3', 'rounds': 5}),
                 200,
               );
+      }
+      if (request.method == 'PUT' && path == '/blocks/b1' && b1Clash) {
+        return http.Response('{"detail": "Some other conflict"}', 409);
       }
       if (request.method == 'PUT' && path == '/blocks/b1' && b1Deleted) {
         return http.Response('{"detail": "Block not found"}', 404);
@@ -305,6 +311,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Discard changes?'), findsNothing);
     });
+  });
+
+  testWidgets('another 409 keeps the changes and says why', (tester) async {
+    final api = FakeApi()..b1Clash = true;
+    await tester.pumpWidget(app(api, '/blocks/b1/edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add_circle_outline));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not saved'), findsNothing); // no "replaced" dialog
+    expect(find.text('Some other conflict'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard changes?'), findsOneWidget); // still there
   });
 
   testWidgets('a nameless block is not sent', (tester) async {

@@ -18,6 +18,9 @@ class FakeApi {
   /// w1, saved: refused as changed elsewhere, then the server fails.
   bool w1Refused = false;
 
+  /// Saving w1 gets a 409 that isn't about versions.
+  bool w1Clash = false;
+
   late final client = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
@@ -48,6 +51,11 @@ class FakeApi {
                 }),
                 200,
               );
+      }
+      if (request.method == 'PUT' &&
+          request.url.path == '/workouts/w1' &&
+          w1Clash) {
+        return http.Response('{"detail": "Some other conflict"}', 409);
       }
       if (request.method == 'PUT' && request.url.path == '/workouts/w1') {
         w1Refused = true;
@@ -230,6 +238,17 @@ void main() {
     await tester.tap(find.text('Reload'));
     await tester.pumpAndSettle();
     expect(find.text('Server error'), findsOneWidget);
+    expect(find.text('Edit workout'), findsOneWidget);
+  });
+
+  testWidgets('another 409 keeps the changes and says why', (tester) async {
+    final api = FakeApi()..w1Clash = true;
+    await tester.pumpWidget(app(api, start: '/w1/edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reload'), findsNothing); // no "replaced" dialog
+    expect(find.text('Some other conflict'), findsOneWidget);
     expect(find.text('Edit workout'), findsOneWidget);
   });
 }

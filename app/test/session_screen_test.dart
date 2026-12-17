@@ -196,6 +196,19 @@ void main() {
     expect(saved.blocks.first.exercises.first.sets, isEmpty);
   });
 
+  testWidgets('a double tap on Done logs once and doesn\'t throw', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.text('Done'));
+    await tester.tap(find.text('Done')); // before the first has redrawn
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final saved = await stored();
+    expect(saved.blocks.first.exercises.first.sets, hasLength(2)); // both sides
+    expect(find.text('Undo Clamshell (each side) · 12 reps'), findsOneWidget);
+  });
+
   Exercise libraryLift(String name, String equipment) => Exercise(
     id: 'id-$name',
     name: name,

@@ -106,7 +106,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
       if (mounted) context.go('/workouts/${json['id']}');
     } on ApiException catch (e) {
       setState(() => _saving = false);
-      if (e.statusCode == 409 && draft.id != null) {
+      if (_isStale(e) && draft.id != null) {
         await _reloadAfterConflict(e.message, draft.id!);
       } else {
         _snack(e.message);
@@ -607,6 +607,13 @@ class _BlockEditorState extends State<_BlockEditor> {
   ].join(' · ');
 }
 
+/// The API's refusal of a save because what's being edited changed elsewhere
+/// since it was opened (plans.StaleVersion). Only that one replaces the
+/// changes on screen: any other 409, such as one added later for a name
+/// clash, keeps them and just says why.
+bool _isStale(ApiException e) =>
+    e.statusCode == 409 && e.message.contains('changed since you opened it');
+
 /// Say a save was refused because what's being edited changed elsewhere
 /// since the editor opened ([message] is the API's), and that the latest
 /// version replaces the changes on screen.
@@ -699,7 +706,7 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
       setState(() => _saving = false);
       // Changed elsewhere since this opened: saving the same draft again would
       // be refused every time, so take the latest version.
-      if (e.statusCode == 409 && block.id != null) {
+      if (_isStale(e) && block.id != null) {
         await _reloadAfterConflict(e.message, block.id!);
       } else if (_deletedElsewhere(e) && block.id != null) {
         _gone(e.message);
