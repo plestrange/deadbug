@@ -811,4 +811,66 @@ void main() {
       expect(await repo.pull(force: true), isTrue);
     });
   });
+
+  group('pruning finished sessions', () {
+    final now = DateTime(2026, 12, 17, 12);
+
+    Future<Session> finished(DateTime startedAt, {bool sync = true}) async {
+      final session = await repo.start('w1', now: startedAt);
+      session
+        ..status = 'completed'
+        ..endedAt = startedAt.add(const Duration(hours: 1));
+      await repo.save(session, sync: false);
+      if (sync) await repo.sync();
+      return session;
+    }
+
+    test('removes ones the server has, ended over 30 days ago', () async {
+      final old = await finished(now.subtract(const Duration(days: 40)));
+      final recent = await finished(now.subtract(const Duration(days: 10)));
+      expect(await store.synced(old.id), isNotNull);
+      await repo.pruneFinished(now: now);
+      expect(await repo.session(old.id), isNull);
+      expect(await store.synced(old.id), isNull);
+      expect(await repo.onServer(), {recent.id});
+      expect(await repo.session(recent.id), isNotNull);
+      expect(await store.synced(recent.id), isNotNull);
+      expect(await store.deviceId(), isNotEmpty);
+      expect(await store.template('w1'), isNotNull); // other data stays
+    });
+
+    test('keeps ones still to upload or refused', () async {
+      final refused = await finished(
+        now.subtract(const Duration(days: 50)),
+        sync: false,
+      );
+      server.refuseSession[refused.id] = 409;
+      await repo.sync();
+      server.online = false;
+      final waiting = await finished(now.subtract(const Duration(days: 40)));
+      expect((await repo.pending())[refused.id]?.error, isNotNull);
+      expect((await repo.pending())[waiting.id]?.error, isNull);
+      await repo.pruneFinished(now: now);
+      expect(await repo.session(refused.id), isNotNull);
+      expect(await repo.session(waiting.id), isNotNull);
+    });
+
+    test('keeps unfinished ones, however old', () async {
+      final session = await repo.start(
+        'w1',
+        now: now.subtract(const Duration(days: 90)),
+      );
+      await repo.sync();
+      await repo.pruneFinished(now: now);
+      expect(await repo.session(session.id), isNotNull);
+    });
+
+    test('nothing to remove leaves everything', () async {
+      await finished(now.subtract(const Duration(days: 1)));
+      await store.deleteSessions(const []);
+      expect(await repo.finished(), hasLength(1));
+      await repo.pruneFinished(now: now);
+      expect(await repo.finished(), hasLength(1));
+    });
+  });
 }

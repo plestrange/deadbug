@@ -242,6 +242,33 @@ class SessionRepository {
     await _store.deleteSynced(id);
   }
 
+  /// How long a finished workout stays on this phone once the server has it.
+  /// After that it's only in the server's history, which History keeps a copy
+  /// of for without signal; this phone's copy would only make every save
+  /// slower, since all local data is one file rewritten on each.
+  static const keepFinished = Duration(days: 30);
+
+  /// Remove finished sessions that ended over [keepFinished] ago and that the
+  /// server has: nothing waiting to upload or refused, since a refused one is
+  /// only on this phone.
+  Future<void> pruneFinished({DateTime? now}) => _locked(() async {
+    final before = (now ?? DateTime.now()).subtract(keepFinished);
+    final outbox = await _store.outbox();
+    final old = [
+      for (final json in await _store.sessions())
+        if (Session.fromJson(json) case final s
+            when !s.isUnfinished &&
+                !outbox.containsKey(s.id) &&
+                (s.endedAt ?? s.lastActive).isBefore(before))
+          s.id,
+    ];
+    if (old.isEmpty) return;
+    await _store.deleteSessions(old);
+    final revisions = await _store.revisions();
+    revisions.removeWhere((id, _) => old.contains(id));
+    await _store.saveRevisions(revisions);
+  });
+
   // Uploading
 
   /// Upload everything waiting in the outbox. Safe to call any time. If an
@@ -518,6 +545,7 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
       );
     },
   );
+  unawaited(repository.pruneFinished());
   // Retry uploads regularly while the app is open.
   final timer = Timer.periodic(
     const Duration(seconds: 30),

@@ -53,6 +53,17 @@ class LocalStore {
 
   Future<void> deleteSession(String id) => _prefs.remove('$_sessionPrefix$id');
 
+  /// Remove these sessions and their [synced] records in one write: DataStore
+  /// rewrites its whole file on every change, so one per key would be slow.
+  Future<void> deleteSessions(Iterable<String> ids) async {
+    final keys = {
+      for (final id in ids) ...['$_sessionPrefix$id', '$_syncedPrefix$id'],
+    };
+    // Never clear() without an allow-list: that removes everything.
+    if (keys.isEmpty) return;
+    await _prefs.clear(allowList: keys);
+  }
+
   // Session templates, by workout version
 
   Future<Map<String, dynamic>?> template(String workoutId) =>
