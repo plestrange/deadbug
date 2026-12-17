@@ -398,6 +398,30 @@ void main() {
     expect(server.uploads.keys, [session.id]);
   });
 
+  test('a session the server fails on doesn\'t hold up the rest', () async {
+    await repo.cacheTemplates(['w1']);
+    server.online = false;
+    final first = await repo.start('w1');
+    await repo.sync();
+    final second = await repo.start('w1');
+    await repo.sync();
+    expect((await repo.pending()).keys, [first.id, second.id]);
+
+    // The server fails on the first one every time, a bug on its side.
+    server
+      ..online = true
+      ..refuseSession[first.id] = 500;
+    await repo.sync();
+    expect(server.uploads.keys, [second.id]);
+    // The first one stays queued, not refused, to try again next time.
+    expect((await repo.pending()).keys, [first.id]);
+    expect((await repo.pending())[first.id]?.error, isNull);
+
+    server.refuseSession.clear();
+    await repo.sync();
+    expect(await repo.pending(), isEmpty);
+  });
+
   test('a refused session waits for the next change', () async {
     server.refuseWith = 409;
     final session = await repo.start('w1');

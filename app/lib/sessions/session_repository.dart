@@ -301,12 +301,17 @@ class SessionRepository {
           );
           continue;
         }
-        // No signal, server trouble or signed out: everything waits.
-        if (e.isTemporary || e.statusCode == 401 || e.statusCode == 403) {
+        // No signal, too many requests or signed out: everything waits.
+        if (e.statusCode == 0 ||
+            e.statusCode == 408 ||
+            e.statusCode == 429 ||
+            e.statusCode == 401 ||
+            e.statusCode == 403) {
           return;
         }
-        // Anything else is about this session alone. It stays queued, to try
-        // again next time, and the others go on.
+        // Anything else, a server error included, may be about this session
+        // alone: one the server fails on every time mustn't hold up the rest.
+        // It stays queued, to try again next time, and the others go on.
         continue;
       }
     }
