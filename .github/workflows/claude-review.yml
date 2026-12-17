@@ -14,6 +14,9 @@
 # Pull requests from forks are never reviewed: they aren't started on open (no secrets), and
 # the action skips them on "/review" too (allow_fork_prs is off), so a fork's code never runs
 # here.
+#
+# Dependabot's pull requests aren't reviewed either: they get no secrets, and the action
+# refuses runs started by a bot. They only change lockfiles; the tests check them.
 name: Claude review
 
 on:
@@ -26,7 +29,8 @@ jobs:
   review:
     if: |
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        startsWith(github.event.comment.body, '/review') &&
        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
