@@ -11,7 +11,7 @@ from sqlalchemy import CursorResult
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from deadbug_api.auth import FirebaseTokens, InvalidToken
+from deadbug_api.auth import FirebaseTokens, InvalidToken, KeysUnavailable
 from deadbug_api.config import settings
 from deadbug_api.db import SessionLocal
 from deadbug_api.models import User
@@ -51,6 +51,10 @@ def current_user(
             claims = tokens.verify(credentials.credentials)
         except InvalidToken as exc:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in") from exc
+        except KeysUnavailable as exc:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "Can't check sign-ins right now"
+            ) from exc
         user_id, email, name = claims["sub"], claims.get("email"), claims.get("name")
         if not settings.signups_open and db.get(User, user_id) is None:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign-ups are closed")

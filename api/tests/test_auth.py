@@ -1,5 +1,6 @@
 """Signing in with Firebase ID tokens, checked against keys made up for the test."""
 
+import http.client
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -12,7 +13,7 @@ from google.auth import crypt, jwt
 from sqlalchemy.orm import Session
 
 from deadbug_api import deps
-from deadbug_api.auth import FirebaseTokens, InvalidToken
+from deadbug_api.auth import RETRY_AFTER, FirebaseTokens, InvalidToken, KeysUnavailable
 from deadbug_api.config import settings
 from deadbug_api.deps import get_db
 from deadbug_api.main import app
@@ -21,7 +22,7 @@ from deadbug_api.models import User
 PROJECT = "test-project"
 
 
-def make_key() -> tuple[crypt.RSASigner, str]:
+def make_key(key_id: str = "k1") -> tuple[crypt.RSASigner, str]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     private = key.private_bytes(
         serialization.Encoding.PEM,
@@ -31,7 +32,7 @@ def make_key() -> tuple[crypt.RSASigner, str]:
     public = key.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
-    return crypt.RSASigner.from_string(private, key_id="k1"), public.decode()
+    return crypt.RSASigner.from_string(private, key_id=key_id), public.decode()
 
 
 SIGNER, PUBLIC = make_key()
@@ -57,9 +58,12 @@ class Keys:
 
     def __init__(self) -> None:
         self.fetches = 0
+        self.down = False
 
     def __call__(self) -> tuple[dict[str, str], float]:
         self.fetches += 1
+        if self.down:
+            raise OSError("Google unreachable")
         return {"k1": PUBLIC}, 3600.0
 
 
@@ -97,6 +101,68 @@ def test_keys_are_kept_until_they_expire() -> None:
     now[0] += 3601
     tokens.verify(token())
     assert keys.fetches == 2
+
+
+def test_old_keys_are_kept_while_google_is_unreachable() -> None:
+    keys, now = Keys(), [1000.0]
+    tokens = checker(keys, clock=lambda: now[0])
+    tokens.verify(token())
+    keys.down = True
+    now[0] += 3601
+    tokens.verify(token())  # the old keys still work
+    assert keys.fetches == 2
+    tokens.verify(token())  # not tried again straight away
+    assert keys.fetches == 2
+    now[0] += RETRY_AFTER
+    keys.down = False
+    tokens.verify(token())
+    assert keys.fetches == 3
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [OSError("unreachable"), http.client.IncompleteRead(b"{"), ValueError("not JSON")],
+)
+def test_any_failed_fetch_keeps_the_old_keys(
+    failure: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    keys, now = Keys(), [1000.0]
+    tokens = checker(keys, clock=lambda: now[0])
+    tokens.verify(token())
+    now[0] += 3601
+
+    def failing() -> tuple[dict[str, str], float]:
+        keys.fetches += 1
+        raise failure
+
+    tokens._fetch = failing
+    tokens.verify(token())
+    tokens.verify(token())  # and waits before trying again
+    assert keys.fetches == 2
+    assert [r.message for r in caplog.records] == ["Couldn't fetch Google's sign-in keys"]
+
+
+def test_no_keys_at_all_is_not_a_bad_token() -> None:
+    keys, now = Keys(), [1000.0]
+    keys.down = True
+    tokens = checker(keys, clock=lambda: now[0])
+    for _ in range(2):  # and not while waiting to try Google again
+        with pytest.raises(KeysUnavailable):
+            tokens.verify(token())
+    assert keys.fetches == 1
+
+
+def test_a_key_not_held_while_google_is_unreachable_is_not_a_bad_token() -> None:
+    keys, now = Keys(), [1000.0]
+    tokens = checker(keys, clock=lambda: now[0])
+    tokens.verify(token())
+    keys.down = True
+    now[0] += 3601
+    new_signer, _ = make_key("k2")  # published while Google was unreachable
+    with pytest.raises(KeysUnavailable):
+        tokens.verify(token(new_signer))
+    with pytest.raises(InvalidToken):  # one of the old keys' IDs, badly signed
+        tokens.verify(token(OTHER_SIGNER))
 
 
 @pytest.fixture
@@ -145,3 +211,18 @@ def test_the_dev_key_only_works_when_set(api: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(settings, "dev_api_key", "local-key")
     me = api.get("/me", headers={"X-API-Key": "local-key"})
     assert me.json()["id"] == settings.dev_user_id
+
+
+def test_google_unreachable_with_no_keys_is_a_503(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = Keys()
+    keys.down = True
+    monkeypatch.setattr(settings, "firebase_project_id", PROJECT)
+    monkeypatch.setattr(deps, "firebase_tokens", lambda: checker(keys))
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        me = TestClient(app).get("/me", headers={"Authorization": f"Bearer {token()}"})
+    finally:
+        app.dependency_overrides.clear()
+    assert (me.status_code, me.json()) == (503, {"detail": "Can't check sign-ins right now"})
