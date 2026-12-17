@@ -1,5 +1,6 @@
 """Signing in with Firebase ID tokens, checked against keys made up for the test."""
 
+import http.client
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -116,6 +117,26 @@ def test_old_keys_are_kept_while_google_is_unreachable() -> None:
     keys.down = False
     tokens.verify(token())
     assert keys.fetches == 3
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [OSError("unreachable"), http.client.IncompleteRead(b"{"), ValueError("not JSON")],
+)
+def test_any_failed_fetch_keeps_the_old_keys(failure: Exception) -> None:
+    keys, now = Keys(), [1000.0]
+    tokens = checker(keys, clock=lambda: now[0])
+    tokens.verify(token())
+    now[0] += 3601
+
+    def failing() -> tuple[dict[str, str], float]:
+        keys.fetches += 1
+        raise failure
+
+    tokens._fetch = failing
+    tokens.verify(token())
+    tokens.verify(token())  # and waits before trying again
+    assert keys.fetches == 2
 
 
 def test_no_keys_at_all_is_not_a_bad_token() -> None:

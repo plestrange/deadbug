@@ -6,6 +6,7 @@ Firebase project. Its subject is the Firebase user ID, which is our users.id.
 """
 
 import base64
+import http.client
 import json
 import re
 import threading
@@ -65,9 +66,11 @@ class FirebaseTokens:
         old keys are kept for now: tokens signed with one of them still check out."""
         with self._lock:
             if self._clock() >= self._expires:
+                # It can fail by being unreachable, cut off partway or garbled, or
+                # not the JSON expected.
                 try:
                     self._certs, max_age = self._fetch()
-                except (OSError, ValueError):  # unreachable, or not the JSON expected
+                except (OSError, http.client.HTTPException, ValueError):
                     self._expires = self._clock() + RETRY_AFTER
                     self._refresh_failed = True
                 else:
