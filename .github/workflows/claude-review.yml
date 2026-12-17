@@ -11,9 +11,9 @@
 # A "/review" comment runs this file as it is on main, so changes to it take effect once
 # merged; a PR that changes it is skipped by the action until then.
 #
-# A pull request from a fork gets no secrets, so it isn't reviewed when it opens. To review
-# one, read its changes first, then comment "/review": the review only reads the code and
-# can only comment.
+# Pull requests from forks are never reviewed: they aren't started on open (no secrets), and
+# the action skips them on "/review" too (allow_fork_prs is off), so a fork's code never runs
+# here.
 name: Claude review
 
 on:

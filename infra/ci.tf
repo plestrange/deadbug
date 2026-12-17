@@ -13,6 +13,11 @@ resource "google_iam_workload_identity_pool" "github" {
   depends_on                = [google_project_service.this]
 }
 
+# The workflows that sign in to Google Cloud. A new one has to be added here, then applied.
+locals {
+  signing_in_workflows = ["api.yml", "app.yml", "android-build.yml", "backup.yml"]
+}
+
 resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
   workload_identity_pool_provider_id = "github"
@@ -26,8 +31,19 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.repository" = "assertion.repository"
     "attribute.ref"        = "assertion.ref"
   }
-  # Only this repository's main branch; pull requests and other branches can't sign in.
-  attribute_condition = "assertion.repository == '${var.github_repository}' && assertion.ref == 'refs/heads/main'"
+  # Only the deploy and backup workflows, on this repository's main branch, started by a push,
+  # the schedule or by hand. Pull requests and other branches can't sign in, and neither can a
+  # job started by a comment (the Claude workflows), which also runs as main.
+  # job_workflow_ref names the workflow file whose job asks, so for app.yml's Android build it's
+  # android-build.yml.
+  attribute_condition = join(" && ", [
+    "assertion.repository == '${var.github_repository}'",
+    "assertion.ref == 'refs/heads/main'",
+    "assertion.event_name in ['push', 'schedule', 'workflow_dispatch']",
+    "assertion.job_workflow_ref in [${join(", ", [
+      for f in local.signing_in_workflows : "'${var.github_repository}/.github/workflows/${f}@refs/heads/main'"
+    ])}]",
+  ])
 }
 
 resource "google_service_account" "deployer" {
