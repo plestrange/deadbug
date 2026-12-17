@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,7 +31,16 @@ class CantStart implements Exception {
 /// it and this device takes the server's copy instead. [pull] brings in
 /// workouts started, carried on or finished elsewhere.
 class SessionRepository {
-  SessionRepository(this._api, this._store, {this.onRefused, this.onDropped});
+  SessionRepository(
+    this._api,
+    this._store, {
+    this.onRefused,
+    this.onDropped,
+    this.sharedWithOtherTabs = kIsWeb,
+  });
+
+  /// On the web, other tabs use the same storage, each with its own lock.
+  final bool sharedWithOtherTabs;
 
   final ApiClient _api;
   final LocalStore _store;
@@ -213,6 +223,7 @@ class SessionRepository {
     // finishes it ([finishStoppedSave]).
     await _locked(() async {
       final save = {
+        'at': DateTime.now().toUtc().toIso8601String(),
         'session': session.toJson(),
         if (basedOn?.serverRevision case final revision?) ...{
           'revision': revision,
@@ -220,8 +231,14 @@ class SessionRepository {
         },
       };
       await _store.savePendingSave(save);
-      await _apply(save);
-      await _store.clearPendingSave();
+      try {
+        await _apply(save);
+      } finally {
+        // Done, or failed with the app still running (which the caller
+        // hears about): either way not one to finish at the next open, by
+        // when it could be older than what's here.
+        await _store.clearPendingSave();
+      }
     });
     if (sync) unawaited(this.sync());
   }
@@ -250,6 +267,11 @@ class SessionRepository {
   Future<void> finishStoppedSave() => _locked(() async {
     final save = await _store.pendingSave();
     if (save == null) return;
+    if (sharedWithOtherTabs) {
+      // A recent one may be another tab's, still saving: leave it to finish.
+      final at = DateTime.tryParse(save['at'] as String? ?? '');
+      if (at != null && DateTime.now().difference(at).inSeconds < 10) return;
+    }
     await _apply(save);
     await _store.clearPendingSave();
   });
@@ -271,6 +293,10 @@ class SessionRepository {
     await _locked(() async {
       await _store.deleteSession(id);
       await _store.deleteSynced(id);
+      final pending = await _store.pendingSave();
+      if ((pending?['session'] as Map?)?['id'] == id) {
+        await _store.clearPendingSave();
+      }
       final outbox = await _store.outbox();
       if (outbox.remove(id) != null) await _store.saveOutbox(outbox);
     });

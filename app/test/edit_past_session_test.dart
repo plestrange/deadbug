@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:deadbug/api/api_client.dart';
@@ -19,18 +20,30 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 import 'history_test.dart' show exercise, session, set;
 
-/// A server holding sessions, which can lose signal. Like the API, each save
-/// bumps a session's revision, and one built on an older revision gets a 412.
-/// A store that fails to save revisions, as if the app were stopped just
-/// before: after the session is written, before it's queued.
-class StopsBeforeRevisions extends LocalStore {
-  StopsBeforeRevisions(super.prefs);
+/// A store that never finishes saving [stopAt]'s write, as if the app were
+/// stopped there; or, with [fail], that write fails with the app running.
+class StoppingStore extends LocalStore {
+  StoppingStore(super.prefs, this.stopAt, {this.fail = false});
+
+  final String stopAt;
+  final bool fail;
+
+  Future<void> _stop(String write, Future<void> Function() go) {
+    if (write != stopAt) return go();
+    if (fail) throw StateError('storage failed');
+    return Completer<void>().future; // never
+  }
 
   @override
   Future<void> saveRevisions(Map<String, int> revisions) =>
-      throw StateError('stopped');
+      _stop('revisions', () => super.saveRevisions(revisions));
+
+  @override
+  Future<void> clearPendingSave() => _stop('clear', super.clearPendingSave);
 }
 
+/// A server holding sessions, which can lose signal. Like the API, each save
+/// bumps a session's revision, and one built on an older revision gets a 412.
 class Server {
   bool online = true;
   final sessions = <String, Map<String, dynamic>>{};
@@ -166,30 +179,66 @@ void main() {
       },
     );
 
-    test(
-      'stopped partway through saving an edit: finished next open',
-      () async {
-        server.savedElsewhere('s1', clamshells().toJson());
-        final shown = await container().read(pastSessionProvider('s1').future);
-        final edited = Session.fromJson(shown.toJson())..name = 'Phone';
-        final stopping = StopsBeforeRevisions(SharedPreferencesAsync());
-        await expectLater(
-          SessionRepository(
-            server.api,
-            stopping,
-          ).save(edited, basedOn: shown, sync: false),
-          throwsStateError,
-        );
-        expect((await repo.session('s1'))!.name, 'Phone'); // written...
-        expect(await repo.pending(), isEmpty); // ...but not queued
-        // Opened again.
-        await repo.finishStoppedSave();
-        await repo.sync();
-        expect(server.bases, [1]); // built on the copy it was edited from
-        expect(server.sessions['s1']!['name'], 'Phone');
-        expect(await store.pendingSave(), isNull);
-      },
-    );
+    /// Opened, then edited and saved on a phone stopped at [stopAt].
+    Future<void> saveStopped(String stopAt, {bool fail = false}) async {
+      server.savedElsewhere('s1', clamshells().toJson());
+      final shown = await container().read(pastSessionProvider('s1').future);
+      final edited = Session.fromJson(shown.toJson())..name = 'Phone';
+      final saving = SessionRepository(
+        server.api,
+        StoppingStore(SharedPreferencesAsync(), stopAt, fail: fail),
+      ).save(edited, basedOn: shown, sync: false);
+      if (fail) {
+        await expectLater(saving, throwsStateError);
+      } else {
+        unawaited(saving);
+        await pumpEventQueue();
+      }
+    }
+
+    test('stopped before it was queued: finished next open', () async {
+      await saveStopped('revisions');
+      expect((await repo.session('s1'))!.name, 'Phone'); // written...
+      expect(await repo.pending(), isEmpty); // ...but not queued
+      // Opened again.
+      await repo.finishStoppedSave();
+      await repo.sync();
+      expect(server.bases, [1]); // built on the copy it was edited from
+      expect(server.sessions['s1']!['name'], 'Phone');
+      expect(await store.pendingSave(), isNull);
+    });
+
+    test('stopped once queued: finishing again is harmless', () async {
+      await saveStopped('clear');
+      expect(await repo.pending(), hasLength(1));
+      await repo.finishStoppedSave();
+      await repo.sync();
+      expect(server.bases, [1]);
+      expect(server.sessions['s1']!['name'], 'Phone');
+      expect(await repo.pending(), isEmpty);
+    });
+
+    test('failed with the app running: not redone later', () async {
+      await saveStopped('revisions', fail: true);
+      expect(await store.pendingSave(), isNull);
+      // The phone moves on: say the workout is deleted.
+      await repo.delete('s1');
+      await repo.finishStoppedSave();
+      expect(await repo.session('s1'), isNull);
+      expect(await repo.pending(), isEmpty);
+    });
+
+    test("on the web, a moment-old one may be another tab's", () async {
+      await saveStopped('revisions');
+      final tab = SessionRepository(
+        server.api,
+        store,
+        sharedWithOtherTabs: true,
+      );
+      await tab.finishStoppedSave();
+      expect(await store.pendingSave(), isNotNull); // left for its tab
+      expect(await repo.pending(), isEmpty);
+    });
 
     test(
       'what the laptop changed after it was opened isn\'t "not kept"',
