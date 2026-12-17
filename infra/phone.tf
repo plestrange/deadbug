@@ -21,7 +21,10 @@ resource "google_secret_manager_secret" "android_signing" {
 
   # Deleting a secret deletes every version of it. Without this key, updates won't install
   # over the app, and reinstalling loses the phone's local data; the other copy is only on
-  # the laptop.
+  # the laptop. deletion_protection is kept in Terraform's state, so it still holds if this
+  # block is removed or renamed (set it false and apply first, to delete on purpose);
+  # prevent_destroy stops plans that would delete them while the block is here.
+  deletion_protection = true
   lifecycle {
     prevent_destroy = true
   }
