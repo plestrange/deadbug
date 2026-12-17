@@ -192,6 +192,20 @@ class HeldStore extends LocalStore {
   }
 }
 
+/// A store whose outbox writes fail once [stopped], as if the app were
+/// stopped just before them.
+class StoppingStore extends LocalStore {
+  StoppingStore(super.prefs);
+
+  bool stopped = false;
+
+  @override
+  Future<void> saveOutbox(Map<String, OutboxEntry> outbox) {
+    if (stopped) throw StateError('stopped');
+    return super.saveOutbox(outbox);
+  }
+}
+
 void main() {
   late FakeServer server;
   late LocalStore store;
@@ -913,6 +927,29 @@ void main() {
             expect(server.uploads, isNot(contains(old.id)));
           },
         );
+
+        test('a delete stopped half-way doesn\'t bring it back', () async {
+          await repo.queueNeverSent();
+          final session = Session.start(FakeServer.template)
+            ..status = 'completed'
+            ..endedAt = DateTime.now();
+          server.refuseSession[session.id] = 0; // never reaches the server
+          await repo.save(session);
+          await repo.sync();
+          final stopping = StoppingStore(SharedPreferencesAsync())
+            ..stopped = true;
+          await expectLater(
+            SessionRepository(server.api, stopping).delete(session.id),
+            throwsStateError,
+          );
+          // Opened again.
+          server.refuseSession.remove(session.id);
+          await repo.queueNeverSent();
+          await repo.sync();
+          expect(await repo.session(session.id), isNull);
+          expect(server.uploads, isNot(contains(session.id)));
+          expect(await repo.pending(), isEmpty);
+        });
 
         test('not one the server has (with a revision)', () async {
           await repo.queueNeverSent();

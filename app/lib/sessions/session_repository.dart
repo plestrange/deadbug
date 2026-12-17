@@ -237,9 +237,15 @@ class SessionRepository {
     }
     // After the server, so a failed delete leaves everything as it was. An
     // upload still in flight is refused now, and its outbox entry is gone.
-    await _changeOutbox((outbox) => outbox.remove(id));
-    await _store.deleteSession(id);
-    await _store.deleteSynced(id);
+    // The session goes first: if the app stops in between, an entry with no
+    // session is cleared by the next upload, but a finished session with no
+    // entry would look never sent ([queueNeverSent]) and come back.
+    await _locked(() async {
+      await _store.deleteSession(id);
+      await _store.deleteSynced(id);
+      final outbox = await _store.outbox();
+      if (outbox.remove(id) != null) await _store.saveOutbox(outbox);
+    });
   }
 
   /// Queue finished sessions the server has never had: nothing queued and no
