@@ -766,6 +766,23 @@ void main() {
       expect(await repo.pending(), contains(session.id)); // then it uploads
     });
 
+    test('a 412 replaces a half save too, not just the session', () async {
+      final session = await repo.start('w1');
+      await repo.sync();
+      server.savedElsewhere(Session.fromJson(session.toJson()).toJson());
+      logRound(session, 1);
+      await repo.save(session, sync: false); // built on revision 1: a 412
+      // And a save of it stopped partway, waiting to be finished (web).
+      await store.savePendingSave(session.id, {
+        'at': DateTime.now().toUtc().toIso8601String(),
+        'session': session.toJson(),
+      });
+      await repo.sync();
+      expect(await store.pendingSaves(), isEmpty);
+      await repo.finishStoppedSave();
+      expect(await repo.pending(), isEmpty); // nothing put back to upload
+    });
+
     test('a set saved while a pull brings in a newer copy is kept', () async {
       final held = HeldStore(SharedPreferencesAsync());
       final told = <Dropped>[];

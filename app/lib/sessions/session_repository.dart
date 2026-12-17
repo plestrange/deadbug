@@ -626,6 +626,9 @@ class SessionRepository {
       }
       outbox.remove(id);
       await _store.saveOutbox(outbox);
+      // A save stopped partway goes too: finished later, it would put back
+      // what's being replaced.
+      await _store.clearPendingSave(id);
       final revisions = await _store.revisions();
       if (copy == null) {
         await _store.deleteSession(id);
