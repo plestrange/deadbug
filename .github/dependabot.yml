@@ -1,0 +1,36 @@
+# Dependabot opens pull requests only for security fixes: routine version updates are off
+# (open-pull-requests-limit: 0) to keep the number of pull requests, and CI runs, down.
+# Security updates themselves are switched on in the repository's settings
+# (Security: Dependabot security updates); this file only says where each ecosystem lives.
+version: 2
+updates:
+  - package-ecosystem: pub
+    directory: /app
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: uv
+    directory: /api
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: gradle
+    directory: /app/android
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: docker
+    directory: /api
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: terraform
+    directory: /infra
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
