@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session as DbSession
 
 from deadbug_api.models import Block, Workout
@@ -281,6 +281,33 @@ def test_archive_unarchive_and_delete(client: TestClient, ex: dict[str, str]) ->
     assert len(client.get("/workouts").json()) == 1
     assert client.delete(f"/workouts/{pt['id']}").status_code == 204
     assert client.get("/workouts", params={"include_archived": True}).json() == []
+
+
+def test_blocks_list_takes_the_same_queries_however_many_blocks(
+    client: TestClient, db: DbSession, ex: dict[str, str]
+) -> None:
+    def queries() -> int:
+        statements: list[str] = []
+
+        def note(*args: Any) -> None:
+            statements.append(args[2])
+
+        event.listen(db.connection(), "before_cursor_execute", note)
+        assert client.get("/blocks").status_code == 200
+        event.remove(db.connection(), "before_cursor_execute", note)
+        return len(statements)
+
+    create(client, "A", core(ex) | {"name": "Core A"}, stretching(ex) | {"name": "Stretch A"})
+    few = queries()
+    for name in "BCDEF":
+        create(
+            client,
+            name,
+            core(ex) | {"name": f"Core {name}"},
+            stretching(ex) | {"name": f"S {name}"},
+        )
+    assert len(client.get("/blocks").json()) == 12
+    assert queries() == few
 
 
 def test_blocks_list_shows_current_blocks_with_usage(

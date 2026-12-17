@@ -112,7 +112,7 @@ def list_blocks(db: Db, user: CurrentUser) -> list[schemas.BlockOut]:
         )
         .order_by(func.lower(Block.name), Block.id)
     )
-    return [plans.block_out(db, b) for b in db.scalars(query)]
+    return plans.blocks_out(db, db.scalars(query).all())
 
 
 @blocks.get("/{block_id}")
