@@ -9,11 +9,15 @@ import '../config.dart';
 
 /// An error response from the API, with the message to show the user.
 class ApiException implements Exception {
-  ApiException(this.statusCode, this.message);
+  ApiException(this.statusCode, this.message, {this.where});
 
   /// 0 when the server couldn't be reached at all.
   final int statusCode;
   final String message;
+
+  /// For invalid input, where the first problem is, as FastAPI gives it:
+  /// e.g. ["body", 3, "calories_kcal"].
+  final List<dynamic>? where;
 
   /// No signal, or trouble at the server's end: worth trying again later,
   /// with the phone's copy shown meanwhile.
@@ -114,7 +118,11 @@ class ApiClient {
           : ApiException(0, "Can't reach the server.");
     }
     if (response.statusCode >= 400) {
-      throw ApiException(response.statusCode, _message(decoded));
+      throw ApiException(
+        response.statusCode,
+        _message(decoded),
+        where: _where(decoded),
+      );
     }
     return decoded;
   }
@@ -129,6 +137,14 @@ class ApiClient {
       return detail.first['msg'].toString();
     }
     return 'Something went wrong';
+  }
+
+  static List<dynamic>? _where(dynamic body) {
+    final detail = body is Map ? body['detail'] : null;
+    if (detail is List && detail.isNotEmpty && detail.first is Map) {
+      if (detail.first['loc'] case final List loc) return loc;
+    }
+    return null;
   }
 }
 

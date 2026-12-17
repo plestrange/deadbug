@@ -79,15 +79,16 @@ void main() {
     expect(
       clientReturning(422, {
         'detail': [
-          {'msg': 'Field required'},
+          {
+            'msg': 'Field required',
+            'loc': ['body', 'name'],
+          },
         ],
       }).post('/workouts', {}),
       throwsA(
-        isA<ApiException>().having(
-          (e) => e.message,
-          'message',
-          'Field required',
-        ),
+        isA<ApiException>()
+            .having((e) => e.message, 'message', 'Field required')
+            .having((e) => e.where, 'where', ['body', 'name']),
       ),
     );
   });

@@ -22,6 +22,7 @@ class FakeHealthConnect extends HealthConnect {
 
   /// TEMPORARY: the reader's trace for some records.
   final traces = <String, Map<String, String>>{};
+  final heartRate = <String, List<dynamic>>{};
   final notified = <Map<String, String>>[];
 
   /// What backgroundStatus says before and after the permission prompt.
@@ -66,7 +67,15 @@ class FakeHealthConnect extends HealthConnect {
 
   @override
   Future<List<Map<String, dynamic>>> read(DateTime since) async => [
-    for (final id in records) {'source_record_id': id, '_trace': ?traces[id]},
+    for (final id in records)
+      {
+        'source_record_id': id,
+        'sport': 'running',
+        'source_app': 'app-$id',
+        'started_at': '2026-12-01T07:00:00Z',
+        '_trace': ?traces[id],
+        'heart_rate': ?heartRate[id],
+      },
   ];
 
   @override
@@ -91,13 +100,19 @@ void main() {
   late FakeHealthConnect hc;
   final sentKeys = <String>{};
   var offline = false;
+  var refuse = false;
+  List<dynamic>? sentHeartRate;
   // The API sends back each record as an activity with the same id.
   final api = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
     httpClient: MockClient((request) async {
       if (offline) return http.Response('Service unavailable', 503);
+      if (refuse) {
+        return http.Response(jsonEncode({'detail': 'Too many readings'}), 422);
+      }
       final sent = jsonDecode(request.body) as List;
+      sentHeartRate = (sent.firstOrNull as Map?)?['heart_rate'] as List?;
       sentKeys.addAll([
         for (final a in sent) ...(a as Map).keys.cast<String>(),
       ]);
@@ -113,6 +128,8 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
     hc = FakeHealthConnect();
     offline = false;
+    refuse = false;
+    sentHeartRate = null;
   });
 
   test('one notification per new activity, none for old ones', () async {
@@ -291,5 +308,155 @@ void main() {
     await importActivities(api, hc);
     expect(await traced(), hasLength(2));
     expect((await traced()).last, contains('end+1860s | sent 5000 m'));
+  });
+
+  test('a long ride sends one heart-rate reading every 5 seconds', () async {
+    // Six hours at one a second: more than the API keeps.
+    hc.records.add('ride');
+    hc.heartRate['ride'] = [
+      for (var t = 0; t < 6 * 3600; t++) [t, 120],
+    ];
+    await importActivities(api, hc);
+    expect(sentHeartRate, hasLength(6 * 3600 ~/ 5));
+    expect(sentHeartRate!.take(3), [
+      [0, 120],
+      [5, 120],
+      [10, 120],
+    ]);
+  });
+
+  test('thinning keeps uneven readings that are far enough apart', () {
+    expect(
+      thinHeartRate([
+        [0, 100],
+        [3, 101],
+        [6, 102],
+        [7, 103],
+        [20, 104],
+      ]),
+      [
+        [0, 100],
+        [6, 102],
+        [20, 104],
+      ],
+    );
+  });
+
+  group('a failed import', () {
+    // The Error log is one for the whole app, so earlier tests' lines stay.
+    setUp(() => errorLog.clear());
+
+    Future<List<String>> logged() async => [
+      for (final e in await errorLog.entries())
+        if (e.message.startsWith('Run import failed')) e.message,
+    ];
+
+    test('goes in the Error log once while it keeps failing', () async {
+      hc.records.add('a');
+      refuse = true;
+      expect(await tryImportActivities(api, hc), 0);
+      await tryImportActivities(api, hc);
+      expect(await logged(), ['Run import failed: Too many readings']);
+      final lines = await errorLog.entries();
+      expect(lines.last.count, 1);
+    });
+
+    test('is logged again after a good import', () async {
+      hc.records.add('a');
+      refuse = true;
+      await tryImportActivities(api, hc);
+      refuse = false;
+      await tryImportActivities(api, hc);
+      refuse = true;
+      await tryImportActivities(api, hc);
+      expect((await errorLog.entries()).last.count, 2);
+    });
+
+    test('is logged again if its line went missing', () async {
+      // e.g. the open app rewrote the log while the background import wrote.
+      hc.records.add('a');
+      refuse = true;
+      await tryImportActivities(api, hc);
+      await errorLog.clear();
+      await tryImportActivities(api, hc);
+      expect(await logged(), ['Run import failed: Too many readings']);
+    });
+
+    test('names the activity the API refused', () {
+      final e = refusedImport(
+        ApiException(
+          422,
+          'Input should be greater than or equal to 0',
+          where: ['body', 1, 'calories_kcal'],
+        ),
+        [
+          {'source_record_id': 'a'},
+          {
+            'sport': 'cycling',
+            'source_app': 'com.garmin.android.apps.connectmobile',
+            'started_at': '2026-12-14T08:00:00Z',
+          },
+        ],
+      );
+      expect(
+        e?.message,
+        'Input should be greater than or equal to 0 (calories_kcal) in the '
+        'cycling from com.garmin.android.apps.connectmobile started '
+        '2026-12-14T08:00:00Z',
+      );
+      expect(
+        refusedImport(ApiException(422, 'x', where: ['body']), []),
+        isNull,
+      );
+      expect(refusedImport(ApiException(500, 'x'), []), isNull);
+    });
+
+    test('the line names the activity the API refused', () async {
+      // 101 activities go in two batches; the first activity of the second
+      // is refused, and its index counts from that batch's start.
+      hc.records.addAll([for (var i = 0; i < 101; i++) 'r$i']);
+      final batches = <int>[];
+      final refusing = ApiClient(
+        baseUrl: 'http://api',
+        apiKey: 'key',
+        httpClient: MockClient((request) async {
+          final sent = jsonDecode(request.body) as List;
+          batches.add(sent.length);
+          if (batches.length == 1) {
+            return http.Response(
+              jsonEncode([
+                for (final a in sent) summary(a['source_record_id']),
+              ]),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'detail': [
+                {
+                  'msg': 'Input should be greater than or equal to 0',
+                  'loc': ['body', 0, 'calories_kcal'],
+                },
+              ],
+            }),
+            422,
+          );
+        }),
+      );
+      await tryImportActivities(refusing, hc);
+      expect(batches, [100, 1]);
+      expect(await logged(), [
+        'Run import failed: Input should be greater than or equal to 0 '
+            '(calories_kcal) in the running from app-r100 started '
+            '2026-12-01T07:00:00Z',
+      ]);
+    });
+
+    test('no signal passes quietly', () async {
+      hc.records.add('a');
+      offline = true;
+      await tryImportActivities(api, hc);
+      expect(await logged(), isEmpty);
+    });
   });
 }

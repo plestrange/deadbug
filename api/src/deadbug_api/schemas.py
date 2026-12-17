@@ -28,6 +28,7 @@ NonNegative = Annotated[int, Field(ge=0)]
 # can't fill the database. Most lists also have their own.
 NAME_MAX = 200  # a name or a short label
 TEXT_MAX = 20_000  # notes, descriptions, instructions
+HEART_RATE_MAX = 20_000  # readings kept for an imported activity
 LIST_MAX = 200  # blocks, exercises, bands
 SETS_MAX = 1_000  # one exercise's sets in a session
 Name = Annotated[str, Field(max_length=NAME_MAX)]
@@ -801,9 +802,19 @@ class ActivityIn(ApiModel):
     calories_kcal: NonNegative | None = None
     heart_rate_avg: NonNegative | None = None
     heart_rate_max: NonNegative | None = None
+    # No length limit here either: a long ride can have more readings than the chart needs,
+    # and refusing it would stop every later import. Thinned to HEART_RATE_MAX instead.
     heart_rate: list[tuple[NonNegative, NonNegative]] | None = Field(
-        None, description="[seconds from the start, bpm] readings", max_length=20_000
+        None,
+        description=f"[seconds from the start, bpm] readings, thinned to {HEART_RATE_MAX}",
     )
+
+    @field_validator("heart_rate")
+    @classmethod
+    def _thin_heart_rate(cls, v: list[tuple[int, int]] | None) -> list[tuple[int, int]] | None:
+        if v is None or len(v) <= HEART_RATE_MAX:
+            return v
+        return [v[i * len(v) // HEART_RATE_MAX] for i in range(HEART_RATE_MAX)]
 
     @model_validator(mode="after")
     def _ends_after_start(self) -> Self:

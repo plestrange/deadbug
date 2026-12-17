@@ -112,19 +112,67 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
       : DateTime.fromMillisecondsSinceEpoch(last).subtract(_overlap);
   final activities = await hc.read(since);
   await _logTraces(prefs, activities);
+  for (final a in activities) {
+    if (a['heart_rate'] case final List readings) {
+      a['heart_rate'] = thinHeartRate(readings);
+    }
+  }
   final imported = <ActivitySummary>[];
   for (var i = 0; i < activities.length; i += 100) {
-    final saved = await api.post(
-      '/activities/import',
-      activities.sublist(i, (i + 100).clamp(0, activities.length)),
-    );
+    final batch = activities.sublist(i, (i + 100).clamp(0, activities.length));
+    final dynamic saved;
+    try {
+      saved = await api.post('/activities/import', batch);
+    } on ApiException catch (e) {
+      throw refusedImport(e, batch) ?? e;
+    }
     imported.addAll([
       for (final a in saved as List) ActivitySummary.fromJson(a),
     ]);
   }
   await prefs.setInt(_importedUntilKey, now.millisecondsSinceEpoch);
+  await prefs.remove(_failedKey);
   await _tell(prefs, hc, imported);
   return activities.length;
+}
+
+/// When the API refuses one activity, it refuses the whole batch, and the
+/// same activity is sent again on every try. Say which one and what's wrong
+/// with it, so it can be found in Health Connect.
+@visibleForTesting
+ApiException? refusedImport(ApiException e, List<Map<String, dynamic>> batch) {
+  if (e.statusCode != 422) return null;
+  final where = e.where;
+  if (where == null || where.length < 2 || where[0] != 'body') return null;
+  final index = where[1];
+  if (index is! int || index < 0 || index >= batch.length) return null;
+  final a = batch[index];
+  final field = where.skip(2).join('.');
+  return ApiException(
+    e.statusCode,
+    '${e.message} (${field.isEmpty ? 'activity' : field}) in the '
+    '${a['sport']} from ${a['source_app']} started ${a['started_at']}',
+    where: where,
+  );
+}
+
+/// The fewest seconds between heart-rate readings sent: the chart is a few
+/// hundred points wide, and a watch can write one a second.
+const heartRateGap = 5;
+
+/// At most one reading every [heartRateGap] seconds, so a long ride stays
+/// well inside what the API keeps (a day is 17,280).
+@visibleForTesting
+List<dynamic> thinHeartRate(List<dynamic> readings) {
+  final out = <dynamic>[];
+  int? last;
+  for (final r in readings) {
+    final t = (r as List)[0] as int;
+    if (last != null && t - last < heartRateGap) continue;
+    out.add(r);
+    last = t;
+  }
+  return out;
 }
 
 /// TEMPORARY (Dec 2026): the last trace logged for each recent run.
@@ -197,13 +245,36 @@ Map<String, String> importNotice(ActivitySummary a, String unit) => {
   'route': '/history/activities/${a.id}',
 };
 
-/// Import, ignoring failures (no signal, not signed in): the next try
-/// picks up where the last good one left off.
+/// The last import failure written to the Error log, so a stuck import
+/// shows up once rather than every 15 minutes. Cleared by a good import;
+/// logged again if its line is no longer in the log.
+const _failedKey = 'health_connect_import_failed';
+
+/// Import, carrying on after failures: the next try picks up where the last
+/// good one left off. No signal is expected and passes quietly; anything
+/// else may repeat on every try, so it goes in the Error log, once.
 Future<int> tryImportActivities(ApiClient api, HealthConnect hc) async {
   try {
     return await importActivities(api, hc);
-  } catch (e) {
+  } catch (e, stack) {
     debugPrint('Health Connect import failed: $e');
+    if (e is ApiException && e.isTemporary) return 0;
+    final message = 'Run import failed: $e';
+    final prefs = SharedPreferencesAsync();
+    try {
+      // The background import has an engine of its own, and a write from the
+      // open app at the same moment can drop its line: only skip it when it
+      // really is in the log.
+      final noted =
+          await prefs.getString(_failedKey) == message &&
+          (await errorLog.entries()).any((e) => e.message == message);
+      if (!noted) {
+        await errorLog.record('async', message, stack);
+        await prefs.setString(_failedKey, message);
+      }
+    } catch (e) {
+      debugPrint('Could not note the failed import: $e');
+    }
     return 0;
   }
 }

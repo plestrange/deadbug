@@ -231,3 +231,18 @@ def test_a_record_sent_twice_in_one_batch_imports_once(client: TestClient) -> No
     # hc-1 once, as last sent; listing again shows no duplicate.
     assert sorted(a["distance_m"] for a in response.json()) == [970.4, 5000.0]
     assert len(client.get("/activities").json()) == 2
+
+
+def test_a_long_activity_is_thinned_not_refused(client: TestClient) -> None:
+    # Six hours at one reading a second: more than the API keeps.
+    readings = [[t, 100 + t % 60] for t in range(6 * 3600)]
+    [saved] = client.post(
+        "/activities/import", json=[run(heart_rate=readings, duration_s=6 * 3600)]
+    ).json()
+    full = client.get(f"/activities/{saved['id']}").json()
+    assert len(full["heart_rate"]) == 20_000
+    assert full["heart_rate"][0] == [0, 100]
+    # Spread over the whole ride, in order.
+    times = [t for t, _ in full["heart_rate"]]
+    assert times == sorted(times)
+    assert times[-1] > 6 * 3600 - 5
