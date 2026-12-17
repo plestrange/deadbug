@@ -371,10 +371,13 @@ def test_a_save_locks_the_users_row(client: TestClient, db: DbSession, pt: dict[
     statements: list[str] = []
     event.listen(db.connection(), "before_cursor_execute", lambda *a: statements.append(a[2]))
     put(client, session_id, start(template(client, pt), status="paused"))
-    assert any(
-        s.lstrip().startswith("SELECT") and "FROM users" in s and "FOR UPDATE" in s
-        for s in statements
+    lock = next(
+        i
+        for i, s in enumerate(statements)
+        if s.lstrip().startswith("SELECT") and "FROM users" in s and "FOR UPDATE" in s
     )
+    # Before the session is read, so a save that waited sees the first one's revision.
+    assert lock < next(i for i, s in enumerate(statements) if "FROM sessions" in s)
 
 
 def test_a_run_logged_afterwards(client: TestClient, db: DbSession) -> None:
