@@ -269,6 +269,22 @@ void main() {
       expect((await repo.pending()).keys, unorderedEquals(['s1', 's2']));
     });
 
+    test(
+      'on the web, a half save waiting isn\'t taken as never sent',
+      () async {
+        await repo.queueNeverSent(); // its first run only notes what's there
+        await saveStopped('revisions');
+        final finishing = webTab().finishStoppedSave();
+        await Future<void>.delayed(const Duration(milliseconds: 50)); // waiting
+        await repo.queueNeverSent();
+        expect(await repo.pending(), isEmpty); // no upload without its base
+        await finishing;
+        await repo.sync();
+        expect(server.bases, [1]);
+        expect(server.sessions['s1']!['name'], 'Phone');
+      },
+    );
+
     test('on the web, a clock gone back waits no longer', () async {
       await saveStopped('revisions');
       final save = (await store.pendingSaves()).single;

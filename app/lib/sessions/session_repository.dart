@@ -341,12 +341,19 @@ class SessionRepository {
     await _locked(() async {
       final outbox = await _store.outbox();
       final revisions = await _store.revisions();
+      // A save stopped partway ([finishStoppedSave]'s, which on the web may
+      // still be waiting) gets its revision and queue entry when finished.
+      final halfSaved = {
+        for (final save in await _store.pendingSaves())
+          (save['session'] as Map<String, dynamic>)['id'],
+      };
       final unsent = {
         for (final json in await _store.sessions())
           if (Session.fromJson(json) case final s
               when !s.isUnfinished &&
                   !outbox.containsKey(s.id) &&
-                  !revisions.containsKey(s.id))
+                  !revisions.containsKey(s.id) &&
+                  !halfSaved.contains(s.id))
             s.id,
       };
       final known = await _store.knownUnsent();
