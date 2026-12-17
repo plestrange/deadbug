@@ -131,8 +131,10 @@ def save_session(
 
     Safe to repeat: the same snapshot saved twice changes nothing. Rows left out of the
     snapshot are deleted. Saving a session as in_progress pauses any other running one.
-    With base_revision, a save from a device that hasn't seen another device's later
-    save is refused with 412.
+    A save from a device that hasn't seen another device's later save is refused with
+    412: with base_revision, when that isn't the latest; without one, when another
+    device saved last (e.g. this device's first upload reached the server but the
+    answer was lost).
     """
     return sessions.session_out(db, sessions.save_session(db, user, session_id, body))
 

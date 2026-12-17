@@ -560,7 +560,7 @@ def test_a_repeated_save_from_the_same_device_is_not_stale(
     assert again.json()["revision"] == 3
 
 
-def test_a_save_without_a_base_revision_is_always_taken(
+def test_a_save_without_a_base_revision_or_device_is_taken(
     client: TestClient, pt: dict[str, Any]
 ) -> None:
     # Apps from before revisions.
@@ -569,6 +569,47 @@ def test_a_save_without_a_base_revision_is_always_taken(
     put(client, session_id, {**body, "device_id": "web"})
     put(client, session_id, {**body, "device_id": "web", "base_revision": 1})
     assert put(client, session_id, body).status_code == 200
+
+
+def test_a_lost_answer_doesnt_let_the_retry_overwrite_another_device(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    # The phone's first upload reached the server, but the answer was lost.
+    body = start(template(client, pt))
+    session_id = new_id()
+    put(client, session_id, {**body, "device_id": "phone"})  # revision 1
+    # The web carries on with it and logs a set.
+    web = {**body, "device_id": "web", "base_revision": 1}
+    log(web["blocks"][0]["exercises"][0], 1, "left", reps=12)
+    assert put(client, session_id, web).status_code == 200
+
+    # The phone retries, still without a revision: refused, not overwriting the set.
+    retry = put(client, session_id, {**body, "device_id": "phone"})
+    assert retry.status_code == 412
+    sets = client.get(f"/sessions/{session_id}").json()["blocks"][0]["exercises"][0]["sets"]
+    assert len(sets) == 1
+
+
+def test_a_save_over_one_stored_without_a_device_is_taken(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    # Sessions saved before devices were kept, or by an old build: the phone may
+    # edit one offline, with no revision for it.
+    body = start(template(client, pt))
+    session_id = new_id()
+    put(client, session_id, body)
+    assert put(client, session_id, {**body, "device_id": "phone"}).status_code == 200
+
+
+def test_a_retry_without_a_base_revision_from_the_same_device_is_taken(
+    client: TestClient, pt: dict[str, Any]
+) -> None:
+    body = {**start(template(client, pt)), "device_id": "phone"}
+    session_id = new_id()
+    put(client, session_id, body)
+    again = put(client, session_id, body)  # the first answer was lost
+    assert again.status_code == 200
+    assert again.json()["revision"] == 2
 
 
 def test_resume_brings_what_the_template_did(client: TestClient, pt: dict[str, Any]) -> None:
