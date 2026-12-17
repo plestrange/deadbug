@@ -37,8 +37,8 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
     final saved = await ref.read(localStoreProvider).schedule();
     if (saved == null) return _fetch();
     unawaited(
-      _fetch().then(
-        _showFetched,
+      _fetchInTurn().then(
+        (_) {},
         onError: (Object e) {
           if (e is! ApiException || !e.isTemporary) {
             state = AsyncError(e, StackTrace.current);
@@ -59,6 +59,15 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   void _showFetched(Schedule fresh) {
     _confirmed = fresh;
     _show(_pending.fold(fresh, applyChanges));
+  }
+
+  /// Fetch and show the plan, waiting for any day save in progress first. A
+  /// fetch at the same time as a save could be read before the save lands,
+  /// and showing it would hide a change already saved.
+  Future<void> _fetchInTurn() {
+    final done = _saving.then((_) async => _showFetched(await _fetch()));
+    _saving = done.then((_) {}, onError: (_) {});
+    return done;
   }
 
   /// The plan as the server last confirmed it, while changes are saving.
@@ -138,7 +147,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
     }
     try {
-      _showFetched(await _fetch());
+      await _fetchInTurn();
     } on ApiException {
       // Saved; it'll show next time the plan loads.
     }
@@ -154,7 +163,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
     }
     try {
-      _showFetched(await _fetch());
+      await _fetchInTurn();
     } on ApiException {
       // Saved; it'll show next time the plan loads.
     }
@@ -169,14 +178,14 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       return e.statusCode == 0 ? 'No signal: not deleted.' : e.message;
     }
     try {
-      _showFetched(await _fetch());
+      await _fetchInTurn();
     } on ApiException {
       // Deleted; it'll show next time the plan loads.
     }
     return null;
   }
 
-  Future<void> refresh() async => _showFetched(await _fetch());
+  Future<void> refresh() => _fetchInTurn();
 }
 
 /// The ended running plan whose "No running plan" notice was dismissed, on

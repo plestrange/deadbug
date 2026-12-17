@@ -195,4 +195,39 @@ void main() {
     expect(shownDays(), isEmpty);
     expect(container.read(scheduleProvider).hasError, isFalse);
   });
+
+  test('a refresh and a change take turns with the server', () async {
+    api.holdFetches = true;
+    final refreshed = plan().refresh();
+    while (api.fetches.isEmpty) {
+      await pumpEventQueue();
+    }
+    final change = plan().change({monday: []});
+    expect(shownDays(), {monday});
+    await pumpEventQueue();
+    expect(api.saves, isEmpty); // not saved while the fetch is out
+    api.fetches.single.complete(200); // read before the change: no Monday
+    await refreshed;
+    expect(shownDays(), {monday}); // still on top while it saves
+    await answer(200);
+    expect(await change, isNull);
+    expect(shownDays(), {monday});
+    expect(api.days.keys, ['2026-12-14']);
+  });
+
+  test('a fetch after a change waits for its save', () async {
+    final change = plan().change({monday: []});
+    api.holdFetches = true;
+    final refreshed = plan().refresh();
+    await pumpEventQueue();
+    expect(api.fetches, isEmpty); // not until the save is answered
+    await answer(200);
+    expect(await change, isNull);
+    while (api.fetches.isEmpty) {
+      await pumpEventQueue();
+    }
+    api.fetches.single.complete(200);
+    await refreshed;
+    expect(shownDays(), {monday});
+  });
 }
