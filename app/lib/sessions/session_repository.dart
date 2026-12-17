@@ -266,6 +266,12 @@ class SessionRepository {
     await _store.saveOutbox(outbox);
   }
 
+  /// Sessions with a save stopped partway, not yet finished.
+  Future<Set<String>> _halfSaved() async => {
+    for (final save in await _store.pendingSaves())
+      (save['session'] as Map<String, dynamic>)['id'] as String,
+  };
+
   /// Finish a save the app was stopped in the middle of, at app open: the
   /// change would otherwise sit on this phone, never queued to upload.
   ///
@@ -343,10 +349,7 @@ class SessionRepository {
       final revisions = await _store.revisions();
       // A save stopped partway ([finishStoppedSave]'s, which on the web may
       // still be waiting) gets its revision and queue entry when finished.
-      final halfSaved = {
-        for (final save in await _store.pendingSaves())
-          (save['session'] as Map<String, dynamic>)['id'],
-      };
+      final halfSaved = await _halfSaved();
       final unsent = {
         for (final json in await _store.sessions())
           if (Session.fromJson(json) case final s
@@ -551,10 +554,13 @@ class SessionRepository {
     };
     final outbox = await _store.outbox();
     final revisions = await _store.revisions();
+    // Stopped partway through saving: [finishStoppedSave]'s to finish.
+    final halfSaved = await _halfSaved();
     var changed = false;
     final finishedHere = <String>[];
     for (final MapEntry(key: id, value: revision) in onServer.entries) {
-      if (outbox.containsKey(id)) continue; // changes here still to upload
+      // Changes here still to upload.
+      if (outbox.containsKey(id) || halfSaved.contains(id)) continue;
       final local = await _store.session(id);
       // Finished here, unfinished there, nothing queued: the app was stopped
       // between saving the finish and queueing it. A finished workout is
@@ -578,7 +584,11 @@ class SessionRepository {
     }
     // Unfinished here but not there: finished, ended or deleted elsewhere.
     for (final s in await unfinished()) {
-      if (onServer.containsKey(s.id) || outbox.containsKey(s.id)) continue;
+      if (onServer.containsKey(s.id) ||
+          outbox.containsKey(s.id) ||
+          halfSaved.contains(s.id)) {
+        continue;
+      }
       changed |= await _reload(s.id, unlessChangedHere: true);
     }
     return changed;
@@ -599,7 +609,12 @@ class SessionRepository {
     Dropped? dropped;
     await _locked(() async {
       final outbox = await _store.outbox();
-      if (unlessChangedHere && outbox.containsKey(id)) return;
+      // A save stopped partway is a change here too, waiting to be finished
+      // ([finishStoppedSave], on the web after a wait).
+      if (unlessChangedHere &&
+          (outbox.containsKey(id) || (await _halfSaved()).contains(id))) {
+        return;
+      }
       // Changes here not yet uploaded go: say which.
       final mine = outbox.containsKey(id) ? await _store.session(id) : null;
       if (mine != null) {

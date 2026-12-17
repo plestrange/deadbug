@@ -745,6 +745,27 @@ void main() {
       },
     );
 
+    test('one with a save stopped partway is left for it', () async {
+      final session = await repo.start('w1');
+      await repo.sync();
+      // Stopped partway through saving a set here (on the web, still waiting
+      // to be finished)...
+      logRound(session, 1);
+      await store.savePendingSave(session.id, {
+        'at': DateTime.now().toUtc().toIso8601String(),
+        'session': session.toJson(),
+      });
+      await store.saveSession(session.toJson());
+      // ...while another device carries on with it.
+      server.savedElsewhere(
+        (Session.fromJson(session.toJson())..name = 'Elsewhere').toJson(),
+      );
+      await repo.pull(force: true);
+      expect((await repo.session(session.id))!.name, isNot('Elsewhere'));
+      await repo.finishStoppedSave();
+      expect(await repo.pending(), contains(session.id)); // then it uploads
+    });
+
     test('a set saved while a pull brings in a newer copy is kept', () async {
       final held = HeldStore(SharedPreferencesAsync());
       final told = <Dropped>[];
