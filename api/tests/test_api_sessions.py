@@ -492,6 +492,33 @@ def test_someone_elses_workout_is_refused(
     assert put(client, new_id(), body).status_code == 404
 
 
+def test_someone_elses_blocks_are_refused_as_sources(
+    client: TestClient, pt: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even with no workout named: each source is checked on its own."""
+    theirs: dict[str, Any] = {**start(template(client, pt)), "workout_id": None}
+    monkeypatch.setattr(settings, "dev_user_id", "someone-else")  # sign in as someone else
+    block = theirs["blocks"][0]
+    entries_only = {**block, "source_block_id": None}
+    block_only = {
+        **block,
+        "exercises": [{**e, "source_block_exercise_id": None} for e in block["exercises"]],
+    }
+    for blocks, refused in (
+        ([block_only], "Unknown block "),
+        ([entries_only], "Unknown block exercise"),
+    ):
+        response = put(client, new_id(), theirs | {"blocks": blocks})
+        assert response.status_code == 422
+        assert response.json()["detail"].startswith(refused)
+    # Without the sources it saves: they were all that was theirs.
+    bare = {
+        **block_only,
+        "source_block_id": None,
+    }
+    assert put(client, new_id(), theirs | {"blocks": [bare]}).status_code == 200
+
+
 def test_resume_must_point_into_the_session(client: TestClient, pt: dict[str, Any]) -> None:
     body = start(template(client, pt)) | {"resume_session_exercise_id": new_id()}
     assert put(client, new_id(), body).status_code == 422

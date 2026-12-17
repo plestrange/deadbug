@@ -386,6 +386,7 @@ def _check_exercises(db: DbSession, user: User, body: schemas.SessionIn) -> None
         band_ids=[ex.target_band_id for ex in exercises]
         + [s.band_id for ex in exercises for s in ex.sets],
     )
+    _check_sources(db, user, body)
     in_session = {ex.id for b in body.blocks for ex in b.exercises}
     refs = {body.resume_session_exercise_id} | {
         ex.replaces_session_exercise_id for b in body.blocks for ex in b.exercises
@@ -394,6 +395,32 @@ def _check_exercises(db: DbSession, user: User, body: schemas.SessionIn) -> None
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "resume and replaces must point at exercises in this session",
+        )
+
+
+def _check_sources(db: DbSession, user: User, body: schemas.SessionIn) -> None:
+    """The blocks and block entries a session was copied from are yours: any version,
+    deleted ones included, as for its workout."""
+    block_ids = {b.source_block_id for b in body.blocks} - {None}
+    mine = set(
+        db.scalars(select(Block.id).where(Block.id.in_(block_ids), Block.user_id == user.id))
+    )
+    if block_ids - mine:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown block {next(iter(block_ids - mine))}"
+        )
+    entry_ids = {ex.source_block_exercise_id for b in body.blocks for ex in b.exercises} - {None}
+    mine = set(
+        db.scalars(
+            select(BlockExercise.id)
+            .join(Block, Block.id == BlockExercise.block_id)
+            .where(BlockExercise.id.in_(entry_ids), Block.user_id == user.id)
+        )
+    )
+    if entry_ids - mine:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Unknown block exercise {next(iter(entry_ids - mine))}",
         )
 
 
