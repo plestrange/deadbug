@@ -211,6 +211,10 @@ void main() {
       httpClient: MockClient((request) async {
         if (!online) throw http.ClientException('no signal');
         if (request.url.path == '/activities') return http.Response('[]', 200);
+        // The first page's; the next (after the last) is empty.
+        if (request.url.queryParameters['after'] != null) {
+          return http.Response('[]', 200);
+        }
         query = request.url.queryParameters;
         return http.Response(jsonEncode(fromServer), 200);
       }),
@@ -724,5 +728,118 @@ void main() {
     final [logged] = await tester.runAsync(repo.finished) ?? [];
     expect(logged.startedAt, DateTime(2026, 10, 20, 18, 30).toUtc());
     expect(logged.status, 'completed');
+  });
+
+  group('all pages', () {
+    /// A newest-first list of [count] items, as the API pages it; [oldApi]
+    /// ignores `after`, as the API did before pages.
+    ApiClient pagedApi(int count, List<Uri> asked, {bool oldApi = false}) {
+      final items = [
+        for (var i = 0; i < count; i++) {'id': 'i$i'},
+      ];
+      return ApiClient(
+        baseUrl: 'http://api',
+        apiKey: 'key',
+        httpClient: MockClient((request) async {
+          asked.add(request.url);
+          final limit = int.parse(request.url.queryParameters['limit']!);
+          final after = oldApi ? null : request.url.queryParameters['after'];
+          final start = after == null
+              ? 0
+              : items.indexWhere((i) => i['id'] == after) + 1;
+          return http.Response(
+            jsonEncode(items.skip(start).take(limit).toList()),
+            200,
+          );
+        }),
+      );
+    }
+
+    test('asks for the next page until an empty one', () async {
+      final asked = <Uri>[];
+      final all = await allPages(pagedApi(12, asked), '/sessions', {
+        'finished': 'true',
+      }, pageSize: 5);
+      expect(all, hasLength(12));
+      expect(
+        [for (final u in asked) u.queryParameters['after']],
+        [null, 'i4', 'i9', 'i11'],
+      );
+      expect(asked.first.queryParameters['finished'], 'true');
+    });
+
+    test('an API from before pages: stops at the repeat', () async {
+      final asked = <Uri>[];
+      final all = await allPages(
+        pagedApi(12, asked, oldApi: true),
+        '/a',
+        const {},
+        pageSize: 5,
+      );
+      expect(
+        [for (final i in all) (i as Map)['id']],
+        [for (var i = 0; i < 5; i++) 'i$i'],
+      );
+      expect(asked, hasLength(2));
+    });
+
+    test(
+      'a row that moves between pages doesn\'t cut the list short',
+      () async {
+        // i1 is edited elsewhere after the first page: it now sorts after i5.
+        final order = [for (var i = 0; i < 9; i++) 'i$i'];
+        var calls = 0;
+        final api = ApiClient(
+          baseUrl: 'http://api',
+          apiKey: 'key',
+          httpClient: MockClient((request) async {
+            if (calls++ == 1) {
+              order
+                ..remove('i1')
+                ..insert(5, 'i1');
+            }
+            final after = request.url.queryParameters['after'];
+            final start = after == null ? 0 : order.indexOf(after) + 1;
+            return http.Response(
+              jsonEncode([
+                for (final id in order.skip(start).take(3)) {'id': id},
+              ]),
+              200,
+            );
+          }),
+        );
+        final all = await allPages(api, '/a', const {}, pageSize: 3);
+        expect({for (final i in all) (i as Map)['id']}, order.toSet());
+        expect(all, hasLength(9));
+      },
+    );
+
+    test('a page of only rows seen before doesn\'t end the list', () async {
+      // After two pages, the cursor row (i3) is edited elsewhere and jumps
+      // to the top: the next page from it is i0 and i1 again.
+      final order = [for (var i = 0; i < 9; i++) 'i$i'];
+      var calls = 0;
+      final api = ApiClient(
+        baseUrl: 'http://api',
+        apiKey: 'key',
+        httpClient: MockClient((request) async {
+          if (calls++ == 2) {
+            order
+              ..remove('i3')
+              ..insert(0, 'i3');
+          }
+          final after = request.url.queryParameters['after'];
+          final start = after == null ? 0 : order.indexOf(after) + 1;
+          return http.Response(
+            jsonEncode([
+              for (final id in order.skip(start).take(2)) {'id': id},
+            ]),
+            200,
+          );
+        }),
+      );
+      final all = await allPages(api, '/a', const {}, pageSize: 2);
+      expect({for (final i in all) (i as Map)['id']}, order.toSet());
+    });
   });
 }

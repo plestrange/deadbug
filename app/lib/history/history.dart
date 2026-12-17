@@ -247,6 +247,37 @@ Future<History> _withPhone(
   );
 }
 
+/// Every item of a newest-first list, a page at a time: each asks for those
+/// after the last one the server sent. Stops at an empty page. An API from
+/// before pages ignores `after` and sends the first page again, ending on the
+/// very row asked to start after, which the current API never does: that
+/// stops it too. A row that moves between pages (edited elsewhere, or a run
+/// imported again) can come twice: it's kept once, and a page of only those
+/// doesn't end the list.
+Future<List<dynamic>> allPages(
+  ApiClient api,
+  String path,
+  Map<String, String> query, {
+  required int pageSize,
+}) async {
+  final all = <dynamic>[];
+  final seen = <String>{};
+  String? after;
+  while (true) {
+    final page = await api.get(
+      path,
+      query: {...query, 'limit': '$pageSize', 'after': ?after},
+    ) as List<dynamic>;
+    if (page.isEmpty) return all;
+    for (final item in page) {
+      if (seen.add((item as Map)['id'] as String)) all.add(item);
+    }
+    final last = (page.last as Map)['id'] as String;
+    if (last == after) return all; // the old API, sending the same page
+    after = last;
+  }
+}
+
 /// The server's history, kept on the phone for next time; the phone's if the
 /// server can't be reached.
 Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
@@ -255,11 +286,15 @@ Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
   final Map<String, dynamic> json;
   try {
     json = {
-      'sessions': await api.get(
-        '/sessions',
-        query: {'finished': 'true', 'limit': '500'},
+      'sessions': await allPages(api, '/sessions', {
+        'finished': 'true',
+      }, pageSize: 500),
+      'activities': await allPages(
+        api,
+        '/activities',
+        const {},
+        pageSize: 1000,
       ),
-      'activities': await api.get('/activities', query: {'limit': '1000'}),
     };
   } on ApiException catch (e) {
     if (!e.isTemporary) rethrow;

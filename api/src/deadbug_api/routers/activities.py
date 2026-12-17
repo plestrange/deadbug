@@ -4,11 +4,11 @@ import uuid
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException, status
+from fastapi import APIRouter, Body, HTTPException, Query, status
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from deadbug_api import schemas
+from deadbug_api import paging, schemas
 from deadbug_api.deps import CurrentUser, Db
 from deadbug_api.models import Activity, User
 
@@ -129,21 +129,24 @@ def add_activity(db: Db, user: CurrentUser, body: schemas.ActivityManualIn) -> s
 
 
 @router.get("")
-def list_activities(db: Db, user: CurrentUser, limit: int = 200) -> list[schemas.ActivitySummary]:
-    """Your activities, newest first, leaving out hidden ones."""
-    return [
-        schemas.ActivitySummary.model_validate(a)
-        for a in db.scalars(
-            select(Activity)
-            .where(
-                Activity.user_id == user.id,
-                Activity.deleted_at.is_(None),
-                Activity.hidden_at.is_(None),
-            )
-            .order_by(Activity.started_at.desc(), Activity.id)
-            .limit(min(limit, 1000))
+def list_activities(
+    db: Db, user: CurrentUser, limit: int = Query(200, ge=1), after: uuid.UUID | None = None
+) -> list[schemas.ActivitySummary]:
+    """Your activities, newest first, leaving out hidden ones, at most 1,000 at a time. For
+    the next page, pass the last one's id as after."""
+    query = (
+        select(Activity)
+        .where(
+            Activity.user_id == user.id,
+            Activity.deleted_at.is_(None),
+            Activity.hidden_at.is_(None),
         )
-    ]
+        .order_by(Activity.started_at.desc(), Activity.id)
+        .limit(min(limit, 1000))
+    )
+    if after is not None:
+        query = query.where(paging.after(db, Activity, user.id, after))
+    return [schemas.ActivitySummary.model_validate(a) for a in db.scalars(query)]
 
 
 @router.get("/{activity_id}")
