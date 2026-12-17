@@ -99,6 +99,27 @@ def test_newest_first(client: TestClient) -> None:
     ]
 
 
+def test_in_pages(client: TestClient) -> None:
+    client.post(
+        "/activities/import",
+        json=[
+            run(f"r{i}", started_at=f"2026-11-0{i}T18:00:00Z", ended_at=f"2026-11-0{i}T18:30:00Z")
+            for i in range(1, 6)
+        ],
+    )
+    everything = [a["id"] for a in client.get("/activities").json()]
+    paged: list[str] = []
+    params: dict[str, Any] = {"limit": 2}
+    while page := client.get("/activities", params=params).json():
+        paged += [a["id"] for a in page]
+        params["after"] = page[-1]["id"]
+    assert len(everything) == 5
+    assert paged == everything
+    assert client.get("/activities", params={"limit": -1}).status_code == 422
+    unknown = "00000000-0000-0000-0000-000000000000"
+    assert client.get("/activities", params={"after": unknown}).status_code == 404
+
+
 def test_bad_imports_are_rejected(client: TestClient) -> None:
     bad = [
         run(ended_at="2026-11-11T17:00:00Z"),

@@ -247,6 +247,35 @@ Future<History> _withPhone(
   );
 }
 
+/// Every item of a newest-first list, a page at a time: each asks for those
+/// after the last one so far. Stops at a short page, or at one it has seen
+/// before, as an API from before pages would send (it ignores `after`).
+Future<List<dynamic>> allPages(
+  ApiClient api,
+  String path,
+  Map<String, String> query, {
+  required int pageSize,
+}) async {
+  final all = <dynamic>[];
+  final seen = <String>{};
+  while (true) {
+    final page = await api.get(
+      path,
+      query: {
+        ...query,
+        'limit': '$pageSize',
+        if (all.isNotEmpty) 'after': (all.last as Map)['id'] as String,
+      },
+    ) as List<dynamic>;
+    final fresh = [
+      for (final item in page)
+        if (seen.add((item as Map)['id'] as String)) item,
+    ];
+    all.addAll(fresh);
+    if (page.length < pageSize || fresh.length < page.length) return all;
+  }
+}
+
 /// The server's history, kept on the phone for next time; the phone's if the
 /// server can't be reached.
 Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
@@ -255,11 +284,15 @@ Future<History> loadHistory(ApiClient api, SessionRepository repo) async {
   final Map<String, dynamic> json;
   try {
     json = {
-      'sessions': await api.get(
-        '/sessions',
-        query: {'finished': 'true', 'limit': '500'},
+      'sessions': await allPages(api, '/sessions', {
+        'finished': 'true',
+      }, pageSize: 500),
+      'activities': await allPages(
+        api,
+        '/activities',
+        const {},
+        pageSize: 1000,
       ),
-      'activities': await api.get('/activities', query: {'limit': '1000'}),
     };
   } on ApiException catch (e) {
     if (!e.isTemporary) rethrow;

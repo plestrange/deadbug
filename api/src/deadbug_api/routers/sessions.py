@@ -2,10 +2,10 @@
 
 import uuid
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Query, Response, status
 from sqlalchemy import Text, case, func, select
 
-from deadbug_api import schemas, sessions
+from deadbug_api import paging, schemas, sessions
 from deadbug_api.deps import CurrentUser, Db
 from deadbug_api.models import Session, SessionBlock, SessionExercise, SetLog
 from deadbug_api.models.enums import SessionExerciseStatus, SessionStatus, Sides
@@ -27,9 +27,26 @@ def session_template(db: Db, user: CurrentUser, workout_id: uuid.UUID) -> schema
 
 @router.get("/sessions")
 def list_sessions(
-    db: Db, user: CurrentUser, limit: int = 50, finished: bool | None = None
+    db: Db,
+    user: CurrentUser,
+    limit: int = Query(50, ge=1),
+    finished: bool | None = None,
+    after: uuid.UUID | None = None,
 ) -> list[schemas.SessionSummary]:
-    """Your sessions, newest first. finished=true leaves out running and paused ones."""
+    """Your sessions, newest first, at most 500 at a time. finished=true leaves out running
+    and paused ones. For the next page, pass the last one's id as after."""
+    unfinished = [SessionStatus.in_progress, SessionStatus.paused]
+    page = select(Session.id).where(Session.user_id == user.id, Session.deleted_at.is_(None))
+    if finished is True:
+        page = page.where(Session.status.not_in(unfinished))
+    elif finished is False:
+        page = page.where(Session.status.in_(unfinished))
+    if after is not None:
+        page = page.where(paging.after(db, Session, user.id, after))
+    # The page's sessions first, so the counts below read only their sets.
+    ids = page.order_by(Session.started_at.desc(), Session.id).limit(min(limit, 500)).cte("page")
+    in_page = select(ids.c.id)
+
     # Each round of an exercise with every side logged: how much of the plan was done.
     sides_logged = (
         select(
@@ -37,7 +54,9 @@ def list_sessions(
             SetLog.round,
             func.count(func.distinct(func.coalesce(SetLog.side.cast(Text), ""))).label("sides"),
         )
-        .where(SetLog.deleted_at.is_(None))
+        .join(SessionExercise, SessionExercise.id == SetLog.session_exercise_id)
+        .join(SessionBlock, SessionBlock.id == SessionExercise.session_block_id)
+        .where(SetLog.deleted_at.is_(None), SessionBlock.session_id.in_(in_page))
         .group_by(SetLog.session_exercise_id, SetLog.round)
         .subquery()
     )
@@ -71,6 +90,7 @@ def list_sessions(
         .join(SessionExercise, SessionExercise.session_block_id == SessionBlock.id)
         .outerjoin(rounds_done, rounds_done.c.session_exercise_id == SessionExercise.id)
         .where(
+            SessionBlock.session_id.in_(in_page),
             SessionBlock.deleted_at.is_(None),
             SessionExercise.deleted_at.is_(None),
             SessionExercise.status != SessionExerciseStatus.swapped_out,
@@ -87,16 +107,10 @@ def list_sessions(
             func.coalesce(exercises.c.rounds_done, 0),
             func.coalesce(exercises.c.cardio, False),
         )
+        .join(ids, ids.c.id == Session.id)
         .outerjoin(exercises, exercises.c.session_id == Session.id)
-        .where(Session.user_id == user.id, Session.deleted_at.is_(None))
         .order_by(Session.started_at.desc(), Session.id)
-        .limit(min(limit, 500))
     )
-    unfinished = [SessionStatus.in_progress, SessionStatus.paused]
-    if finished is True:
-        query = query.where(Session.status.not_in(unfinished))
-    elif finished is False:
-        query = query.where(Session.status.in_(unfinished))
     return [
         schemas.SessionSummary.model_validate(
             {

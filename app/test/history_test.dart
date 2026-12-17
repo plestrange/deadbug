@@ -725,4 +725,70 @@ void main() {
     expect(logged.startedAt, DateTime(2026, 10, 20, 18, 30).toUtc());
     expect(logged.status, 'completed');
   });
+
+  group('all pages', () {
+    /// A newest-first list of [count] items, as the API pages it; [oldApi]
+    /// ignores `after`, as the API did before pages.
+    ApiClient pagedApi(int count, List<Uri> asked, {bool oldApi = false}) {
+      final items = [
+        for (var i = 0; i < count; i++) {'id': 'i$i'},
+      ];
+      return ApiClient(
+        baseUrl: 'http://api',
+        apiKey: 'key',
+        httpClient: MockClient((request) async {
+          asked.add(request.url);
+          final limit = int.parse(request.url.queryParameters['limit']!);
+          final after = oldApi ? null : request.url.queryParameters['after'];
+          final start = after == null
+              ? 0
+              : items.indexWhere((i) => i['id'] == after) + 1;
+          return http.Response(
+            jsonEncode(items.skip(start).take(limit).toList()),
+            200,
+          );
+        }),
+      );
+    }
+
+    test('asks for the next page until a short one', () async {
+      final asked = <Uri>[];
+      final all = await allPages(pagedApi(12, asked), '/sessions', {
+        'finished': 'true',
+      }, pageSize: 5);
+      expect(all, hasLength(12));
+      expect(
+        [for (final u in asked) u.queryParameters['after']],
+        [null, 'i4', 'i9'],
+      );
+      expect(asked.first.queryParameters['finished'], 'true');
+    });
+
+    test('a full last page: one more, empty, ends it', () async {
+      final asked = <Uri>[];
+      final all = await allPages(
+        pagedApi(10, asked),
+        '/a',
+        const {},
+        pageSize: 5,
+      );
+      expect(all, hasLength(10));
+      expect(asked, hasLength(3));
+    });
+
+    test('an API from before pages: stops at the repeat', () async {
+      final asked = <Uri>[];
+      final all = await allPages(
+        pagedApi(12, asked, oldApi: true),
+        '/a',
+        const {},
+        pageSize: 5,
+      );
+      expect(
+        [for (final i in all) (i as Map)['id']],
+        [for (var i = 0; i < 5; i++) 'i$i'],
+      );
+      expect(asked, hasLength(2));
+    });
+  });
 }
