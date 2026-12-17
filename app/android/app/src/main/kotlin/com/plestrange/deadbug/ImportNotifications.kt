@@ -49,6 +49,8 @@ object ImportNotifications {
                     )
                 )
                 .setAutoCancel(true)
+                // Posted again while still showing (two imports at once): no second sound.
+                .setOnlyAlertOnce(true)
                 .build()
             // The same id again (two imports at once) replaces it rather than doubling up.
             manager.notify(id, notification)
