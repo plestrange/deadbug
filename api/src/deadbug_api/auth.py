@@ -22,8 +22,16 @@ CERTS_URL = (
 )
 
 
+# After a failed fetch, how long to wait before trying Google again.
+RETRY_AFTER = 60.0
+
+
 class InvalidToken(Exception):
     """The token isn't a valid sign-in for this project."""
+
+
+class KeysUnavailable(Exception):
+    """Google's keys couldn't be fetched, and there are none kept to fall back on."""
 
 
 def fetch_certs() -> tuple[dict[str, str], float]:
@@ -51,10 +59,18 @@ class FirebaseTokens:
         self._lock = threading.Lock()
 
     def _current_certs(self) -> dict[str, str]:
+        """Google's keys, fetched again once they expire. If Google can't be reached, the
+        old keys are kept for now (the ones in use rotate over days, not hours)."""
         with self._lock:
             if self._clock() >= self._expires:
-                self._certs, max_age = self._fetch()
-                self._expires = self._clock() + max_age
+                try:
+                    self._certs, max_age = self._fetch()
+                except (OSError, ValueError) as exc:  # unreachable, or not the JSON expected
+                    self._expires = self._clock() + RETRY_AFTER
+                    if not self._certs:
+                        raise KeysUnavailable(str(exc)) from exc
+                else:
+                    self._expires = self._clock() + max_age
             return self._certs
 
     def verify(self, token: str) -> dict[str, Any]:

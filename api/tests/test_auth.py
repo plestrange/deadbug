@@ -12,7 +12,7 @@ from google.auth import crypt, jwt
 from sqlalchemy.orm import Session
 
 from deadbug_api import deps
-from deadbug_api.auth import FirebaseTokens, InvalidToken
+from deadbug_api.auth import RETRY_AFTER, FirebaseTokens, InvalidToken, KeysUnavailable
 from deadbug_api.config import settings
 from deadbug_api.deps import get_db
 from deadbug_api.main import app
@@ -57,9 +57,12 @@ class Keys:
 
     def __init__(self) -> None:
         self.fetches = 0
+        self.down = False
 
     def __call__(self) -> tuple[dict[str, str], float]:
         self.fetches += 1
+        if self.down:
+            raise OSError("Google unreachable")
         return {"k1": PUBLIC}, 3600.0
 
 
@@ -97,6 +100,29 @@ def test_keys_are_kept_until_they_expire() -> None:
     now[0] += 3601
     tokens.verify(token())
     assert keys.fetches == 2
+
+
+def test_old_keys_are_kept_while_google_is_unreachable() -> None:
+    keys, now = Keys(), [1000.0]
+    tokens = checker(keys, clock=lambda: now[0])
+    tokens.verify(token())
+    keys.down = True
+    now[0] += 3601
+    tokens.verify(token())  # the old keys still work
+    assert keys.fetches == 2
+    tokens.verify(token())  # not tried again straight away
+    assert keys.fetches == 2
+    now[0] += RETRY_AFTER
+    keys.down = False
+    tokens.verify(token())
+    assert keys.fetches == 3
+
+
+def test_no_keys_at_all_is_not_a_bad_token() -> None:
+    keys = Keys()
+    keys.down = True
+    with pytest.raises(KeysUnavailable):
+        checker(keys).verify(token())
 
 
 @pytest.fixture
@@ -145,3 +171,18 @@ def test_the_dev_key_only_works_when_set(api: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(settings, "dev_api_key", "local-key")
     me = api.get("/me", headers={"X-API-Key": "local-key"})
     assert me.json()["id"] == settings.dev_user_id
+
+
+def test_google_unreachable_with_no_keys_is_a_503(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = Keys()
+    keys.down = True
+    monkeypatch.setattr(settings, "firebase_project_id", PROJECT)
+    monkeypatch.setattr(deps, "firebase_tokens", lambda: checker(keys))
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        me = TestClient(app).get("/me", headers={"Authorization": f"Bearer {token()}"})
+    finally:
+        app.dependency_overrides.clear()
+    assert (me.status_code, me.json()) == (503, {"detail": "Can't check sign-ins right now"})
