@@ -39,7 +39,8 @@ class StoppingStore extends LocalStore {
       _stop('revisions', () => super.saveRevisions(revisions));
 
   @override
-  Future<void> clearPendingSave() => _stop('clear', super.clearPendingSave);
+  Future<void> clearPendingSave(String id) =>
+      _stop('clear', () => super.clearPendingSave(id));
 }
 
 /// A server holding sessions, which can lose signal. Like the API, each save
@@ -205,7 +206,7 @@ void main() {
       await repo.sync();
       expect(server.bases, [1]); // built on the copy it was edited from
       expect(server.sessions['s1']!['name'], 'Phone');
-      expect(await store.pendingSave(), isNull);
+      expect(await store.pendingSaves(), isEmpty);
     });
 
     test('stopped once queued: finishing again is harmless', () async {
@@ -220,7 +221,7 @@ void main() {
 
     test('failed with the app running: not redone later', () async {
       await saveStopped('revisions', fail: true);
-      expect(await store.pendingSave(), isNull);
+      expect(await store.pendingSaves(), isEmpty);
       // The phone moves on: say the workout is deleted.
       await repo.delete('s1');
       await repo.finishStoppedSave();
@@ -244,16 +245,42 @@ void main() {
         expect(await repo.pending(), isEmpty); // not yet
         await finishing; // then it's this tab's to finish
         expect(await repo.pending(), hasLength(1));
-        expect(await store.pendingSave(), isNull);
+        expect(await store.pendingSaves(), isEmpty);
       },
     );
 
     test('on the web, one its tab finishes meanwhile is left', () async {
       await saveStopped('revisions');
       final finishing = webTab().finishStoppedSave();
-      await store.clearPendingSave(); // the other tab, done
+      await Future<void>.delayed(const Duration(milliseconds: 50)); // waiting
+      await store.clearPendingSave('s1'); // the other tab, done
       await finishing;
       expect(await repo.pending(), isEmpty);
+    });
+
+    test('on the web, a save meanwhile keeps a stopped one', () async {
+      await saveStopped('revisions');
+      final tab = webTab();
+      final finishing = tab.finishStoppedSave();
+      await Future<void>.delayed(const Duration(milliseconds: 50)); // waiting
+      final other = Session.fromJson(clamshells().toJson()..['id'] = 's2');
+      await tab.save(other, sync: false);
+      await finishing;
+      expect((await repo.pending()).keys, unorderedEquals(['s1', 's2']));
+    });
+
+    test('on the web, a clock gone back waits no longer', () async {
+      await saveStopped('revisions');
+      final save = (await store.pendingSaves()).single;
+      final ahead = DateTime.now().add(const Duration(hours: 3));
+      await store.savePendingSave('s1', {
+        ...save,
+        'at': ahead.toUtc().toIso8601String(),
+      });
+      final timer = Stopwatch()..start();
+      await webTab().finishStoppedSave();
+      expect(timer.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(await repo.pending(), hasLength(1));
     });
 
     test(

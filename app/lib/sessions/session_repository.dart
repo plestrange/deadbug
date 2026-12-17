@@ -234,14 +234,14 @@ class SessionRepository {
           'synced': Dropped.fingerprints(basedOn!),
         },
       };
-      await _store.savePendingSave(save);
+      await _store.savePendingSave(session.id, save);
       try {
         await _apply(save);
       } finally {
         // Done, or failed with the app still running (which the caller
         // hears about): either way not one to finish at the next open, by
         // when it could be older than what's here.
-        await _store.clearPendingSave();
+        await _store.clearPendingSave(session.id);
       }
     });
     if (sync) unawaited(this.sync());
@@ -268,29 +268,37 @@ class SessionRepository {
 
   /// Finish a save the app was stopped in the middle of, at app open: the
   /// change would otherwise sit on this phone, never queued to upload.
+  ///
+  /// On the web a recent one may be another tab's, still saving: each is
+  /// given until [otherTabGrace] after it was made (at most that long from
+  /// now, whatever the clock says), then looked at again outside the lock, so
+  /// saves here go on meanwhile. One its tab finished by then is gone; one
+  /// still there, unchanged, is finished here.
   Future<void> finishStoppedSave() async {
+    final waitedFor = <String, Object?>{}; // session id -> its save's 'at'
     while (true) {
-      Duration? wait;
+      var wait = Duration.zero;
       await _locked(() async {
-        final save = await _store.pendingSave();
-        if (save == null) return; // none, or another tab finished it
-        if (sharedWithOtherTabs) {
-          // A recent one may be another tab's, still saving: give it time,
-          // then look again (outside the lock, so saves here go on).
-          final at = DateTime.tryParse(save['at'] as String? ?? '');
-          final age = at == null
-              ? otherTabGrace
-              : DateTime.now().difference(at);
-          if (age < otherTabGrace) {
-            wait = otherTabGrace - age;
-            return;
+        for (final save in await _store.pendingSaves()) {
+          final id = (save['session'] as Map<String, dynamic>)['id'] as String;
+          if (sharedWithOtherTabs && waitedFor[id] != save['at']) {
+            final at = DateTime.tryParse(save['at'] as String? ?? '');
+            var left = at == null
+                ? Duration.zero
+                : otherTabGrace - DateTime.now().difference(at);
+            if (left > otherTabGrace) left = otherTabGrace;
+            if (left > Duration.zero) {
+              waitedFor[id] = save['at'];
+              if (left > wait) wait = left;
+              continue;
+            }
           }
+          await _apply(save);
+          await _store.clearPendingSave(id);
         }
-        await _apply(save);
-        await _store.clearPendingSave();
       });
-      if (wait == null) return;
-      await Future<void>.delayed(wait!);
+      if (wait == Duration.zero) return;
+      await Future<void>.delayed(wait);
     }
   }
 
@@ -311,10 +319,7 @@ class SessionRepository {
     await _locked(() async {
       await _store.deleteSession(id);
       await _store.deleteSynced(id);
-      final pending = await _store.pendingSave();
-      if ((pending?['session'] as Map?)?['id'] == id) {
-        await _store.clearPendingSave();
-      }
+      await _store.clearPendingSave(id);
       final outbox = await _store.outbox();
       if (outbox.remove(id) != null) await _store.saveOutbox(outbox);
     });
