@@ -301,17 +301,12 @@ class SessionRepository {
           );
           continue;
         }
-        // No signal, too many requests or signed out: everything waits.
-        if (e.statusCode == 0 ||
-            e.statusCode == 408 ||
-            e.statusCode == 429 ||
-            e.statusCode == 401 ||
-            e.statusCode == 403) {
-          return;
-        }
-        // Anything else, a server error included, may be about this session
-        // alone: one the server fails on every time mustn't hold up the rest.
-        // It stays queued, to try again next time, and the others go on.
+        // No signal, signed out, too many requests, or the server down or
+        // starting up (502–504, e.g. during a deploy): everything waits.
+        if (_stopsUploads.contains(e.statusCode)) return;
+        // Anything else, such as a 500, may be about this session alone: one
+        // the server fails on every time mustn't hold up the rest. It stays
+        // queued, to try again next time, and the others go on.
         continue;
       }
     }
@@ -480,6 +475,8 @@ class SessionRepository {
   /// won't help. A 404 counts only when it's the API saying the workout isn't
   /// this user's: any other (a Wi-Fi sign-in page, a wrong address) has nothing
   /// to do with the session.
+  static const _stopsUploads = {0, 401, 403, 408, 429, 502, 503, 504};
+
   static bool refusal(ApiException e) =>
       e.statusCode == 409 ||
       e.statusCode == 422 ||
