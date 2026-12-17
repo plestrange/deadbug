@@ -26,22 +26,20 @@ def all_rep_maxes(db: Db, user: CurrentUser) -> list[schemas.ExerciseRepMaxes]:
 def save_rep_max(db: Db, user: CurrentUser, rep_max_id: uuid.UUID, body: schemas.RepMaxIn) -> None:
     """Add a max by hand, or change one. Safe to repeat."""
     exercise = _get_visible(db, user, body.exercise_id)  # the one shown, if merged
+    done_with: str | None = body.resistance
     if exercise.resistances:
-        if body.resistance is None:
-            body.resistance = exercise.default_resistance
-        if (
-            body.resistance not in exercise.resistances
-            or body.resistance not in resistance.WEIGHTED
-        ):
+        if done_with is None:
+            done_with = exercise.default_resistance
+        if done_with not in exercise.resistances or done_with not in resistance.WEIGHTED:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"{exercise.name} isn't done with a weight from {body.resistance}",
+                f"{exercise.name} isn't done with a weight from {done_with}",
             )
-    elif body.resistance is not None or not exercise.tracks_weight:
+    elif done_with is not None or not exercise.tracks_weight:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"{exercise.name} isn't done with a weight"
         )
-    if body.weight <= 0 and body.resistance != resistance.LOADED:
+    if body.weight <= 0 and done_with != resistance.LOADED:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The weight must be above 0")
     row = db.get(RepMax, rep_max_id)
     if row is not None and row.user_id != user.id:
@@ -51,7 +49,7 @@ def save_rep_max(db: Db, user: CurrentUser, rep_max_id: uuid.UUID, body: schemas
         db.add(row)
     row.deleted_at = None  # sent again after a delete: back it comes
     row.exercise_id = exercise.id
-    row.resistance = body.resistance
+    row.resistance = done_with
     row.reps = body.reps
     row.weight_kg = to_kg(body.weight, body.weight_unit)
     row.weight_unit = body.weight_unit

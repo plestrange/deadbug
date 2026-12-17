@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi.testclient import TestClient
 
 
@@ -34,5 +36,6 @@ def test_weight_settings(client: TestClient) -> None:
     gym = {"bars": [45, 35], "plates": [45, 25, 2.5, 0.5], "dumbbell_switch": 25}
     assert client.patch("/me", json={"weight_settings": gym}).json()["weight_settings"] == gym
     assert client.get("/me").json()["weight_settings"] == gym
-    for bad in ({"plates": []}, {"bars": [0]}, {"dumbbell_switch": -1}):
+    bads: list[dict[str, Any]] = [{"plates": []}, {"bars": [0]}, {"dumbbell_switch": -1}]
+    for bad in bads:
         assert client.patch("/me", json={"weight_settings": gym | bad}).status_code == 422

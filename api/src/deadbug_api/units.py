@@ -20,3 +20,23 @@ def from_kg(kg: Decimal, unit: WeightUnit) -> Decimal:
     """Back to the entered unit. Exact for anything entered with up to 2 decimals."""
     value = kg / KG_PER_LB if unit == WeightUnit.lb else kg
     return value.quantize(SHOWN, ROUND_HALF_UP).normalize() + 0  # 45.00 -> 45
+
+
+# A weight always has its unit: the schemas check it on the way in, and the database's
+# *_has_unit constraints keep it so. These take both as they're stored, either maybe None.
+
+
+def to_kg_or_none(value: Decimal | None, unit: WeightUnit | None) -> Decimal | None:
+    if value is None:
+        return None
+    if unit is None:
+        raise ValueError("A weight without a unit")
+    return to_kg(value, unit)
+
+
+def from_kg_or_none(kg: Decimal | None, unit: WeightUnit | None) -> Decimal | None:
+    if kg is None:
+        return None
+    if unit is None:
+        raise ValueError("A weight without a unit")
+    return from_kg(kg, unit)

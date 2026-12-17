@@ -613,19 +613,22 @@ class SessionExerciseOut(SessionExerciseIn):
     notes: str | None = None  # without the input limit; see BandOut
     exercise_name: str
     resistances: list[Resistance] = []
-    sets: list[SetLogOut]
+    # Narrows the base's item type; only ever a response, never changed.
+    sets: list[SetLogOut]  # type: ignore[assignment]
 
 
 class SessionBlockOut(SessionBlockIn):
     name: str  # without the input limit; see BandOut
-    exercises: list[SessionExerciseOut]
+    # Narrows the base's item type; only ever a response, never changed.
+    exercises: list[SessionExerciseOut]  # type: ignore[assignment]
 
 
 class SessionOut(SessionIn):
     name: str  # without the input limits; see BandOut
     notes: str | None = None
     id: uuid.UUID
-    blocks: list[SessionBlockOut]
+    # Narrows the base's item type; only ever a response, never changed.
+    blocks: list[SessionBlockOut]  # type: ignore[assignment]
     revision: int = Field(description="Goes up with every save")
     base_revision: int | None = Field(None, exclude=True)
     device_id: str | None = Field(None, exclude=True)
@@ -639,7 +642,8 @@ class SessionExerciseResume(SessionExerciseOut):
 
 
 class SessionBlockResume(SessionBlockOut):
-    exercises: list[SessionExerciseResume]
+    # Narrows the base's item type; only ever a response, never changed.
+    exercises: list[SessionExerciseResume]  # type: ignore[assignment]
 
 
 class SessionResume(SessionOut):
@@ -650,7 +654,8 @@ class SessionResume(SessionOut):
     default_lead_in_s: int
     default_switch_sides_s: int
     default_rest_after_exercise_s: int
-    blocks: list[SessionBlockResume]
+    # Narrows the base's item type; only ever a response, never changed.
+    blocks: list[SessionBlockResume]  # type: ignore[assignment]
 
 
 class SessionSummary(ApiModel):
@@ -742,7 +747,8 @@ class ExerciseProgress(ProgressLine):
 
 
 class ProgressLineDetail(ProgressLine):
-    points: list[ProgressPointDetail]
+    # Narrows the base's item type; only ever a response, never changed.
+    points: list[ProgressPointDetail]  # type: ignore[assignment]
     rep_maxes: list[RepMaxRow] = Field(
         [], description="Measured by weight: one row per rep count done, fewest reps first"
     )

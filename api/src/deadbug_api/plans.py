@@ -8,11 +8,12 @@ See docs/data-model.md, "Conventions" and "Constraints and indexes".
 """
 
 import uuid
-from collections.abc import Iterable
-from typing import Any
+from collections.abc import Iterable, Sequence
+from collections.abc import Set as AbstractSet
+from typing import Any, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import CursorResult, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from deadbug_api import bands, resistance, schemas
@@ -26,7 +27,8 @@ from deadbug_api.models import (
     Workout,
     WorkoutBlock,
 )
-from deadbug_api.units import from_kg, to_kg
+from deadbug_api.models.base import Base
+from deadbug_api.units import from_kg_or_none, to_kg_or_none
 
 BLOCK_FIELDS = (
     "name",
@@ -155,7 +157,7 @@ def workout_out(db: Session, workout: Workout) -> schemas.WorkoutOut:
         .where(WorkoutBlock.workout_id == workout.id, WorkoutBlock.deleted_at.is_(None))
         .order_by(WorkoutBlock.position)
     ).all()
-    blocks = {p.block_id: block_out(db, db.get(Block, p.block_id)) for p in placements}
+    blocks = {p.block_id: block_out(db, db.get_one(Block, p.block_id)) for p in placements}
     return schemas.WorkoutOut.model_validate(
         {
             **_columns(workout, Workout),
@@ -185,9 +187,7 @@ def block_out(db: Session, block: Block) -> schemas.BlockOut:
                 "exercise_name": exercise.name,
                 "resistances": exercise.resistances,
                 "band_kind_id": entry_band_kind(db, entry, exercise),
-                "target_weight": from_kg(be.target_weight_kg, be.target_weight_unit)
-                if be.target_weight_kg is not None
-                else None,
+                "target_weight": from_kg_or_none(be.target_weight_kg, be.target_weight_unit),
             }
         )
     return schemas.BlockOut.model_validate(
@@ -230,15 +230,15 @@ def entry_band_kind(db: Session, entry: dict[str, Any], exercise: Exercise) -> u
     """The set of bands to choose from. A built-in exercise has none of its own, so there
     it's the target band's."""
     if exercise.band_kind_id is None and entry["target_band_id"] is not None:
-        return db.get(Band, entry["target_band_id"]).kind_id
+        return db.get_one(Band, entry["target_band_id"]).kind_id
     return exercise.band_kind_id
 
 
-def _columns(row: Any, model: type) -> dict[str, Any]:
+def _columns(row: Any, model: type[Base]) -> dict[str, Any]:
     return {c.key: getattr(row, c.key) for c in model.__table__.columns}
 
 
-def blocks_using(db: Session, exercise_id: uuid.UUID) -> list[Block]:
+def blocks_using(db: Session, exercise_id: uuid.UUID) -> Sequence[Block]:
     """Current, live blocks (archived included) with this exercise in them."""
     return db.scalars(
         select(Block)
@@ -255,7 +255,7 @@ def blocks_using(db: Session, exercise_id: uuid.UUID) -> list[Block]:
     ).all()
 
 
-def workouts_using(db: Session, block_ids: list[uuid.UUID]) -> list[Workout]:
+def workouts_using(db: Session, block_ids: list[uuid.UUID]) -> Sequence[Workout]:
     """Current, live workouts (archived included) that pin any of these block versions."""
     return db.scalars(
         select(Workout)
@@ -341,7 +341,7 @@ def save_block(db: Session, user: User, body: schemas.BlockIn) -> Block:
     except Exception:
         db.rollback()
         raise
-    return db.get(Block, block_id)
+    return db.get_one(Block, block_id)
 
 
 class _Saver:
@@ -395,7 +395,7 @@ class _Saver:
         self.replaced[block.id] = new.id
         return new.id
 
-    def finish(self, skip_workout_ids: set[uuid.UUID] = frozenset()) -> None:
+    def finish(self, skip_workout_ids: AbstractSet[uuid.UUID] = frozenset()) -> None:
         """Retire replaced block versions and re-pin every other workout that used them."""
         if not self.replaced:
             return
@@ -449,11 +449,7 @@ class _Saver:
         fields = body.model_dump(include=set(BLOCK_EXERCISE_FIELDS))
         named, exercise = exercise, resistance.shown(self.db, exercise)
         fields["exercise_id"] = exercise.id
-        fields["target_weight_kg"] = (
-            to_kg(body.target_weight, body.target_weight_unit)
-            if body.target_weight is not None
-            else None
-        )
+        fields["target_weight_kg"] = to_kg_or_none(body.target_weight, body.target_weight_unit)
         for metric in ("reps", "duration", "weight", "distance"):
             if fields[f"tracks_{metric}"] is None:
                 fields[f"tracks_{metric}"] = getattr(exercise, f"tracks_{metric}")
@@ -504,7 +500,7 @@ class _Saver:
             fields["target_band_id"] = None
         elif fields["target_band_id"] is not None:
             bands.check_owned(self.db, self.user, band_ids=[fields["target_band_id"]])
-            kind_id = self.db.get(Band, fields["target_band_id"]).kind_id
+            kind_id = self.db.get_one(Band, fields["target_band_id"]).kind_id
             if exercise.band_kind_id not in (None, kind_id):
                 raise HTTPException(
                     status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -565,11 +561,15 @@ def _supersede(
     db: Session, model: type[Workout] | type[Block], old_id: uuid.UUID, new_id: uuid.UUID, what: str
 ) -> None:
     """Point the old version at the new one, only if it's still current."""
-    result = db.execute(
-        update(model)
-        .where(model.id == old_id, model.superseded_by.is_(None))
-        .values(superseded_by=new_id, updated_at=func.now())
-        .execution_options(synchronize_session=False)
+    # An UPDATE's result is a CursorResult, which has the row count.
+    result = cast(
+        CursorResult[Any],
+        db.execute(
+            update(model)
+            .where(model.id == old_id, model.superseded_by.is_(None))
+            .values(superseded_by=new_id, updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        ),
     )
     if result.rowcount != 1:
         raise StaleVersion(what)

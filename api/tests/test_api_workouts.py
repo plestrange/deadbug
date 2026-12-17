@@ -78,7 +78,7 @@ def create(client: TestClient, name: str, *blocks: dict[str, Any]) -> dict[str, 
 
 
 def versions(db: DbSession, model: type) -> int:
-    return db.scalar(select(func.count()).select_from(model))
+    return db.execute(select(func.count()).select_from(model)).scalar_one()
 
 
 # Creating and reading
@@ -342,7 +342,7 @@ def test_rejected_save_leaves_nothing_behind(
 # Target weights
 
 
-def weighted(ex: dict[str, str], weight: Any, unit: str = "lb") -> dict[str, Any]:
+def weighted(ex: dict[str, str], weight: Any, unit: str | None = "lb") -> dict[str, Any]:
     block = core(ex)
     block["exercises"][0] |= {"target_weight": weight, "target_weight_unit": unit}
     return block

@@ -10,6 +10,7 @@ snapshot saved twice changes nothing.
 import uuid
 from typing import Any
 
+import psycopg
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -29,7 +30,7 @@ from deadbug_api.models import (
     WorkoutBlock,
 )
 from deadbug_api.models.enums import BlockFlow, SessionStatus
-from deadbug_api.units import from_kg, to_kg
+from deadbug_api.units import from_kg_or_none, to_kg_or_none
 
 # Template
 
@@ -47,9 +48,9 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
         .order_by(WorkoutBlock.position)
     ).all()
     lasts = resistance.last_sets(db, user)
-    blocks = []
+    blocks: list[dict[str, Any]] = []
     for position, placement in enumerate(placements):
-        block = db.get(Block, placement.block_id)
+        block = db.get_one(Block, placement.block_id)
         rows = db.execute(
             select(BlockExercise, Exercise)
             .join(Exercise, Exercise.id == BlockExercise.exercise_id)
@@ -79,8 +80,8 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
                 ],
             }
         )
-    for block in blocks:
-        for exercise in block["exercises"]:
+    for template_block in blocks:
+        for exercise in template_block["exercises"]:
             # Cut to the session limits: the phone copies this into a session, and text
             # saved before the limits existed would otherwise get that session refused.
             if exercise["notes"]:
@@ -142,7 +143,7 @@ def _template_exercise(
                 "notes",
             )
         },
-        "target_weight": _shown(be.target_weight_kg, be.target_weight_unit),
+        "target_weight": from_kg_or_none(be.target_weight_kg, be.target_weight_unit),
         "lead_in_s": first_set(
             be.lead_in_s_override, block.lead_in_s_override, user.default_lead_in_s
         ),
@@ -155,10 +156,6 @@ def _template_exercise(
             user.default_rest_after_exercise_s,
         ),
     }
-
-
-def _shown(kg, unit):
-    return from_kg(kg, unit) if kg is not None else None
 
 
 # Saving a snapshot
@@ -233,7 +230,10 @@ def save_session(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        if exc.orig.diag.constraint_name == "uq_set_logs_session_exercise_id_round_side":
+        if (
+            isinstance(exc.orig, psycopg.Error)
+            and exc.orig.diag.constraint_name == "uq_set_logs_session_exercise_id_round_side"
+        ):
             raise _Conflict("Two sets are logged for the same round and side") from exc
         raise
     except Exception:
@@ -311,27 +311,21 @@ def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.Sessio
             ex = _upsert(db, SessionExercise, ex_in.id, existing)
             ex.session_block_id = block.id  # an exercise can move to another block today
             _assign(ex, ex_in, EXERCISE_FIELDS)
-            ex.target_weight_kg = (
-                to_kg(ex_in.target_weight, ex_in.target_weight_unit)
-                if ex_in.target_weight is not None
-                else None
-            )
+            ex.target_weight_kg = to_kg_or_none(ex_in.target_weight, ex_in.target_weight_unit)
             if ex.resistance is None:
                 ex.resistance = _planned_resistance(db, ex_in)
             ex.replaces_session_exercise_id = None  # set below; it may not exist yet
         db.flush()
     for block_in in body.blocks:
         for ex_in in block_in.exercises:
-            db.get(
+            db.get_one(
                 SessionExercise, ex_in.id
             ).replaces_session_exercise_id = ex_in.replaces_session_exercise_id
             for set_in in ex_in.sets:
                 log = _upsert(db, SetLog, set_in.id, existing)
                 log.session_exercise_id = ex_in.id
                 _assign(log, set_in, SET_FIELDS)
-                log.weight_kg = (
-                    to_kg(set_in.weight, set_in.weight_unit) if set_in.weight is not None else None
-                )
+                log.weight_kg = to_kg_or_none(set_in.weight, set_in.weight_unit)
     session.resume_session_exercise_id = body.resume_session_exercise_id
     db.flush()
     return session
@@ -350,7 +344,7 @@ def _planned_resistance(db: DbSession, ex: schemas.SessionExerciseIn) -> str | N
     be = ex.source_block_exercise_id and db.get(BlockExercise, ex.source_block_exercise_id)
     if not be:
         return None
-    named = db.get(Exercise, be.exercise_id)
+    named = db.get_one(Exercise, be.exercise_id)
     planned = resistance.shown(db, named)
     if planned.id != ex.exercise_id:
         return None  # it has its own, or was swapped
@@ -508,13 +502,15 @@ def session_out(db: DbSession, session: Session) -> schemas.SessionOut:
                                 weight=e.tracks_weight,
                                 band=e.tracks_band,
                             ),
-                            "target_weight": _shown(e.target_weight_kg, e.target_weight_unit),
+                            "target_weight": from_kg_or_none(
+                                e.target_weight_kg, e.target_weight_unit
+                            ),
                             "sets": [
                                 {
                                     "id": s.id,
                                     **{f: getattr(s, f) for f in SET_FIELDS},
                                     "resistance": done_with[s.id],
-                                    "weight": _shown(s.weight_kg, s.weight_unit),
+                                    "weight": from_kg_or_none(s.weight_kg, s.weight_unit),
                                     "weight_kg": s.weight_kg,
                                 }
                                 for s in ordered(

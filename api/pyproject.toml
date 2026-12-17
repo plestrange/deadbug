@@ -25,6 +25,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx2>=2.13.1",
+    "mypy>=2.5.0",
     "pytest>=9.1.1",
     "ruff>=0.17.0",
 ]
@@ -38,6 +39,17 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+# The package lives in src/; the tests import each other as tests.*.
+mypy_path = ["src", "."]
+files = ["src/deadbug_api", "tests"]
+explicit_package_bases = true
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

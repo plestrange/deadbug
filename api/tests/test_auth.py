@@ -119,7 +119,7 @@ def test_first_sign_in_creates_the_account(
     me = api.get("/me", headers={"Authorization": f"Bearer {token()}"})
     assert me.status_code == 200
     assert me.json()["id"] == "firebase-uid-1"
-    user = db.get(User, "firebase-uid-1")
+    user = db.get_one(User, "firebase-uid-1")
     assert (user.email, user.display_name) == ("me@example.com", "Me")
 
 

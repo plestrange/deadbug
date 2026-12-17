@@ -246,7 +246,7 @@ def test_your_own_exercise_can_have_a_choice(client: TestClient, db: DbSession) 
 def test_giving_an_exercise_a_choice_sorts_its_history(client: TestClient, db: DbSession) -> None:
     """Split squat, done with a weight and without before it had a choice."""
     split = ok(client.post("/exercises", json={"name": "Split squat", "tracks_weight": True}), 201)
-    exercise = db.get(Exercise, split["id"])
+    exercise = db.get_one(Exercise, split["id"])
     workout(client, 0, (exercise, [{"reps": 12}]))
     workout(client, 1, (exercise, [LB20]))
     saved = save_workout(client, {"exercise_id": split["id"], "tracks_weight": False})
