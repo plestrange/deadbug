@@ -119,10 +119,13 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
   }
   final imported = <ActivitySummary>[];
   for (var i = 0; i < activities.length; i += 100) {
-    final saved = await api.post(
-      '/activities/import',
-      activities.sublist(i, (i + 100).clamp(0, activities.length)),
-    );
+    final batch = activities.sublist(i, (i + 100).clamp(0, activities.length));
+    final dynamic saved;
+    try {
+      saved = await api.post('/activities/import', batch);
+    } on ApiException catch (e) {
+      throw refusedImport(e, batch) ?? e;
+    }
     imported.addAll([
       for (final a in saved as List) ActivitySummary.fromJson(a),
     ]);
@@ -131,6 +134,26 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
   await prefs.remove(_failedKey);
   await _tell(prefs, hc, imported);
   return activities.length;
+}
+
+/// When the API refuses one activity, it refuses the whole batch, and the
+/// same activity is sent again on every try. Say which one and what's wrong
+/// with it, so it can be found in Health Connect.
+@visibleForTesting
+ApiException? refusedImport(ApiException e, List<Map<String, dynamic>> batch) {
+  if (e.statusCode != 422) return null;
+  final where = e.where;
+  if (where == null || where.length < 2 || where[0] != 'body') return null;
+  final index = where[1];
+  if (index is! int || index < 0 || index >= batch.length) return null;
+  final a = batch[index];
+  final field = where.skip(2).join('.');
+  return ApiException(
+    e.statusCode,
+    '${e.message} (${field.isEmpty ? 'activity' : field}) in the '
+    '${a['sport']} from ${a['source_app']} started ${a['started_at']}',
+    where: where,
+  );
 }
 
 /// The fewest seconds between heart-rate readings sent: the chart is a few

@@ -379,6 +379,35 @@ void main() {
       expect(await logged(), ['Run import failed: Too many readings']);
     });
 
+    test('names the activity the API refused', () {
+      final e = refusedImport(
+        ApiException(
+          422,
+          'Input should be greater than or equal to 0',
+          where: ['body', 1, 'calories_kcal'],
+        ),
+        [
+          {'source_record_id': 'a'},
+          {
+            'sport': 'cycling',
+            'source_app': 'com.garmin.android.apps.connectmobile',
+            'started_at': '2026-12-14T08:00:00Z',
+          },
+        ],
+      );
+      expect(
+        e?.message,
+        'Input should be greater than or equal to 0 (calories_kcal) in the '
+        'cycling from com.garmin.android.apps.connectmobile started '
+        '2026-12-14T08:00:00Z',
+      );
+      expect(
+        refusedImport(ApiException(422, 'x', where: ['body']), []),
+        isNull,
+      );
+      expect(refusedImport(ApiException(500, 'x'), []), isNull);
+    });
+
     test('no signal passes quietly', () async {
       hc.records.add('a');
       offline = true;
