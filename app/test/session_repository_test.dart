@@ -21,8 +21,12 @@ class FakeServer {
   /// What a refusal ([refuseWith]) says.
   String refuseBody = '{"detail": "Refused"}';
 
-  /// Refuse uploads of these sessions only, with this status.
+  /// Refuse uploads of these sessions only, with this status; 0 for no
+  /// signal.
   final refuseSession = <String, int>{};
+
+  /// The session of every upload that reached the server, refused or not.
+  final putsTo = <String>[];
   Completer<void>? holdUploads;
 
   /// Save the next upload, then lose its answer and the signal, as a timeout
@@ -59,6 +63,11 @@ class FakeServer {
       }
       if (request.method == 'PUT' && path.startsWith('/sessions/')) {
         if (!uploadArrived.isCompleted) uploadArrived.complete();
+        final sessionId = path.split('/').last;
+        if (refuseSession[sessionId] == 0) {
+          throw http.ClientException('no signal');
+        }
+        putsTo.add(sessionId);
         await holdUploads?.future;
         if (refuseWith != null) {
           return http.Response(refuseBody, refuseWith!);
@@ -410,6 +419,53 @@ void main() {
     expect(server.uploads.keys, [session.id]);
   });
 
+  test('no signal, signed out or the server down: the rest wait', () async {
+    await repo.cacheTemplates(['w1']);
+    server.online = false;
+    final first = await repo.start('w1');
+    await repo.sync();
+    final second = await repo.start('w1');
+    await repo.sync();
+    server.online = true;
+    for (final status in [0, 401, 403, 408, 429, 502, 503, 504]) {
+      server
+        ..putsTo.clear()
+        ..refuseSession[first.id] = status;
+      await repo.sync();
+      // The second one isn't even tried.
+      expect(
+        server.putsTo,
+        status == 0 ? isEmpty : [first.id],
+        reason: '$status',
+      );
+      expect((await repo.pending()).keys, [first.id, second.id]);
+    }
+  });
+
+  test('a session the server fails on doesn\'t hold up the rest', () async {
+    await repo.cacheTemplates(['w1']);
+    server.online = false;
+    final first = await repo.start('w1');
+    await repo.sync();
+    final second = await repo.start('w1');
+    await repo.sync();
+    expect((await repo.pending()).keys, [first.id, second.id]);
+
+    // The server fails on the first one every time, a bug on its side.
+    server
+      ..online = true
+      ..refuseSession[first.id] = 500;
+    await repo.sync();
+    expect(server.uploads.keys, [second.id]);
+    // The first one stays queued, not refused, to try again next time.
+    expect((await repo.pending()).keys, [first.id]);
+    expect((await repo.pending())[first.id]?.error, isNull);
+
+    server.refuseSession.clear();
+    await repo.sync();
+    expect(await repo.pending(), isEmpty);
+  });
+
   test('a refused session waits for the next change', () async {
     server.refuseWith = 409;
     final session = await repo.start('w1');
@@ -449,21 +505,18 @@ void main() {
     },
   );
 
-  test(
-    'signed out or server trouble: everything waits, nothing is refused',
-    () async {
-      for (final status in [401, 403, 500, 503]) {
-        server.refuseWith = status;
-        final session = await repo.start('w1');
-        await repo.sync();
-        expect(server.uploads, isEmpty, reason: '$status');
-        expect((await repo.pending())[session.id]?.error, isNull);
-      }
-      server.refuseWith = null;
+  test('signed out or the server down: nothing is refused', () async {
+    for (final status in [401, 403, 500, 503]) {
+      server.refuseWith = status;
+      final session = await repo.start('w1');
       await repo.sync();
-      expect(server.uploads, hasLength(4));
-    },
-  );
+      expect(server.uploads, isEmpty, reason: '$status');
+      expect((await repo.pending())[session.id]?.error, isNull);
+    }
+    server.refuseWith = null;
+    await repo.sync();
+    expect(server.uploads, hasLength(4));
+  });
 
   test('deleting a session removes it from the server and the phone', () async {
     final session = await repo.start('w1');
