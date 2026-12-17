@@ -8,6 +8,7 @@ Firebase project. Its subject is the Firebase user ID, which is our users.id.
 import base64
 import http.client
 import json
+import logging
 import re
 import threading
 import time
@@ -23,6 +24,8 @@ CERTS_URL = (
     "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
 )
 
+
+log = logging.getLogger(__name__)
 
 # After a failed fetch, how long to wait before trying Google again.
 RETRY_AFTER = 60.0
@@ -71,6 +74,9 @@ class FirebaseTokens:
                 try:
                     self._certs, max_age = self._fetch()
                 except (OSError, http.client.HTTPException, ValueError):
+                    # In Cloud Run's logs, at most once a minute: a run of these ends in
+                    # 503s once Google stops signing with the keys held.
+                    log.warning("Couldn't fetch Google's sign-in keys", exc_info=True)
                     self._expires = self._clock() + RETRY_AFTER
                     self._refresh_failed = True
                 else:

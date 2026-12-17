@@ -123,7 +123,9 @@ def test_old_keys_are_kept_while_google_is_unreachable() -> None:
     "failure",
     [OSError("unreachable"), http.client.IncompleteRead(b"{"), ValueError("not JSON")],
 )
-def test_any_failed_fetch_keeps_the_old_keys(failure: Exception) -> None:
+def test_any_failed_fetch_keeps_the_old_keys(
+    failure: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
     keys, now = Keys(), [1000.0]
     tokens = checker(keys, clock=lambda: now[0])
     tokens.verify(token())
@@ -137,6 +139,7 @@ def test_any_failed_fetch_keeps_the_old_keys(failure: Exception) -> None:
     tokens.verify(token())
     tokens.verify(token())  # and waits before trying again
     assert keys.fetches == 2
+    assert [r.message for r in caplog.records] == ["Couldn't fetch Google's sign-in keys"]
 
 
 def test_no_keys_at_all_is_not_a_bad_token() -> None:
