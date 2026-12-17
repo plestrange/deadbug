@@ -1,7 +1,10 @@
 # The Android release build and its launch check, shared by the App workflow (every push to
 # main, before the phone gets it) and the Android workflow (pull requests that touch Android
-# code or the app's dependencies). Called with workflow_call, so its jobs run as part of the
-# caller's run and the caller's later jobs can download the APK it uploads.
+# code, the app's dependencies, or the Dart entry points listed in android-pr.yml: other Dart
+# changes can't break what R8 strips). Called with workflow_call, so its jobs run as part of
+# the caller's run and the caller's later jobs can download the APK it uploads. The APK is
+# kept for a day: those jobs need it within the hour, and in a public repo anyone signed in
+# to GitHub can download an artifact.
 name: Android build
 
 on:
@@ -106,7 +109,7 @@ jobs:
         with:
           name: app-release
           path: app/build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
 
   # Opens the release build on an emulator: unit tests run the code before R8 shrinks it,

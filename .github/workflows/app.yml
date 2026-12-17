@@ -40,8 +40,8 @@ jobs:
 
   # The release build and its launch check (android-build.yml). Only here on main: on pull
   # requests the Android workflow runs them, and only when Android code or the app's
-  # dependencies change. Dart changes can't break what R8 strips, and the build is half of
-  # this repo's Actions minutes.
+  # dependencies change. Dart changes can't break what R8 strips, apart from the entry points
+  # listed in android-pr.yml, and the build takes about 16 minutes.
   android:
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/android-build.yml
