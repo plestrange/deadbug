@@ -37,7 +37,11 @@ class SessionRepository {
     this.onRefused,
     this.onDropped,
     this.sharedWithOtherTabs = kIsWeb,
+    this.otherTabGrace = const Duration(seconds: 10),
   });
+
+  /// How long another tab's save could still be going.
+  final Duration otherTabGrace;
 
   /// On the web, other tabs use the same storage, each with its own lock.
   final bool sharedWithOtherTabs;
@@ -264,17 +268,31 @@ class SessionRepository {
 
   /// Finish a save the app was stopped in the middle of, at app open: the
   /// change would otherwise sit on this phone, never queued to upload.
-  Future<void> finishStoppedSave() => _locked(() async {
-    final save = await _store.pendingSave();
-    if (save == null) return;
-    if (sharedWithOtherTabs) {
-      // A recent one may be another tab's, still saving: leave it to finish.
-      final at = DateTime.tryParse(save['at'] as String? ?? '');
-      if (at != null && DateTime.now().difference(at).inSeconds < 10) return;
+  Future<void> finishStoppedSave() async {
+    while (true) {
+      Duration? wait;
+      await _locked(() async {
+        final save = await _store.pendingSave();
+        if (save == null) return; // none, or another tab finished it
+        if (sharedWithOtherTabs) {
+          // A recent one may be another tab's, still saving: give it time,
+          // then look again (outside the lock, so saves here go on).
+          final at = DateTime.tryParse(save['at'] as String? ?? '');
+          final age = at == null
+              ? otherTabGrace
+              : DateTime.now().difference(at);
+          if (age < otherTabGrace) {
+            wait = otherTabGrace - age;
+            return;
+          }
+        }
+        await _apply(save);
+        await _store.clearPendingSave();
+      });
+      if (wait == null) return;
+      await Future<void>.delayed(wait!);
     }
-    await _apply(save);
-    await _store.clearPendingSave();
-  });
+  }
 
   /// Delete a session from the server and this phone. Needs signal, so it
   /// can't come back from another device's copy; throws [ApiException]

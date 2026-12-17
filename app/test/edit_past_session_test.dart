@@ -228,15 +228,31 @@ void main() {
       expect(await repo.pending(), isEmpty);
     });
 
-    test("on the web, a moment-old one may be another tab's", () async {
+    SessionRepository webTab() => SessionRepository(
+      server.api,
+      store,
+      sharedWithOtherTabs: true,
+      otherTabGrace: const Duration(milliseconds: 200),
+    );
+
+    test(
+      "on the web, a moment-old one waits: it may be another tab's",
+      () async {
+        await saveStopped('revisions');
+        final finishing = webTab().finishStoppedSave();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(await repo.pending(), isEmpty); // not yet
+        await finishing; // then it's this tab's to finish
+        expect(await repo.pending(), hasLength(1));
+        expect(await store.pendingSave(), isNull);
+      },
+    );
+
+    test('on the web, one its tab finishes meanwhile is left', () async {
       await saveStopped('revisions');
-      final tab = SessionRepository(
-        server.api,
-        store,
-        sharedWithOtherTabs: true,
-      );
-      await tab.finishStoppedSave();
-      expect(await store.pendingSave(), isNotNull); // left for its tab
+      final finishing = webTab().finishStoppedSave();
+      await store.clearPendingSave(); // the other tab, done
+      await finishing;
       expect(await repo.pending(), isEmpty);
     });
 
