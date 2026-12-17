@@ -238,6 +238,23 @@ def _columns(row: Any, model: type) -> dict[str, Any]:
     return {c.key: getattr(row, c.key) for c in model.__table__.columns}
 
 
+def blocks_using(db: Session, exercise_id: uuid.UUID) -> list[Block]:
+    """Current, live blocks (archived included) with this exercise in them."""
+    return db.scalars(
+        select(Block)
+        .where(
+            Block.is_current,
+            Block.deleted_at.is_(None),
+            Block.id.in_(
+                select(BlockExercise.block_id).where(
+                    BlockExercise.exercise_id == exercise_id, BlockExercise.deleted_at.is_(None)
+                )
+            ),
+        )
+        .order_by(func.lower(Block.name), Block.id)
+    ).all()
+
+
 def workouts_using(db: Session, block_ids: list[uuid.UUID]) -> list[Workout]:
     """Current, live workouts (archived included) that pin any of these block versions."""
     return db.scalars(
