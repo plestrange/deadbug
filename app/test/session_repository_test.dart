@@ -192,6 +192,20 @@ class HeldStore extends LocalStore {
   }
 }
 
+/// A store whose outbox writes fail once [stopped], as if the app were
+/// stopped just before them.
+class StoppingStore extends LocalStore {
+  StoppingStore(super.prefs);
+
+  bool stopped = false;
+
+  @override
+  Future<void> saveOutbox(Map<String, OutboxEntry> outbox) {
+    if (stopped) throw StateError('stopped');
+    return super.saveOutbox(outbox);
+  }
+}
+
 void main() {
   late FakeServer server;
   late LocalStore store;
@@ -804,6 +818,152 @@ void main() {
       expect(await repo.pull(force: true), isFalse);
       expect(await repo.session(session.id), isNotNull);
     });
+
+    group('finished here but never queued (the app stopped in between)', () {
+      Future<Session> finishedUnqueued() async {
+        final session = await repo.start('w1');
+        await repo.sync();
+        logRound(session, 1);
+        session
+          ..status = 'completed'
+          ..endedAt = DateTime.now();
+        await store.saveSession(session.toJson()); // no outbox entry
+        return session;
+      }
+
+      test('is queued and uploaded', () async {
+        final session = await finishedUnqueued();
+        await repo.pull(force: true);
+        await repo.sync();
+        expect(server.uploads[session.id]!['status'], 'completed');
+        expect(await repo.pending(), isEmpty);
+        expect((await repo.session(session.id))!.status, 'completed');
+      });
+
+      test(
+        'even when the server has moved on (paused by another start)',
+        () async {
+          final session = await finishedUnqueued();
+          // As when another device's start pauses it: a new revision, but
+          // this phone is still the one that saved it last.
+          server.revisions[session.id] = server.revisions[session.id]! + 1;
+          server.uploads[session.id] = {
+            ...server.uploads[session.id]!,
+            'status': 'paused',
+          };
+          await repo.pull(force: true);
+          await repo.sync();
+          expect((await repo.session(session.id))!.status, 'completed');
+          expect(server.uploads[session.id]!['status'], 'completed');
+        },
+      );
+
+      test(
+        'signal lost before it uploads: stays queued until it can',
+        () async {
+          final session = await finishedUnqueued();
+          server.refuseSession[session.id] = 0; // no signal for the upload
+          await repo.pull(force: true);
+          await repo.sync();
+          expect(await repo.pending(), contains(session.id));
+          server.refuseSession.remove(session.id);
+          await repo.sync();
+          expect(server.uploads[session.id]!['status'], 'completed');
+          expect(await repo.pending(), isEmpty);
+        },
+      );
+
+      test(
+        'carried on elsewhere since: the server\'s copy, and says what went',
+        () async {
+          final told = <Dropped>[];
+          repo = SessionRepository(server.api, store, onDropped: told.add);
+          final session = await finishedUnqueued();
+          final web = Session.fromJson(server.uploads[session.id]!);
+          logRound(web, 1);
+          server.savedElsewhere(web.toJson());
+          await repo.pull(force: true);
+          await repo.sync();
+          final here = (await repo.session(session.id))!;
+          expect(here.status, 'in_progress');
+          expect(told.single.sets, ['Dead bug, round 1: 10 reps']);
+          expect(await repo.pending(), isEmpty); // not queued again
+          expect(server.uploads[session.id]!['status'], 'in_progress');
+        },
+      );
+    });
+
+    group(
+      'finished and never sent (Log as planned, app stopped in between)',
+      () {
+        /// Finished and saved on the phone with nothing queued.
+        Future<Session> neverSent({DateTime? startedAt}) async {
+          final session = Session.start(FakeServer.template, now: startedAt)
+            ..status = 'completed'
+            ..endedAt = DateTime.now();
+          logRound(session, 1);
+          await store.saveSession(session.toJson());
+          return session;
+        }
+
+        test('is queued and uploaded when the app opens', () async {
+          await repo.queueNeverSent(); // first run: nothing to note
+          // Logged for a day long ago, as Log past workout can.
+          final session = await neverSent(startedAt: DateTime.utc(2024, 3, 1));
+          await repo.queueNeverSent();
+          await repo.sync();
+          expect(server.uploads[session.id]!['status'], 'completed');
+          expect(await repo.pending(), isEmpty);
+        });
+
+        test(
+          'not one already there the first time (from before revisions)',
+          () async {
+            // Maybe deleted on the server since, or past History's list.
+            final old = await neverSent();
+            await repo.queueNeverSent();
+            await repo.queueNeverSent();
+            expect(await repo.pending(), isEmpty);
+            expect(server.uploads, isNot(contains(old.id)));
+          },
+        );
+
+        test('a delete stopped half-way doesn\'t bring it back', () async {
+          await repo.queueNeverSent();
+          final session = Session.start(FakeServer.template)
+            ..status = 'completed'
+            ..endedAt = DateTime.now();
+          server.refuseSession[session.id] = 0; // never reaches the server
+          await repo.save(session);
+          await repo.sync();
+          final stopping = StoppingStore(SharedPreferencesAsync())
+            ..stopped = true;
+          await expectLater(
+            SessionRepository(server.api, stopping).delete(session.id),
+            throwsStateError,
+          );
+          // Opened again.
+          server.refuseSession.remove(session.id);
+          await repo.queueNeverSent();
+          await repo.sync();
+          expect(await repo.session(session.id), isNull);
+          expect(server.uploads, isNot(contains(session.id)));
+          expect(await repo.pending(), isEmpty);
+        });
+
+        test('not one the server has (with a revision)', () async {
+          await repo.queueNeverSent();
+          final uploaded = Session.start(FakeServer.template)
+            ..status = 'completed'
+            ..endedAt = DateTime.now();
+          await repo.save(uploaded);
+          await repo.sync();
+          server.uploads.clear();
+          await repo.queueNeverSent();
+          expect(await repo.pending(), isEmpty);
+        });
+      },
+    );
 
     test('pulls at most every 15 seconds unless forced', () async {
       server.savedElsewhere(startedElsewhere());

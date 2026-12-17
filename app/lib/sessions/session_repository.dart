@@ -237,9 +237,53 @@ class SessionRepository {
     }
     // After the server, so a failed delete leaves everything as it was. An
     // upload still in flight is refused now, and its outbox entry is gone.
-    await _changeOutbox((outbox) => outbox.remove(id));
-    await _store.deleteSession(id);
-    await _store.deleteSynced(id);
+    // The session goes first: if the app stops in between, an entry with no
+    // session is cleared by the next upload, but a finished session with no
+    // entry would look never sent ([queueNeverSent]) and come back.
+    await _locked(() async {
+      await _store.deleteSession(id);
+      await _store.deleteSynced(id);
+      final outbox = await _store.outbox();
+      if (outbox.remove(id) != null) await _store.saveOutbox(outbox);
+    });
+  }
+
+  /// Queue finished sessions the server has never had: nothing queued and no
+  /// revision from the server. Log as planned saves a session already
+  /// finished, so if the app was stopped between saving one and queueing it,
+  /// nothing else would ever send it. (One finished on the server's
+  /// unfinished list is caught by [pull].)
+  ///
+  /// Sessions from before revisions were kept have none either, and could be
+  /// ones the server has since deleted: the first run notes every finished
+  /// session without a revision, queues none of them, and skips them from
+  /// then on. A session's dates can't tell them apart: a past workout can be
+  /// logged for any day.
+  Future<void> queueNeverSent() async {
+    var queued = false;
+    await _locked(() async {
+      final outbox = await _store.outbox();
+      final revisions = await _store.revisions();
+      final unsent = {
+        for (final json in await _store.sessions())
+          if (Session.fromJson(json) case final s
+              when !s.isUnfinished &&
+                  !outbox.containsKey(s.id) &&
+                  !revisions.containsKey(s.id))
+            s.id,
+      };
+      final known = await _store.knownUnsent();
+      if (known == null) {
+        await _store.saveKnownUnsent(unsent);
+        return;
+      }
+      for (final id in unsent.difference(known)) {
+        outbox[id] = OutboxEntry(revision: 1);
+        queued = true;
+      }
+      if (queued) await _store.saveOutbox(outbox);
+    });
+    if (queued) unawaited(sync());
   }
 
   /// How long a finished workout stays on this phone once the server has it.
@@ -424,13 +468,29 @@ class SessionRepository {
     final outbox = await _store.outbox();
     final revisions = await _store.revisions();
     var changed = false;
+    final finishedHere = <String>[];
     for (final MapEntry(key: id, value: revision) in onServer.entries) {
       if (outbox.containsKey(id)) continue; // changes here still to upload
+      final local = await _store.session(id);
+      // Finished here, unfinished there, nothing queued: the app was stopped
+      // between saving the finish and queueing it. A finished workout is
+      // never reopened, so this copy is the newer one: queue it, rather than
+      // taking the server's and losing the finish.
+      if (local != null && !Session.fromJson(local).isUnfinished) {
+        finishedHere.add(id);
+        continue;
+      }
       final upToDate =
-          revision != null &&
-          revisions[id] == revision &&
-          await _store.session(id) != null;
+          revision != null && revisions[id] == revision && local != null;
       if (!upToDate) changed |= await _reload(id, unlessChangedHere: true);
+    }
+    if (finishedHere.isNotEmpty) {
+      await _changeOutbox((outbox) {
+        for (final id in finishedHere) {
+          outbox.putIfAbsent(id, () => OutboxEntry(revision: 1));
+        }
+      });
+      unawaited(sync());
     }
     // Unfinished here but not there: finished, ended or deleted elsewhere.
     for (final s in await unfinished()) {
@@ -552,6 +612,7 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
       );
     },
   );
+  unawaited(repository.queueNeverSent());
   unawaited(repository.pruneFinished());
   // Retry uploads regularly while the app is open.
   final timer = Timer.periodic(
