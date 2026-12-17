@@ -471,12 +471,14 @@ class SessionRepository {
   Future<Set<String>> onServer() async =>
       (await _store.revisions()).keys.toSet();
 
+  /// Statuses that hold up every upload, not just this session's: no signal,
+  /// signed out, too many requests, or the server down or starting up.
+  static const _stopsUploads = {0, 401, 403, 408, 429, 502, 503, 504};
+
   /// The server won't take the session as it is, so sending it again unchanged
   /// won't help. A 404 counts only when it's the API saying the workout isn't
   /// this user's: any other (a Wi-Fi sign-in page, a wrong address) has nothing
   /// to do with the session.
-  static const _stopsUploads = {0, 401, 403, 408, 429, 502, 503, 504};
-
   static bool refusal(ApiException e) =>
       e.statusCode == 409 ||
       e.statusCode == 422 ||
