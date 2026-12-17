@@ -116,7 +116,14 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
 
   Future<void> _reloadAfterConflict(String message, String staleId) async {
     await _sayReloading(context, message);
-    final latest = await _latestVersion(staleId);
+    final String latest;
+    try {
+      latest = await _latestVersion(staleId);
+    } on ApiException catch (e) {
+      // No signal, or deleted since: the changes stay, and it says why.
+      _snack(e.message);
+      return;
+    }
     if (!mounted) return;
     if (latest == staleId) {
       await _load(staleId);
@@ -694,6 +701,8 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
       // be refused every time, so take the latest version.
       if (e.statusCode == 409 && block.id != null) {
         await _reloadAfterConflict(e.message, block.id!);
+      } else if (_deletedElsewhere(e) && block.id != null) {
+        _gone(e.message);
       } else {
         _snack(e.message);
       }
@@ -707,13 +716,8 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
       latest = await _latestVersion(staleId);
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.statusCode == 404) {
-        // Deleted elsewhere: say so in place of the editor. Nothing is left
-        // to save or delete, so leaving doesn't ask about the changes.
-        setState(() {
-          _draft = null;
-          _loadError = e.message;
-        });
+      if (_deletedElsewhere(e)) {
+        _gone(e.message);
       } else {
         // No signal or a server error: the changes stay, to save again.
         _snack(e.message);
@@ -729,6 +733,16 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
       context.go('/workouts/blocks/$latest/edit');
     }
   }
+
+  static bool _deletedElsewhere(ApiException e) =>
+      e.statusCode == 404 && e.message == 'Block not found';
+
+  /// Deleted elsewhere: say so in place of the editor. Nothing is left to save
+  /// or delete, so leaving doesn't ask about the changes.
+  void _gone(String message) => setState(() {
+    _draft = null;
+    _loadError = message;
+  });
 
   /// The block's current version: [id] or a later one.
   Future<String> _latestVersion(String id) async {

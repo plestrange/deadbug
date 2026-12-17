@@ -25,6 +25,9 @@ class FakeApi {
   /// ...or the server fails when asked for it.
   bool b3Fails = false;
 
+  /// b1 was deleted elsewhere, unedited.
+  bool b1Deleted = false;
+
   late final client = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
@@ -57,6 +60,9 @@ class FakeApi {
                 jsonEncode({..._core, 'id': 'b3', 'rounds': 5}),
                 200,
               );
+      }
+      if (request.method == 'PUT' && path == '/blocks/b1' && b1Deleted) {
+        return http.Response('{"detail": "Block not found"}', 404);
       }
       if (request.method == 'PUT' && path == '/blocks/b1' && b1Stale) {
         return http.Response(
@@ -265,6 +271,21 @@ void main() {
       await tester.binding.handlePopRoute(); // back
       await tester.pumpAndSettle();
       expect(find.text('Discard changes?'), findsOneWidget);
+    });
+
+    testWidgets('deleted without being edited: says so', (tester) async {
+      final api = FakeApi();
+      await tester.pumpWidget(app(api, '/blocks/b1/edit'));
+      await tester.pumpAndSettle();
+      api.b1Deleted = true;
+      await tester.tap(find.byIcon(Icons.add_circle_outline));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Block not found'), findsOneWidget);
+      expect(find.byTooltip('More'), findsNothing);
+      await tester.binding.handlePopRoute(); // back
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsNothing);
     });
 
     testWidgets('deleted since: says so', (tester) async {

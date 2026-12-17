@@ -15,6 +15,9 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 class FakeApi {
   final saved = <Map<String, dynamic>>[];
 
+  /// w1, saved: refused as changed elsewhere, then the server fails.
+  bool w1Refused = false;
+
   late final client = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
@@ -31,6 +34,28 @@ class FakeApi {
       }
       if (request.method == 'GET' && request.url.path == '/exercises') {
         return http.Response(jsonEncode([_deadBug]), 200);
+      }
+      if (request.method == 'GET' && request.url.path == '/workouts/w1') {
+        return w1Refused
+            ? http.Response('{"detail": "Server error"}', 500)
+            : http.Response(
+                jsonEncode({
+                  'id': 'w1',
+                  'name': 'Morning PT',
+                  'notes': null,
+                  'folder': null,
+                  'blocks': <Object>[],
+                }),
+                200,
+              );
+      }
+      if (request.method == 'PUT' && request.url.path == '/workouts/w1') {
+        w1Refused = true;
+        return http.Response(
+          '{"detail": "This workout changed since you opened it. Reload to '
+          'get the latest version."}',
+          409,
+        );
       }
       if (request.method == 'POST' && request.url.path == '/workouts') {
         saved.add(jsonDecode(request.body) as Map<String, dynamic>);
@@ -54,7 +79,7 @@ class FakeApi {
   };
 }
 
-Widget app(FakeApi api) {
+Widget app(FakeApi api, {String start = '/new'}) {
   // The exercise picker shows the copy saved on the phone first.
   SharedPreferencesAsyncPlatform.instance =
       InMemorySharedPreferencesAsync.empty();
@@ -62,9 +87,13 @@ Widget app(FakeApi api) {
     overrides: [apiClientProvider.overrideWithValue(api.client)],
     child: MaterialApp.router(
       routerConfig: GoRouter(
-        initialLocation: '/new',
+        initialLocation: start,
         routes: [
           GoRoute(path: '/new', builder: (_, _) => const WorkoutEditorScreen()),
+          GoRoute(
+            path: '/w1/edit',
+            builder: (_, _) => const WorkoutEditorScreen(id: 'w1'),
+          ),
           GoRoute(
             path: '/workouts/:id',
             builder: (_, state) => Text('Saved ${state.pathParameters['id']}'),
@@ -188,5 +217,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Give the workout a name'), findsOneWidget);
     expect(api.saved, isEmpty);
+  });
+
+  testWidgets('a stale save whose reload fails says so and keeps the edits', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    await tester.pumpWidget(app(api, start: '/w1/edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reload'));
+    await tester.pumpAndSettle();
+    expect(find.text('Server error'), findsOneWidget);
+    expect(find.text('Edit workout'), findsOneWidget);
   });
 }
