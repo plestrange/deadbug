@@ -60,10 +60,14 @@ final squat = {
   'points': [point(16, 35.5)],
 };
 
+/// Each path's query, as last asked for.
+final queries = <String, Map<String, String>>{};
+
 ApiClient api(Map<String, Object> responses) => ApiClient(
   baseUrl: 'http://api',
   apiKey: 'key',
   httpClient: MockClient((request) async {
+    queries[request.url.path] = request.url.queryParameters;
     final body = responses[request.url.path];
     return body == null
         ? http.Response('{"detail": "Not found"}', 404)
@@ -383,6 +387,11 @@ void main() {
       await tester.tap(find.text('Goblet squat'));
       await tester.pumpAndSettle();
       expect(find.byType(ExerciseProgressScreen), findsOneWidget);
+
+      // Both ask by this phone's day, to date maxes from workouts.
+      final offset = '${DateTime.now().timeZoneOffset.inSeconds}';
+      expect(queries['/rep-maxes'], {'utc_offset_s': offset});
+      expect(queries['/progress/squat'], {'utc_offset_s': offset});
     });
 
     testWidgets('Progress links to rep maxes', (tester) async {

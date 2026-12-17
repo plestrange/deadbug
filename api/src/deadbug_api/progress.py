@@ -25,10 +25,11 @@ with none. It has no estimate or volume: those would need your own weight.
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
+from fastapi import Query
 from sqlalchemy import select
 
 from deadbug_api import bands, resistance, schemas
@@ -48,6 +49,17 @@ from deadbug_api.units import from_kg
 Measure = Literal["weight", "band", "duration", "reps"]
 
 UNFINISHED = (SessionStatus.in_progress, SessionStatus.paused)
+
+UtcOffset = Annotated[
+    int,
+    Query(
+        ge=-14 * 3600,
+        le=14 * 3600,
+        description="Your time zone's offset from UTC, in seconds, to date workouts by your "
+        "day (as maxes added by hand are). UTC if not given.",
+    ),
+]
+
 
 # Rep counts the rep-max table has rows for; and the most reps an estimate is made from,
 # since past about a dozen the formula drifts.
@@ -120,17 +132,24 @@ def _weighed(
     return [(s, kg, s.reps) for s in sets if (kg := _kg(s, done_with)) is not None and s.reps]
 
 
+def _day(started_at: datetime, offset: timedelta) -> date:
+    """The day a workout started on, in the time zone [offset] from UTC."""
+    return (started_at.astimezone(UTC) + offset).date()
+
+
 def rep_maxes(
     by_session: dict[uuid.UUID, tuple[Any, list[SetLog]]],
     manual: list[RepMax],
     unit: WeightUnit,
     done_with: str | None = None,
+    offset: timedelta = timedelta(0),
 ) -> list[dict[str, Any]]:
     """One row per rep count done, up to TABLE_REPS: the heaviest weight for that many reps
     or more, the earliest if tied. So 5 × 185 raises a 3-rep max of 180, but adds no 4-rep
-    row if you've never done 4."""
+    row if you've never done 4. [offset]: your time zone's, to date workouts by your day,
+    as maxes added by hand are."""
     done: list[tuple[int, Decimal, date, dict[str, Any]]] = [
-        (reps, kg, started_at.date(), {"session_id": sid, "started_at": started_at})
+        (reps, kg, _day(started_at, offset), {"session_id": sid, "started_at": started_at})
         for sid, (started_at, sets) in by_session.items()
         for _, kg, reps in _weighed(sets, done_with)
     ] + [
@@ -155,6 +174,7 @@ def _line(
     rank: dict[uuid.UUID, int],
     manual: list[RepMax] | None = None,
     held: bool = False,
+    offset: timedelta = timedelta(0),
 ) -> dict[str, Any]:
     """Weights are in [unit], the user's chosen unit, whatever they were entered in. [rank]
     is each band's place in its set. [manual] are maxes added by hand, given only when the
@@ -243,7 +263,7 @@ def _line(
         "points": points,
     }
     if manual is not None and measure == "weight":
-        line["rep_maxes"] = rep_maxes(by_session, manual, unit, done_with)
+        line["rep_maxes"] = rep_maxes(by_session, manual, unit, done_with, offset)
     return line
 
 
@@ -265,8 +285,10 @@ def _progress(
     unit: WeightUnit,
     rank,
     manual: list[RepMax] | None = None,
+    offset: timedelta = timedelta(0),
 ) -> dict[str, Any]:
-    """[manual]: maxes added by hand, given only when rep-max tables are wanted."""
+    """[manual]: maxes added by hand, given only when rep-max tables are wanted. [offset]:
+    your time zone's, for the days of maxes."""
     sessions_by: dict[str | None, dict] = defaultdict(dict)
     for done_with, sessions in by_resistance.items():
         # One line, even if it once had a choice.
@@ -303,24 +325,33 @@ def _progress(
             rank,
             None if manual is None or held else manual_by[done_with],
             held=held,
+            offset=offset,
         )
         for done_with, held, sessions in parts
     ]
     if not exercise.resistances and len(lines) <= 1:
-        line = lines[0] if lines else _line(exercise, None, {}, with_sets, unit, rank, manual)
+        line = (
+            lines[0]
+            if lines
+            else _line(exercise, None, {}, with_sets, unit, rank, manual, offset=offset)
+        )
         return {"exercise_id": exercise.id, "name": exercise.name, **line}
     lines = [line for line in lines if line["points"] or line.get("rep_maxes")]
     # Most recently used first; any with only maxes added by hand come last.
     used = [line for line in lines if line["points"]]
     used.sort(key=lambda line: line["points"][-1]["started_at"], reverse=True)
     lines = used + [line for line in lines if not line["points"]]
-    first = lines[0] if lines else _line(exercise, None, {}, with_sets, unit, rank, manual)
+    first = (
+        lines[0]
+        if lines
+        else _line(exercise, None, {}, with_sets, unit, rank, manual, offset=offset)
+    )
     return {"exercise_id": exercise.id, "name": exercise.name, **first, "lines": lines}
 
 
-def _latest(line: dict[str, Any]) -> date:
+def _latest(line: dict[str, Any], offset: timedelta) -> date:
     """When a line's newest max was set."""
-    return max(r.get("achieved_on") or r["started_at"].date() for r in line["rep_maxes"])
+    return max(r.get("achieved_on") or _day(r["started_at"], offset) for r in line["rep_maxes"])
 
 
 def all_progress(db, user: User) -> list[schemas.ExerciseProgress]:
@@ -339,11 +370,15 @@ def all_progress(db, user: User) -> list[schemas.ExerciseProgress]:
     return sorted(progress, key=lambda p: (-p.points[-1].started_at.timestamp(), p.name))
 
 
-def exercise_progress(db, user: User, exercise: Exercise) -> schemas.ExerciseProgressDetail:
+def exercise_progress(
+    db, user: User, exercise: Exercise, offset: timedelta = timedelta(0)
+) -> schemas.ExerciseProgressDetail:
     lines = _by_exercise(db, _logged(user, exercise.id)).get(exercise.id, {})
     manual = _manual(db, user).get(exercise.id, [])
     return schemas.ExerciseProgressDetail.model_validate(
-        _progress(exercise, lines, True, user.default_weight_unit, _ranks(db, [lines]), manual)
+        _progress(
+            exercise, lines, True, user.default_weight_unit, _ranks(db, [lines]), manual, offset
+        )
     )
 
 
@@ -357,7 +392,9 @@ def _manual(db, user: User) -> dict[uuid.UUID, list[RepMax]]:
     return grouped
 
 
-def all_rep_maxes(db, user: User) -> list[schemas.ExerciseRepMaxes]:
+def all_rep_maxes(
+    db, user: User, offset: timedelta = timedelta(0)
+) -> list[schemas.ExerciseRepMaxes]:
     """Every lift with a max, the most recently set first."""
     grouped = _by_exercise(db, _logged(user))
     manual = _manual(db, user)
@@ -367,7 +404,7 @@ def all_rep_maxes(db, user: User) -> list[schemas.ExerciseRepMaxes]:
     found = []
     for ex_id in ids:
         progress = _progress(
-            exercises[ex_id], grouped.get(ex_id, {}), False, unit, {}, manual.get(ex_id, [])
+            exercises[ex_id], grouped.get(ex_id, {}), False, unit, {}, manual.get(ex_id, []), offset
         )
         lines = progress.get("lines") or [progress]
         lines = [line for line in lines if line.get("rep_maxes")]
@@ -376,7 +413,7 @@ def all_rep_maxes(db, user: User) -> list[schemas.ExerciseRepMaxes]:
                 {
                     "exercise_id": ex_id,
                     "name": progress["name"],
-                    "latest": max(_latest(line) for line in lines),
+                    "latest": max(_latest(line, offset) for line in lines),
                     "lines": lines,
                 }
             )

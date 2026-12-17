@@ -353,20 +353,28 @@ final progressProvider = FutureProvider<List<ExerciseProgress>>((ref) async {
   ];
 });
 
+/// So maxes from workouts are dated by this phone's day, as ones added by
+/// hand are.
+Map<String, String> _yourDay() => {
+  'utc_offset_s': '${DateTime.now().timeZoneOffset.inSeconds}',
+};
+
 /// One exercise's progress, with the sets logged each time.
 final exerciseProgressProvider =
     FutureProvider.family<ExerciseProgress, String>((ref, exerciseId) async {
       _refreshOnFinishedUploads(ref);
       final json = await ref
           .watch(apiClientProvider)
-          .get('/progress/$exerciseId');
+          .get('/progress/$exerciseId', query: _yourDay());
       return ExerciseProgress.fromJson(json as Map<String, dynamic>);
     });
 
 /// Every lift with a max, the most recently set first.
 final repMaxesProvider = FutureProvider<List<ExerciseRepMaxes>>((ref) async {
   _refreshOnFinishedUploads(ref);
-  final json = await ref.watch(apiClientProvider).get('/rep-maxes');
+  final json = await ref
+      .watch(apiClientProvider)
+      .get('/rep-maxes', query: _yourDay());
   return [
     for (final e in json as List)
       ExerciseRepMaxes.fromJson(e as Map<String, dynamic>),
