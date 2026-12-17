@@ -70,7 +70,9 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
       final json = await api.post('/exercises', {'name': _search});
       ref.invalidate(fetchedExercisesProvider);
       ref.invalidate(exercisesProvider);
-      if (mounted) Navigator.pop(context, Exercise.fromJson(json));
+      if (mounted) {
+        Navigator.pop(context, Exercise.fromJson(json as Map<String, dynamic>));
+      }
     } on ApiException catch (e) {
       setState(() => _creating = false);
       if (mounted) {
@@ -301,7 +303,7 @@ Future<Map<String, dynamic>?> pickBlock(
                       first: folderId,
                       manage: false,
                       itemBuilder: (b) => ListTile(
-                        title: Text(b['name']),
+                        title: Text(b['name'] as String),
                         subtitle: Text(
                           '${(b['exercises'] as List).length} exercises'
                           '${(b['used_in'] as List).isEmpty ? '' : ' · in ${(b['used_in'] as List).map((w) => w['name']).join(', ')}'}',

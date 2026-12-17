@@ -41,7 +41,7 @@ final exercisesProvider = StreamProvider.family<List<Exercise>, String>((
   search,
 ) {
   List<Exercise> parse(List<dynamic> json) => [
-    for (final e in json) Exercise.fromJson(e),
+    for (final e in json) Exercise.fromJson(e as Map<String, dynamic>),
   ];
   if (search.isEmpty) {
     return savedThenFetched(
@@ -65,7 +65,7 @@ final exerciseProvider = FutureProvider.family<Exercise, String>((
   id,
 ) async {
   final json = await ref.watch(apiClientProvider).get('/exercises/$id');
-  return Exercise.fromJson(json);
+  return Exercise.fromJson(json as Map<String, dynamic>);
 });
 
 /// Your workouts from the API. Also saves the list and each workout's
@@ -85,7 +85,7 @@ final fetchedWorkoutsProvider = FutureProvider<List<dynamic>>((ref) async {
 /// a few seconds to wake up, then the API's.
 final workoutsProvider = StreamProvider<List<WorkoutSummary>>((ref) {
   List<WorkoutSummary> parse(List<dynamic> json) => [
-    for (final w in json) WorkoutSummary.fromJson(w),
+    for (final w in json) WorkoutSummary.fromJson(w as Map<String, dynamic>),
   ];
   return savedThenFetched(
     ref
@@ -105,7 +105,8 @@ final archivedWorkoutsProvider = FutureProvider<List<WorkoutSummary>>((
       .get('/workouts', query: {'include_archived': 'true'});
   return [
     for (final w in json as List)
-      if (w['archived_at'] != null) WorkoutSummary.fromJson(w),
+      if (w['archived_at'] != null)
+        WorkoutSummary.fromJson(w as Map<String, dynamic>),
   ];
 });
 
@@ -118,7 +119,7 @@ final workoutTemplateProvider =
 
 final workoutProvider = FutureProvider.family<Workout, String>((ref, id) async {
   final json = await ref.watch(apiClientProvider).get('/workouts/$id');
-  return Workout.fromJson(json);
+  return Workout.fromJson(json as Map<String, dynamic>);
 });
 
 /// A workout put together from what's on the phone: the Workouts list and
@@ -129,7 +130,7 @@ final savedWorkoutProvider = FutureProvider.autoDispose
       final store = ref.watch(localStoreProvider);
       final list = [
         for (final w in await store.workouts() ?? const [])
-          WorkoutSummary.fromJson(w),
+          WorkoutSummary.fromJson(w as Map<String, dynamic>),
       ];
       final summary = list.where((w) => w.id == id).firstOrNull;
       final template = await store.template(id);
@@ -139,7 +140,7 @@ final savedWorkoutProvider = FutureProvider.autoDispose
       for (final w in list) {
         final blocks = (await store.template(w.id))?['blocks'] as List? ?? [];
         for (final source in {for (final b in blocks) b['source_block_id']}) {
-          if (source != null) (usedIn[source] ??= []).add(w.name);
+          if (source != null) (usedIn[source as String] ??= []).add(w.name);
         }
       }
       return Workout(
@@ -151,14 +152,14 @@ final savedWorkoutProvider = FutureProvider.autoDispose
           for (final b in template['blocks'] as List)
             Placement(
               block: Block(
-                id: b['source_block_id'] ?? '',
-                name: b['name'],
-                flow: b['flow'],
-                rounds: b['rounds'],
+                id: (b['source_block_id'] ?? '') as String,
+                name: b['name'] as String,
+                flow: b['flow'] as String,
+                rounds: b['rounds'] as int,
                 usedIn: usedIn[b['source_block_id']] ?? const [],
                 exercises: [
                   for (final e in b['exercises'] as List)
-                    BlockExercise.fromJson(e),
+                    BlockExercise.fromJson(e as Map<String, dynamic>),
                 ],
               ),
             ),

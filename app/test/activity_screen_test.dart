@@ -83,7 +83,7 @@ void main() {
               apiKey: 'key',
               httpClient: MockClient((request) async {
                 if (request.method == 'PATCH') {
-                  patches.add(jsonDecode(request.body));
+                  patches.add(jsonDecode(request.body) as Map<String, dynamic>);
                   if (patches.last['distance_m'] case final num m) {
                     served = {
                       ...served,

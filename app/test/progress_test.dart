@@ -19,7 +19,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
-Map<String, dynamic> point(int day, num value, {List<Map>? sets}) => {
+Map<String, dynamic> point(
+  int day,
+  num value, {
+  List<Map<String, dynamic>>? sets,
+}) => {
   'session_id': 's$day',
   'started_at': DateTime.utc(2026, 10, day, 15).toIso8601String(),
   'value': value,
@@ -254,7 +258,7 @@ void main() {
     await show(
       tester,
       api({
-        '/progress/plank': {...plank, 'points': []},
+        '/progress/plank': {...plank, 'points': <dynamic>[]},
       }),
       '/progress/plank',
     );

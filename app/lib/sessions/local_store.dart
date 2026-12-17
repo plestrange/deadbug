@@ -112,7 +112,9 @@ class LocalStore {
 
   Future<Map<String, OutboxEntry>> outbox() async {
     final json = await _read(_outboxKey) ?? {};
-    return json.map((id, e) => MapEntry(id, OutboxEntry.fromJson(e)));
+    return json.map(
+      (id, e) => MapEntry(id, OutboxEntry.fromJson(e as Map<String, dynamic>)),
+    );
   }
 
   Future<void> saveOutbox(Map<String, OutboxEntry> outbox) =>
@@ -160,9 +162,9 @@ class OutboxEntry {
   OutboxEntry({required this.revision, this.error, this.status});
 
   factory OutboxEntry.fromJson(Map<String, dynamic> json) => OutboxEntry(
-    revision: json['revision'],
-    error: json['error'],
-    status: json['status'],
+    revision: json['revision'] as int,
+    error: json['error'] as String?,
+    status: json['status'] as int?,
   );
 
   final int revision;

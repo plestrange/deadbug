@@ -32,7 +32,7 @@ void main() {
     httpClient: MockClient((request) async {
       if (!online) throw http.ClientException('No signal');
       expect((request.method, request.url.path), ('POST', '/app-errors'));
-      posted.add(jsonDecode(request.body));
+      posted.add(jsonDecode(request.body) as List<dynamic>);
       return http.Response('', 204);
     }),
   );
@@ -108,7 +108,7 @@ void main() {
     log = ErrorLog(SharedPreferencesAsync(), () => DateTime(2026, 12, 8, 9));
     await log.record('async', 'boom', null);
     await uploadErrors(api(), log);
-    final sent = DateTime.parse(posted.single.single['time']);
+    final sent = DateTime.parse(posted.single.single['time'] as String);
     expect(sent.isAtSameMomentAs(DateTime(2026, 12, 8, 9)), isTrue);
     expect(posted.single.single['time'], endsWith('Z'));
   });

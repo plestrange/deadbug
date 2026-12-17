@@ -112,7 +112,9 @@ class SessionRepository {
 
   Future<Map<String, dynamic>> _fetchTemplate(String workoutId) async {
     try {
-      final fresh = await _api.get('/workouts/$workoutId/session-template');
+      final fresh = await _api.get(
+        '/workouts/$workoutId/session-template',
+      ) as Map<String, dynamic>;
       await _store.saveTemplate(fresh);
       return fresh;
     } on ApiException catch (e) {
@@ -141,7 +143,8 @@ class SessionRepository {
     try {
       for (final id in workoutIds) {
         await _store.saveTemplate(
-          await _api.get('/workouts/$id/session-template'),
+          (await _api.get('/workouts/$id/session-template'))
+              as Map<String, dynamic>,
         );
       }
     } on ApiException {

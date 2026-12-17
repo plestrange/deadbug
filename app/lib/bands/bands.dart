@@ -50,10 +50,10 @@ class Band {
   });
 
   factory Band.fromJson(Map<String, dynamic> json) => Band(
-    id: json['id'],
-    colour: json['colour'],
-    note: json['note'],
-    removed: json['removed'] ?? false,
+    id: json['id'] as String,
+    colour: json['colour'] as String,
+    note: json['note'] as String?,
+    removed: (json['removed'] ?? false) as bool,
   );
 
   final String id;
@@ -86,10 +86,13 @@ class BandKind {
   });
 
   factory BandKind.fromJson(Map<String, dynamic> json) => BandKind(
-    id: json['id'],
-    name: json['name'],
-    removed: json['removed'] ?? false,
-    bands: [for (final b in json['bands'] as List) Band.fromJson(b)],
+    id: json['id'] as String,
+    name: json['name'] as String,
+    removed: (json['removed'] ?? false) as bool,
+    bands: [
+      for (final b in json['bands'] as List)
+        Band.fromJson(b as Map<String, dynamic>),
+    ],
   );
 
   final String id;
@@ -120,8 +123,10 @@ class Bands {
           for (final b in k.bands) b.id: (k, b),
       };
 
-  factory Bands.fromJson(Map<String, dynamic> json) =>
-      Bands([for (final k in json['kinds'] as List) BandKind.fromJson(k)]);
+  factory Bands.fromJson(Map<String, dynamic> json) => Bands([
+    for (final k in json['kinds'] as List)
+      BandKind.fromJson(k as Map<String, dynamic>),
+  ]);
 
   static final empty = Bands([]);
 

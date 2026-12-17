@@ -76,14 +76,14 @@ class LoggedError {
   factory LoggedError.fromJson(Map<String, dynamic> json) => LoggedError(
     // Lines kept before uploads began have no id: one made from the line
     // stays the same until it's saved.
-    id: json['id'] ?? '${json['time']} ${json['kind']}',
-    time: DateTime.parse(json['time']),
-    kind: json['kind'],
-    message: json['message'],
-    route: json['route'],
-    stack: json['stack'],
-    count: json['count'] ?? 1,
-    sent: json['sent'] ?? false,
+    id: (json['id'] ?? '${json['time']} ${json['kind']}') as String?,
+    time: DateTime.parse(json['time'] as String),
+    kind: json['kind'] as String,
+    message: json['message'] as String,
+    route: json['route'] as String?,
+    stack: json['stack'] as String?,
+    count: (json['count'] ?? 1) as int,
+    sent: (json['sent'] ?? false) as bool,
   );
 
   /// As text, for pasting into a message.
@@ -179,7 +179,7 @@ class ErrorLog {
         final last = jsonDecode(text) as Map<String, dynamic>;
         message +=
             ' · last time on ${last['route']}, still running at '
-            '${DateTime.parse(last['time']).toIso8601String()}';
+            '${DateTime.parse(last['time'] as String).toIso8601String()}';
       }
     } catch (_) {}
     final entry = LoggedError(time: _clock(), kind: 'opened', message: message);

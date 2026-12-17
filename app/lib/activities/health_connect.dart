@@ -113,7 +113,7 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
   final activities = await hc.read(since);
   await _logTraces(prefs, activities);
   for (final a in activities) {
-    if (a['heart_rate'] case final List readings) {
+    if (a['heart_rate'] case final List<dynamic> readings) {
       a['heart_rate'] = thinHeartRate(readings);
     }
   }
@@ -127,7 +127,8 @@ Future<int> importActivities(ApiClient api, HealthConnect hc) async {
       throw refusedImport(e, batch) ?? e;
     }
     imported.addAll([
-      for (final a in saved as List) ActivitySummary.fromJson(a),
+      for (final a in saved as List)
+        ActivitySummary.fromJson(a as Map<String, dynamic>),
     ]);
   }
   await prefs.setInt(_importedUntilKey, now.millisecondsSinceEpoch);

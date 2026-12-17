@@ -34,7 +34,11 @@ void main() {
           );
         }
         return http.Response(
-          jsonEncode({'workout_id': 'w1', 'name': 'PT routine', 'blocks': []}),
+          jsonEncode({
+            'workout_id': 'w1',
+            'name': 'PT routine',
+            'blocks': <dynamic>[],
+          }),
           200,
         );
       }),

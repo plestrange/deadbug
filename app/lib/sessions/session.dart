@@ -35,37 +35,46 @@ class Session {
   factory Session.start(Map<String, dynamic> template, {DateTime? now}) =>
       Session(
         id: newId(),
-        workoutId: template['workout_id'],
-        name: template['name'],
+        workoutId: template['workout_id'] as String?,
+        name: template['name'] as String,
         status: 'in_progress',
         startedAt: (now ?? DateTime.now()).toUtc(),
-        defaultWeightUnit: template['default_weight_unit'] ?? 'lb',
-        defaultLeadInS: template['default_lead_in_s'] ?? 10,
-        defaultSwitchSidesS: template['default_switch_sides_s'] ?? 10,
+        defaultWeightUnit: (template['default_weight_unit'] ?? 'lb') as String,
+        defaultLeadInS: (template['default_lead_in_s'] ?? 10) as int,
+        defaultSwitchSidesS: (template['default_switch_sides_s'] ?? 10) as int,
         defaultRestAfterExerciseS:
-            template['default_rest_after_exercise_s'] ?? 30,
+            (template['default_rest_after_exercise_s'] ?? 30) as int,
         blocks: [
           for (final b in template['blocks'] as List)
-            SessionBlock.fromJson({...b, 'id': newId()}),
+            SessionBlock.fromJson({
+              ...b as Map<String, dynamic>,
+              'id': newId(),
+            }),
         ],
       );
 
   factory Session.fromJson(Map<String, dynamic> json) => Session(
-    id: json['id'],
-    workoutId: json['workout_id'],
-    name: json['name'],
-    status: json['status'],
-    startedAt: DateTime.parse(json['started_at']),
-    endedAt: json['ended_at'] == null ? null : DateTime.parse(json['ended_at']),
-    resumeSessionExerciseId: json['resume_session_exercise_id'],
-    resumeRound: json['resume_round'],
-    resumeSide: json['resume_side'],
-    notes: json['notes'],
-    defaultWeightUnit: json['default_weight_unit'] ?? 'lb',
-    defaultLeadInS: json['default_lead_in_s'] ?? 10,
-    defaultSwitchSidesS: json['default_switch_sides_s'] ?? 10,
-    defaultRestAfterExerciseS: json['default_rest_after_exercise_s'] ?? 30,
-    blocks: [for (final b in json['blocks'] as List) SessionBlock.fromJson(b)],
+    id: json['id'] as String,
+    workoutId: json['workout_id'] as String?,
+    name: json['name'] as String,
+    status: json['status'] as String,
+    startedAt: DateTime.parse(json['started_at'] as String),
+    endedAt: json['ended_at'] == null
+        ? null
+        : DateTime.parse(json['ended_at'] as String),
+    resumeSessionExerciseId: json['resume_session_exercise_id'] as String?,
+    resumeRound: json['resume_round'] as int?,
+    resumeSide: json['resume_side'] as String?,
+    notes: json['notes'] as String?,
+    defaultWeightUnit: (json['default_weight_unit'] ?? 'lb') as String,
+    defaultLeadInS: (json['default_lead_in_s'] ?? 10) as int,
+    defaultSwitchSidesS: (json['default_switch_sides_s'] ?? 10) as int,
+    defaultRestAfterExerciseS:
+        (json['default_rest_after_exercise_s'] ?? 30) as int,
+    blocks: [
+      for (final b in json['blocks'] as List)
+        SessionBlock.fromJson(b as Map<String, dynamic>),
+    ],
   );
 
   final String id;
@@ -143,17 +152,17 @@ class SessionBlock {
 
   /// From a stored session, or from a template block (given a new id).
   factory SessionBlock.fromJson(Map<String, dynamic> json) => SessionBlock(
-    id: json['id'],
-    sourceBlockId: json['source_block_id'],
-    position: json['position'],
-    name: json['name'],
-    flow: json['flow'],
-    rounds: json['rounds'],
-    restBetweenRoundsS: json['rest_between_rounds_s'],
-    restAfterBlockS: json['rest_after_block_s'],
+    id: json['id'] as String,
+    sourceBlockId: json['source_block_id'] as String?,
+    position: json['position'] as int,
+    name: json['name'] as String,
+    flow: json['flow'] as String,
+    rounds: json['rounds'] as int,
+    restBetweenRoundsS: json['rest_between_rounds_s'] as int,
+    restAfterBlockS: json['rest_after_block_s'] as int,
     exercises: [
       for (final e in json['exercises'] as List)
-        SessionExercise.fromJson({'id': newId(), ...e}),
+        SessionExercise.fromJson({'id': newId(), ...e as Map<String, dynamic>}),
     ],
   );
 
@@ -219,38 +228,42 @@ class SessionExercise {
   /// A stored exercise keeps its id; a template exercise is given one.
   factory SessionExercise.fromJson(Map<String, dynamic> json) =>
       SessionExercise(
-        id: json['id'],
-        exerciseId: json['exercise_id'],
-        exerciseName: json['exercise_name'],
-        sourceBlockExerciseId: json['source_block_exercise_id'],
-        position: json['position'],
-        tracksReps: json['tracks_reps'],
-        tracksDuration: json['tracks_duration'],
-        tracksWeight: json['tracks_weight'],
-        tracksDistance: json['tracks_distance'],
-        targetReps: json['target_reps'],
-        targetRepsMax: json['target_reps_max'],
-        targetDurationS: json['target_duration_s'],
+        id: json['id'] as String,
+        exerciseId: json['exercise_id'] as String,
+        exerciseName: json['exercise_name'] as String,
+        sourceBlockExerciseId: json['source_block_exercise_id'] as String?,
+        position: json['position'] as int,
+        tracksReps: json['tracks_reps'] as bool,
+        tracksDuration: json['tracks_duration'] as bool,
+        tracksWeight: json['tracks_weight'] as bool,
+        tracksDistance: json['tracks_distance'] as bool,
+        targetReps: json['target_reps'] as int?,
+        targetRepsMax: json['target_reps_max'] as int?,
+        targetDurationS: json['target_duration_s'] as int?,
         targetWeight: (json['target_weight'] as num?)?.toDouble(),
-        targetWeightUnit: json['target_weight_unit'],
-        tracksBand: json['tracks_band'] ?? false,
-        bandKindId: json['band_kind_id'],
-        targetBandId: json['target_band_id'],
-        sides: json['sides'],
-        leadInS: json['lead_in_s'],
-        switchSidesS: json['switch_sides_s'],
-        restAfterExerciseS: json['rest_after_exercise_s'],
-        notes: json['notes'],
-        status: json['status'] ?? 'pending',
-        replacesSessionExerciseId: json['replaces_session_exercise_id'],
-        firstRound: json['first_round'] ?? 1,
-        resistance: json['resistance'],
-        plannedResistance: json['planned_resistance'],
+        targetWeightUnit: json['target_weight_unit'] as String?,
+        tracksBand: (json['tracks_band'] ?? false) as bool,
+        bandKindId: json['band_kind_id'] as String?,
+        targetBandId: json['target_band_id'] as String?,
+        sides: json['sides'] as String,
+        leadInS: json['lead_in_s'] as int,
+        switchSidesS: json['switch_sides_s'] as int,
+        restAfterExerciseS: json['rest_after_exercise_s'] as int,
+        notes: json['notes'] as String?,
+        status: (json['status'] ?? 'pending') as String,
+        replacesSessionExerciseId:
+            json['replaces_session_exercise_id'] as String?,
+        firstRound: (json['first_round'] ?? 1) as int,
+        resistance: json['resistance'] as String?,
+        plannedResistance: json['planned_resistance'] as String?,
         resistances: [...?(json['resistances'] as List?)?.cast<String>()],
         lasts: LastTime.mapFromJson(json['lasts']),
-        last: json['last'] == null ? null : LastTime.fromJson(json['last']),
+        last: json['last'] == null
+            ? null
+            : LastTime.fromJson(json['last'] as Map<String, dynamic>),
         sets: [
-          for (final s in (json['sets'] as List?) ?? []) SetLog.fromJson(s),
+          for (final s in (json['sets'] as List?) ?? [])
+            SetLog.fromJson(s as Map<String, dynamic>),
         ],
       );
 
@@ -381,16 +394,16 @@ class SetLog {
   });
 
   factory SetLog.fromJson(Map<String, dynamic> json) => SetLog(
-    id: json['id'],
-    round: json['round'],
-    side: json['side'],
-    reps: json['reps'],
-    durationS: json['duration_s'],
+    id: json['id'] as String,
+    round: json['round'] as int,
+    side: json['side'] as String?,
+    reps: json['reps'] as int?,
+    durationS: json['duration_s'] as int?,
     weight: (json['weight'] as num?)?.toDouble(),
-    weightUnit: json['weight_unit'],
-    bandId: json['band_id'],
-    resistance: json['resistance'],
-    completedAt: DateTime.parse(json['completed_at']),
+    weightUnit: json['weight_unit'] as String?,
+    bandId: json['band_id'] as String?,
+    resistance: json['resistance'] as String?,
+    completedAt: DateTime.parse(json['completed_at'] as String),
   );
 
   final String id;
@@ -435,18 +448,18 @@ class LastTime {
   });
 
   factory LastTime.fromJson(Map<String, dynamic> json) => LastTime(
-    reps: json['reps'],
-    durationS: json['duration_s'],
+    reps: json['reps'] as int?,
+    durationS: json['duration_s'] as int?,
     weight: (json['weight'] as num?)?.toDouble(),
-    weightUnit: json['weight_unit'],
-    bandId: json['band_id'],
+    weightUnit: json['weight_unit'] as String?,
+    bandId: json['band_id'] as String?,
   );
 
   /// The API's `lasts`: by resistance, "" without one.
   static Map<String, LastTime> mapFromJson(dynamic json) => {
     for (final MapEntry(:key, :value)
         in (json as Map<String, dynamic>? ?? const {}).entries)
-      key: LastTime.fromJson(value),
+      key: LastTime.fromJson(value as Map<String, dynamic>),
   };
 
   final int? reps;

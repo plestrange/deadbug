@@ -33,7 +33,7 @@ class FakeApi {
         return http.Response(jsonEncode([_deadBug]), 200);
       }
       if (request.method == 'POST' && request.url.path == '/workouts') {
-        saved.add(jsonDecode(request.body));
+        saved.add(jsonDecode(request.body) as Map<String, dynamic>);
         return http.Response(jsonEncode({'id': 'new-id'}), 201);
       }
       return http.Response('{"detail": "unexpected ${request.url}"}', 500);

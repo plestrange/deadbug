@@ -389,7 +389,7 @@ void main() {
       final store = LocalStore(SharedPreferencesAsync());
       await store.saveHistory({
         'sessions': [summaryJson('old', DateTime.utc(2026, 10, 18, 7))],
-        'activities': [],
+        'activities': <dynamic>[],
       });
       final answer = Completer<http.Response>();
       final slow = ApiClient(
@@ -438,7 +438,10 @@ void main() {
         if (request.method == 'PUT') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           onServer.add(
-            summaryJson(body['id'], DateTime.parse(body['started_at'])),
+            summaryJson(
+              body['id'] as String,
+              DateTime.parse(body['started_at'] as String),
+            ),
           );
           return http.Response(request.body, 200);
         }

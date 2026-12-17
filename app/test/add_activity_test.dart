@@ -135,7 +135,7 @@ void main() {
     expect((body['distance_m'] as num).round(), 4989); // 3.1 mi
     expect(body['heart_rate_avg'], isNull);
     expect(
-      DateTime.parse(body['started_at']).toLocal(),
+      DateTime.parse(body['started_at'] as String).toLocal(),
       DateTime(2026, 11, 18, 7, 40),
     );
     // Its page, where you can say how it felt.

@@ -89,7 +89,7 @@ class FakeServer {
         }
         uploads[id] = body;
         revisions[id] = (revisions[id] ?? 0) + 1;
-        savedBy[id] = device;
+        savedBy[id] = device as String?;
         if (loseReply) {
           loseReply = false;
           online = false;
@@ -235,7 +235,7 @@ void main() {
     server.online = true; // signal is back
     await repo.sync();
     expect(server.uploads[session.id]?['blocks'][0]['exercises'][0]['sets'], [
-      isA<Map>().having((s) => s['round'], 'round', 1),
+      isA<Map<String, dynamic>>().having((s) => s['round'], 'round', 1),
     ]);
     expect(await repo.pending(), isEmpty);
   });
@@ -328,7 +328,7 @@ void main() {
       expect((await repo.session(running.id))!.status, 'in_progress');
       final uploaded = server.uploads[past.id]!;
       expect(uploaded['status'], 'completed');
-      expect(DateTime.parse(uploaded['started_at']), startedAt);
+      expect(DateTime.parse(uploaded['started_at'] as String), startedAt);
       expect(uploaded['blocks'][0]['exercises'][0]['sets'], hasLength(2));
     },
   );
@@ -660,7 +660,7 @@ void main() {
         expect(await repo.pending(), isEmpty);
         // The server kept the web's sets, and this phone now has them too.
         List<String> ids(Map<String, dynamic> json) => [
-          for (final set in json['blocks'][0]['exercises'][0]['sets'])
+          for (final set in json['blocks'][0]['exercises'][0]['sets'] as List)
             set['id'] as String,
         ];
         final webSets = ids(web.toJson());

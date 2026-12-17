@@ -36,18 +36,20 @@ class SessionSummary {
   });
 
   factory SessionSummary.fromJson(Map<String, dynamic> json) => SessionSummary(
-    id: json['id'],
-    workoutId: json['workout_id'],
-    name: json['name'],
-    status: json['status'],
-    startedAt: DateTime.parse(json['started_at']),
-    endedAt: json['ended_at'] == null ? null : DateTime.parse(json['ended_at']),
-    exerciseCount: json['exercise_count'],
-    exercisesDone: json['exercises_done'],
+    id: json['id'] as String,
+    workoutId: json['workout_id'] as String?,
+    name: json['name'] as String,
+    status: json['status'] as String,
+    startedAt: DateTime.parse(json['started_at'] as String),
+    endedAt: json['ended_at'] == null
+        ? null
+        : DateTime.parse(json['ended_at'] as String),
+    exerciseCount: json['exercise_count'] as int,
+    exercisesDone: json['exercises_done'] as int,
     // Before the API sent these, whole exercises were all there was.
-    roundsPlanned: json['rounds_planned'] ?? json['exercise_count'],
-    roundsDone: json['rounds_done'] ?? json['exercises_done'],
-    cardio: json['cardio'] ?? false,
+    roundsPlanned: (json['rounds_planned'] ?? json['exercise_count']) as int,
+    roundsDone: (json['rounds_done'] ?? json['exercises_done']) as int,
+    cardio: (json['cardio'] ?? false) as bool,
   );
 
   /// Counted the same way as the API.
@@ -210,7 +212,7 @@ Future<History> _withPhone(
 }) async {
   final byId = {
     for (final s in json?['sessions'] as List? ?? const [])
-      s['id'] as String: SessionSummary.fromJson(s),
+      s['id'] as String: SessionSummary.fromJson(s as Map<String, dynamic>),
   };
   final onServer = await repo.onServer();
   for (final session in await repo.finished()) {
@@ -238,7 +240,7 @@ Future<History> _withPhone(
     byId.values.toList()..sort((a, b) => b.startedAt.compareTo(a.startedAt)),
     activities: [
       for (final a in json?['activities'] as List? ?? const [])
-        ActivitySummary.fromJson(a),
+        ActivitySummary.fromJson(a as Map<String, dynamic>),
     ],
     offline: offline,
     saved: saved,
@@ -333,7 +335,8 @@ Future<Session> _pastSession(Ref ref, String id) async {
   if (local != null && (await repo.pending()).containsKey(id)) return local;
   try {
     final json = await ref.watch(apiClientProvider).get('/sessions/$id');
-    return Session.fromJson(json)..serverRevision = json['revision'] as int?;
+    return Session.fromJson(json as Map<String, dynamic>)
+      ..serverRevision = json['revision'] as int?;
   } on ApiException catch (e) {
     if (e.isTemporary && local != null) return local;
     rethrow;

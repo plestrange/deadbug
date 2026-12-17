@@ -52,7 +52,8 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
       final draft = id == null
           ? WorkoutDraft()
           : WorkoutDraft.fromJson(
-              await ref.read(apiClientProvider).get('/workouts/$id'),
+              (await ref.read(apiClientProvider).get('/workouts/$id'))
+                  as Map<String, dynamic>,
             );
       setState(() {
         _draft = draft;
@@ -72,7 +73,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
     while (json['superseded_by'] != null) {
       json = await api.get('/workouts/${json['superseded_by']}');
     }
-    return json['id'];
+    return json['id'] as String;
   }
 
   String? _problem() {
@@ -648,7 +649,8 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
       final block = widget.id == null
           ? BlockDraft()
           : BlockDraft.fromJson(
-              await ref.read(apiClientProvider).get('/blocks/${widget.id}'),
+              (await ref.read(apiClientProvider).get('/blocks/${widget.id}'))
+                  as Map<String, dynamic>,
             );
       setState(() {
         _draft = PlacementDraft(block: block);

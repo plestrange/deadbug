@@ -115,7 +115,7 @@ void main() {
       'name': 'PT',
       'notes': null,
       'folder_id': null,
-      'blocks': [],
+      'blocks': <dynamic>[],
     });
   });
 
