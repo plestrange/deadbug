@@ -10,6 +10,10 @@
 #
 # A "/review" comment runs this file as it is on main, so changes to it take effect once
 # merged; a PR that changes it is skipped by the action until then.
+#
+# A pull request from a fork gets no secrets, so it isn't reviewed when it opens. To review
+# one, read its changes first, then comment "/review": the review only reads the code and
+# can only comment.
 name: Claude review
 
 on:
@@ -21,7 +25,8 @@ on:
 jobs:
   review:
     if: |
-      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        startsWith(github.event.comment.body, '/review') &&
        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))

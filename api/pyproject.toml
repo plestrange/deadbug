@@ -3,8 +3,9 @@ name = "deadbug-api"
 version = "0.1.0"
 description = "Dead Bug workout tracker API"
 readme = "README.md"
+license = "MIT"
 authors = [
-    { name = "plestrange", email = "patricklestrange@gmail.com" }
+    { name = "Patrick Lestrange" }
 ]
 requires-python = ">=3.12"
 dependencies = [
