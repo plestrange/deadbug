@@ -5,7 +5,15 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from deadbug_api.models.enums import (
     BlockFlow,
@@ -1037,6 +1045,17 @@ class AppErrorIn(ApiModel):
     stack: str | None = Field(None, max_length=20_000)
     count: int = Field(1, ge=1)
     app_build: str | None = Field(None, max_length=50)
+
+    @field_validator("message", "route", "stack", mode="before")
+    @classmethod
+    def _storable(cls, v: object, info: ValidationInfo) -> object:
+        """Cut and cleaned rather than refused: one refused line fails the whole batch,
+        and the phone sends it again every time. Postgres takes neither NUL nor half
+        an emoji (a lone surrogate)."""
+        if not isinstance(v, str):
+            return v
+        v = v.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+        return v[: 2_000 if info.field_name == "route" else 20_000]
 
 
 class AppError(ApiModel):

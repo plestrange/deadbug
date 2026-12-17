@@ -84,6 +84,12 @@ void main() {
     expect((await log.entries()).single.message, hasLength(30000));
   });
 
+  test('half an emoji goes replaced, as the database refuses it', () async {
+    await log.record('async', 'a\uD83Cb', null);
+    await uploadErrors(api(), log);
+    expect(posted.single.single['message'], 'a\uFFFDb');
+  });
+
   test('NUL goes without, as the database refuses it', () async {
     await log.seen('/a\u0000b');
     await log.record(

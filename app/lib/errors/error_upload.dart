@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -58,7 +59,8 @@ Timer uploadErrorsEvery(
   return Timer.periodic(every, (_) => uploadErrors(api(), log));
 }
 
-/// [text] as the API takes it: at most [max] code points, and without NUL,
-/// which the database refuses in text.
+/// [text] as the API takes it: at most [max] code points, without NUL, and
+/// with any half an emoji (a lone surrogate) replaced, through UTF-8: the
+/// database refuses both.
 String _fit(String text, int max) =>
-    fitText(text.replaceAll('\u0000', ''), max);
+    fitText(utf8.decode(utf8.encode(text.replaceAll('\u0000', ''))), max);

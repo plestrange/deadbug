@@ -1,5 +1,6 @@
 """The phone's error log, uploaded so it can be read without the phone."""
 
+import json
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -51,3 +52,20 @@ def test_limits(client: TestClient) -> None:
     too_many = [line(f"e{i}") for i in range(101)]
     assert client.post("/app-errors", json=too_many).status_code == 422
     assert client.post("/app-errors", json=[]).status_code == 204
+
+
+def test_a_line_the_database_cant_take_is_cleaned_not_refused(client: TestClient) -> None:
+    # As older builds send them: too long, with NUL and half an emoji.
+    sent = line(
+        message="bad \u0000byte \ud83c" + "x" * 30_000,
+        route="/" + "r" * 3_000,
+        stack="x\u0000y",
+    )
+    body = json.dumps([sent])  # keeps the lone surrogate as an escape, as Dart does
+    r = client.post("/app-errors", content=body, headers={"Content-Type": "application/json"})
+    assert r.status_code == 204
+    [got] = client.get("/app-errors").json()
+    assert got["message"].startswith("bad byte ?x")
+    assert len(got["message"]) == 20_000
+    assert len(got["route"]) == 2_000
+    assert got["stack"] == "xy"
