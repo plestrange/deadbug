@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import aliased
 
-from deadbug_api import bands, resistance, schemas
+from deadbug_api import bands, plans, resistance, schemas
 from deadbug_api.deps import CurrentUser, Db
 from deadbug_api.models import Exercise, ExerciseNote, User
 from deadbug_api.models.enums import ExerciseSource
@@ -266,8 +266,23 @@ def update_exercise(
 
 @router.delete("/{exercise_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_exercise(db: Db, user: CurrentUser, exercise_id: uuid.UUID) -> Response:
-    """Soft delete: workouts and history that use it keep working."""
+    """Soft delete: history that uses it keeps working.
+
+    An exercise in a block, archived ones included, is refused with 409 naming them:
+    every later save of the block would be refused otherwise. Take it out of those
+    blocks first.
+    """
     exercise = _get_own(db, user, exercise_id)
+    using = plans.blocks_using(db, exercise.id)
+    if using:
+        names = ", ".join(
+            f"{b.name} (archived)" if b.archived_at is not None else b.name for b in using
+        )
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{exercise.name} is in {names}. Take it out of "
+            f"{'that block' if len(using) == 1 else 'those blocks'} first.",
+        )
     exercise.deleted_at = func.now()
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

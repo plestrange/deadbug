@@ -1,8 +1,10 @@
 import uuid
 
 from fastapi.testclient import TestClient
+from sqlalchemy import func
 from sqlalchemy.orm import Session as DbSession
 
+from deadbug_api.models import Block
 from tests.factories import builtin_exercise, custom_exercise, user
 
 
@@ -130,3 +132,37 @@ def test_overlong_text_is_refused(client: TestClient) -> None:
     assert client.post("/exercises", json={"name": "x" * 200}).status_code == 201
     too_long = {"name": "Clamshell", "instructions": "x" * 20_001}
     assert client.post("/exercises", json=too_long).status_code == 422
+
+
+def test_an_exercise_in_a_block_cant_be_deleted(client: TestClient, db: DbSession) -> None:
+    ex = client.post("/exercises", json={"name": "Bird dog"}).json()
+    block = {"flow": "circuit", "exercises": [{"exercise_id": ex["id"]}]}
+    client.post("/blocks", json={"name": "Core", **block})
+    old = client.post("/blocks", json={"name": "Old core", **block}).json()
+    archived = db.get(Block, uuid.UUID(old["id"]))
+    assert archived is not None
+    archived.archived_at = func.now()
+    db.commit()
+
+    refused = client.delete(f"/exercises/{ex['id']}")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == (
+        "Bird dog is in Core, Old core (archived). Take it out of those blocks first."
+    )
+    assert client.get(f"/exercises/{ex['id']}").status_code == 200
+
+
+def test_an_exercise_only_in_old_block_versions_can_be_deleted(client: TestClient) -> None:
+    bird_dog = client.post("/exercises", json={"name": "Bird dog"}).json()
+    plank = client.post("/exercises", json={"name": "Side plank"}).json()
+    block = client.post(
+        "/blocks",
+        json={"name": "Core", "flow": "circuit", "exercises": [{"exercise_id": bird_dog["id"]}]},
+    ).json()
+    # The block now uses another exercise; the old version keeps Bird dog for history.
+    changed = client.put(
+        f"/blocks/{block['id']}",
+        json={"name": "Core", "flow": "circuit", "exercises": [{"exercise_id": plank["id"]}]},
+    )
+    assert changed.status_code == 200, changed.json()
+    assert client.delete(f"/exercises/{bird_dog['id']}").status_code == 204
