@@ -70,6 +70,9 @@ class FakeHealthConnect extends HealthConnect {
     for (final id in records)
       {
         'source_record_id': id,
+        'sport': 'running',
+        'source_app': 'app-$id',
+        'started_at': '2026-12-01T07:00:00Z',
         '_trace': ?traces[id],
         'heart_rate': ?heartRate[id],
       },
@@ -406,6 +409,47 @@ void main() {
         isNull,
       );
       expect(refusedImport(ApiException(500, 'x'), []), isNull);
+    });
+
+    test('the line names the activity the API refused', () async {
+      // 101 activities go in two batches; the first activity of the second
+      // is refused, and its index counts from that batch's start.
+      hc.records.addAll([for (var i = 0; i < 101; i++) 'r$i']);
+      final batches = <int>[];
+      final refusing = ApiClient(
+        baseUrl: 'http://api',
+        apiKey: 'key',
+        httpClient: MockClient((request) async {
+          final sent = jsonDecode(request.body) as List;
+          batches.add(sent.length);
+          if (batches.length == 1) {
+            return http.Response(
+              jsonEncode([
+                for (final a in sent) summary(a['source_record_id']),
+              ]),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'detail': [
+                {
+                  'msg': 'Input should be greater than or equal to 0',
+                  'loc': ['body', 0, 'calories_kcal'],
+                },
+              ],
+            }),
+            422,
+          );
+        }),
+      );
+      await tryImportActivities(refusing, hc);
+      expect(batches, [100, 1]);
+      expect(await logged(), [
+        'Run import failed: Input should be greater than or equal to 0 '
+            '(calories_kcal) in the running from app-r100 started '
+            '2026-12-01T07:00:00Z',
+      ]);
     });
 
     test('no signal passes quietly', () async {
