@@ -316,6 +316,15 @@ def test_a_block_in_a_workout_is_not_deleted(client: TestClient, ex: dict[str, s
     assert [b["id"] for b in client.get("/blocks").json()] == [block_id]
 
 
+def test_an_edited_block_points_to_its_next_version(client: TestClient, ex: dict[str, str]) -> None:
+    """So an editor holding an old version can find the latest after a 409."""
+    v1 = client.post("/blocks", json=core(ex)).json()
+    assert v1["superseded_by"] is None
+    v2 = client.put(f"/blocks/{v1['id']}", json=core(ex) | {"rounds": 4}).json()
+    assert client.get(f"/blocks/{v1['id']}").json()["superseded_by"] == v2["id"]
+    assert v2["superseded_by"] is None
+
+
 def test_deleting_an_old_block_version_is_rejected(client: TestClient, ex: dict[str, str]) -> None:
     v1 = client.post("/blocks", json=core(ex)).json()
     client.put(f"/blocks/{v1['id']}", json=core(ex) | {"rounds": 4})

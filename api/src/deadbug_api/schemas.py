@@ -317,6 +317,9 @@ class BlockOut(ApiModel):
     rest_after_exercise_s_override: int | None
     rest_between_rounds_s_override: int | None
     is_current: bool
+    superseded_by: uuid.UUID | None = Field(
+        description="The next version, once this one has been edited"
+    )
     based_on_block_id: uuid.UUID | None
     folder: FolderOut | None
     used_in: list[WorkoutRef] = Field(description="Current workouts that use this version")
