@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,7 +31,20 @@ class CantStart implements Exception {
 /// it and this device takes the server's copy instead. [pull] brings in
 /// workouts started, carried on or finished elsewhere.
 class SessionRepository {
-  SessionRepository(this._api, this._store, {this.onRefused, this.onDropped});
+  SessionRepository(
+    this._api,
+    this._store, {
+    this.onRefused,
+    this.onDropped,
+    this.sharedWithOtherTabs = kIsWeb,
+    this.otherTabGrace = const Duration(seconds: 10),
+  });
+
+  /// How long another tab's save could still be going.
+  final Duration otherTabGrace;
+
+  /// On the web, other tabs use the same storage, each with its own lock.
+  final bool sharedWithOtherTabs;
 
   final ApiClient _api;
   final LocalStore _store;
@@ -208,22 +222,90 @@ class SessionRepository {
   }) async {
     // The write and its outbox entry together, inside the lock: a reload
     // between them would see nothing queued and replace this change with the
-    // server's copy, which the queued upload would then send.
+    // server's copy, which the queued upload would then send. And all of it
+    // noted in one write first: if the app is stopped partway, the next open
+    // finishes it ([finishStoppedSave]).
     await _locked(() async {
-      await _store.saveSession(session.toJson());
-      if (basedOn?.serverRevision case final revision?) {
-        final revisions = await _store.revisions();
-        revisions[session.id] = revision;
-        await _store.saveRevisions(revisions);
-        await _store.saveSynced(session.id, Dropped.fingerprints(basedOn!));
+      final save = {
+        'at': DateTime.now().toUtc().toIso8601String(),
+        'session': session.toJson(),
+        if (basedOn?.serverRevision case final revision?) ...{
+          'revision': revision,
+          'synced': Dropped.fingerprints(basedOn!),
+        },
+      };
+      await _store.savePendingSave(session.id, save);
+      try {
+        await _apply(save);
+      } finally {
+        // Done, or failed with the app still running (which the caller
+        // hears about): either way not one to finish at the next open, by
+        // when it could be older than what's here.
+        await _store.clearPendingSave(session.id);
       }
-      final outbox = await _store.outbox();
-      outbox[session.id] = OutboxEntry(
-        revision: (outbox[session.id]?.revision ?? 0) + 1,
-      );
-      await _store.saveOutbox(outbox);
     });
     if (sync) unawaited(this.sync());
+  }
+
+  /// Write what [save] noted. Each write is safe to repeat.
+  Future<void> _apply(Map<String, dynamic> save) async {
+    final session = save['session'] as Map<String, dynamic>;
+    final id = session['id'] as String;
+    await _store.saveSession(session);
+    if (save['revision'] case final int revision) {
+      final revisions = await _store.revisions();
+      revisions[id] = revision;
+      await _store.saveRevisions(revisions);
+      await _store.saveSynced(
+        id,
+        (save['synced'] as Map<String, dynamic>).cast<String, String>(),
+      );
+    }
+    final outbox = await _store.outbox();
+    outbox[id] = OutboxEntry(revision: (outbox[id]?.revision ?? 0) + 1);
+    await _store.saveOutbox(outbox);
+  }
+
+  /// Sessions with a save stopped partway, not yet finished.
+  Future<Set<String>> _halfSaved() async => {
+    for (final save in await _store.pendingSaves())
+      (save['session'] as Map<String, dynamic>)['id'] as String,
+  };
+
+  /// Finish a save the app was stopped in the middle of, at app open: the
+  /// change would otherwise sit on this phone, never queued to upload.
+  ///
+  /// On the web a recent one may be another tab's, still saving: each is
+  /// given until [otherTabGrace] after it was made (at most that long from
+  /// now, whatever the clock says), then looked at again outside the lock, so
+  /// saves here go on meanwhile. One its tab finished by then is gone; one
+  /// still there, unchanged, is finished here.
+  Future<void> finishStoppedSave() async {
+    final waitedFor = <String, Object?>{}; // session id -> its save's 'at'
+    while (true) {
+      var wait = Duration.zero;
+      await _locked(() async {
+        for (final save in await _store.pendingSaves()) {
+          final id = (save['session'] as Map<String, dynamic>)['id'] as String;
+          if (sharedWithOtherTabs && waitedFor[id] != save['at']) {
+            final at = DateTime.tryParse(save['at'] as String? ?? '');
+            var left = at == null
+                ? Duration.zero
+                : otherTabGrace - DateTime.now().difference(at);
+            if (left > otherTabGrace) left = otherTabGrace;
+            if (left > Duration.zero) {
+              waitedFor[id] = save['at'];
+              if (left > wait) wait = left;
+              continue;
+            }
+          }
+          await _apply(save);
+          await _store.clearPendingSave(id);
+        }
+      });
+      if (wait == Duration.zero) return;
+      await Future<void>.delayed(wait);
+    }
   }
 
   /// Delete a session from the server and this phone. Needs signal, so it
@@ -243,6 +325,7 @@ class SessionRepository {
     await _locked(() async {
       await _store.deleteSession(id);
       await _store.deleteSynced(id);
+      await _store.clearPendingSave(id);
       final outbox = await _store.outbox();
       if (outbox.remove(id) != null) await _store.saveOutbox(outbox);
     });
@@ -264,12 +347,16 @@ class SessionRepository {
     await _locked(() async {
       final outbox = await _store.outbox();
       final revisions = await _store.revisions();
+      // A save stopped partway ([finishStoppedSave]'s, which on the web may
+      // still be waiting) gets its revision and queue entry when finished.
+      final halfSaved = await _halfSaved();
       final unsent = {
         for (final json in await _store.sessions())
           if (Session.fromJson(json) case final s
               when !s.isUnfinished &&
                   !outbox.containsKey(s.id) &&
-                  !revisions.containsKey(s.id))
+                  !revisions.containsKey(s.id) &&
+                  !halfSaved.contains(s.id))
             s.id,
       };
       final known = await _store.knownUnsent();
@@ -467,10 +554,13 @@ class SessionRepository {
     };
     final outbox = await _store.outbox();
     final revisions = await _store.revisions();
+    // Stopped partway through saving: [finishStoppedSave]'s to finish.
+    final halfSaved = await _halfSaved();
     var changed = false;
     final finishedHere = <String>[];
     for (final MapEntry(key: id, value: revision) in onServer.entries) {
-      if (outbox.containsKey(id)) continue; // changes here still to upload
+      // Changes here still to upload.
+      if (outbox.containsKey(id) || halfSaved.contains(id)) continue;
       final local = await _store.session(id);
       // Finished here, unfinished there, nothing queued: the app was stopped
       // between saving the finish and queueing it. A finished workout is
@@ -494,7 +584,11 @@ class SessionRepository {
     }
     // Unfinished here but not there: finished, ended or deleted elsewhere.
     for (final s in await unfinished()) {
-      if (onServer.containsKey(s.id) || outbox.containsKey(s.id)) continue;
+      if (onServer.containsKey(s.id) ||
+          outbox.containsKey(s.id) ||
+          halfSaved.contains(s.id)) {
+        continue;
+      }
       changed |= await _reload(s.id, unlessChangedHere: true);
     }
     return changed;
@@ -515,7 +609,12 @@ class SessionRepository {
     Dropped? dropped;
     await _locked(() async {
       final outbox = await _store.outbox();
-      if (unlessChangedHere && outbox.containsKey(id)) return;
+      // A save stopped partway is a change here too, waiting to be finished
+      // ([finishStoppedSave], on the web after a wait).
+      if (unlessChangedHere &&
+          (outbox.containsKey(id) || (await _halfSaved()).contains(id))) {
+        return;
+      }
       // Changes here not yet uploaded go: say which.
       final mine = outbox.containsKey(id) ? await _store.session(id) : null;
       if (mine != null) {
@@ -527,6 +626,9 @@ class SessionRepository {
       }
       outbox.remove(id);
       await _store.saveOutbox(outbox);
+      // A save stopped partway goes too: finished later, it would put back
+      // what's being replaced.
+      await _store.clearPendingSave(id);
       final revisions = await _store.revisions();
       if (copy == null) {
         await _store.deleteSession(id);
@@ -612,6 +714,8 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
       );
     },
   );
+  // First: the lock runs these in turn, so nothing else sees a half save.
+  unawaited(repository.finishStoppedSave());
   unawaited(repository.queueNeverSent());
   unawaited(repository.pruneFinished());
   // Retry uploads regularly while the app is open.

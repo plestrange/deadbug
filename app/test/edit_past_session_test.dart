@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:deadbug/api/api_client.dart';
@@ -18,6 +19,29 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'history_test.dart' show exercise, session, set;
+
+/// A store that never finishes saving [stopAt]'s write, as if the app were
+/// stopped there; or, with [fail], that write fails with the app running.
+class StoppingStore extends LocalStore {
+  StoppingStore(super.prefs, this.stopAt, {this.fail = false});
+
+  final String stopAt;
+  final bool fail;
+
+  Future<void> _stop(String write, Future<void> Function() go) {
+    if (write != stopAt) return go();
+    if (fail) throw StateError('storage failed');
+    return Completer<void>().future; // never
+  }
+
+  @override
+  Future<void> saveRevisions(Map<String, int> revisions) =>
+      _stop('revisions', () => super.saveRevisions(revisions));
+
+  @override
+  Future<void> clearPendingSave(String id) =>
+      _stop('clear', () => super.clearPendingSave(id));
+}
 
 /// A server holding sessions, which can lose signal. Like the API, each save
 /// bumps a session's revision, and one built on an older revision gets a 412.
@@ -155,6 +179,125 @@ void main() {
         expect((await repo.session('s1'))!.name, 'Laptop'); // the phone took it
       },
     );
+
+    /// Opened, then edited and saved on a phone stopped at [stopAt].
+    Future<void> saveStopped(String stopAt, {bool fail = false}) async {
+      server.savedElsewhere('s1', clamshells().toJson());
+      final shown = await container().read(pastSessionProvider('s1').future);
+      final edited = Session.fromJson(shown.toJson())..name = 'Phone';
+      final saving = SessionRepository(
+        server.api,
+        StoppingStore(SharedPreferencesAsync(), stopAt, fail: fail),
+      ).save(edited, basedOn: shown, sync: false);
+      if (fail) {
+        await expectLater(saving, throwsStateError);
+      } else {
+        unawaited(saving);
+        await pumpEventQueue();
+      }
+    }
+
+    test('stopped before it was queued: finished next open', () async {
+      await saveStopped('revisions');
+      expect((await repo.session('s1'))!.name, 'Phone'); // written...
+      expect(await repo.pending(), isEmpty); // ...but not queued
+      // Opened again.
+      await repo.finishStoppedSave();
+      await repo.sync();
+      expect(server.bases, [1]); // built on the copy it was edited from
+      expect(server.sessions['s1']!['name'], 'Phone');
+      expect(await store.pendingSaves(), isEmpty);
+    });
+
+    test('stopped once queued: finishing again is harmless', () async {
+      await saveStopped('clear');
+      expect(await repo.pending(), hasLength(1));
+      await repo.finishStoppedSave();
+      await repo.sync();
+      expect(server.bases, [1]);
+      expect(server.sessions['s1']!['name'], 'Phone');
+      expect(await repo.pending(), isEmpty);
+    });
+
+    test('failed with the app running: not redone later', () async {
+      await saveStopped('revisions', fail: true);
+      expect(await store.pendingSaves(), isEmpty);
+      // The phone moves on: say the workout is deleted.
+      await repo.delete('s1');
+      await repo.finishStoppedSave();
+      expect(await repo.session('s1'), isNull);
+      expect(await repo.pending(), isEmpty);
+    });
+
+    SessionRepository webTab() => SessionRepository(
+      server.api,
+      store,
+      sharedWithOtherTabs: true,
+      otherTabGrace: const Duration(milliseconds: 200),
+    );
+
+    test(
+      "on the web, a moment-old one waits: it may be another tab's",
+      () async {
+        await saveStopped('revisions');
+        final finishing = webTab().finishStoppedSave();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(await repo.pending(), isEmpty); // not yet
+        await finishing; // then it's this tab's to finish
+        expect(await repo.pending(), hasLength(1));
+        expect(await store.pendingSaves(), isEmpty);
+      },
+    );
+
+    test('on the web, one its tab finishes meanwhile is left', () async {
+      await saveStopped('revisions');
+      final finishing = webTab().finishStoppedSave();
+      await Future<void>.delayed(const Duration(milliseconds: 50)); // waiting
+      await store.clearPendingSave('s1'); // the other tab, done
+      await finishing;
+      expect(await repo.pending(), isEmpty);
+    });
+
+    test('on the web, a save meanwhile keeps a stopped one', () async {
+      await saveStopped('revisions');
+      final tab = webTab();
+      final finishing = tab.finishStoppedSave();
+      await Future<void>.delayed(const Duration(milliseconds: 50)); // waiting
+      final other = Session.fromJson(clamshells().toJson()..['id'] = 's2');
+      await tab.save(other, sync: false);
+      await finishing;
+      expect((await repo.pending()).keys, unorderedEquals(['s1', 's2']));
+    });
+
+    test(
+      'on the web, a half save waiting isn\'t taken as never sent',
+      () async {
+        await repo.queueNeverSent(); // its first run only notes what's there
+        await saveStopped('revisions');
+        final finishing = webTab().finishStoppedSave();
+        await Future<void>.delayed(const Duration(milliseconds: 50)); // waiting
+        await repo.queueNeverSent();
+        expect(await repo.pending(), isEmpty); // no upload without its base
+        await finishing;
+        await repo.sync();
+        expect(server.bases, [1]);
+        expect(server.sessions['s1']!['name'], 'Phone');
+      },
+    );
+
+    test('on the web, a clock gone back waits no longer', () async {
+      await saveStopped('revisions');
+      final save = (await store.pendingSaves()).single;
+      final ahead = DateTime.now().add(const Duration(hours: 3));
+      await store.savePendingSave('s1', {
+        ...save,
+        'at': ahead.toUtc().toIso8601String(),
+      });
+      final timer = Stopwatch()..start();
+      await webTab().finishStoppedSave();
+      expect(timer.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(await repo.pending(), hasLength(1));
+    });
 
     test(
       'what the laptop changed after it was opened isn\'t "not kept"',
