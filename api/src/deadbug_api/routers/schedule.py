@@ -233,6 +233,10 @@ def save_days(db: Db, user: CurrentUser, body: schemas.DaysIn) -> list[schemas.D
         if mine != run_item_ids:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Running plan item not found")
 
+    # One day save per user at a time, until commit: two saves of a new date at once
+    # would both insert it, and the unique index would refuse the second as a 500.
+    # Waiting, the second finds the first's day and replaces its items instead.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
     existing = {
         d.date: d
         for d in db.scalars(
