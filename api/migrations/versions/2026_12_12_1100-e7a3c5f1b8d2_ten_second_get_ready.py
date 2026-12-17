@@ -26,7 +26,8 @@ COLUMNS = ("default_lead_in_s", "default_switch_sides_s")
 def upgrade() -> None:
     for column in COLUMNS:
         op.alter_column("users", column, server_default="10")
-        op.execute(f"UPDATE users SET {column} = 10 WHERE {column} = 5")
+        # column is from COLUMNS above, not input.
+        op.execute(f"UPDATE users SET {column} = 10 WHERE {column} = 5")  # noqa: S608
 
 
 def downgrade() -> None:

@@ -35,7 +35,8 @@ def exercise_name_key(name: str) -> str:
 # Lower case, these would lose their meaning.
 _PROPER = {
     word.lower(): word
-    for word in (
+    # One string is easier to read and edit than 24 quoted words.
+    for word in (  # noqa: SIM905
         "Achilles Arnold BOSU Bradford Conan Cuban Frankenstein Gironda Janda Jefferson London "
         "Olympic Otis Pallof Rocky Romanian Russian Smith StairMaster Svend Tate Turkish "
         "Zercher Zottman"
