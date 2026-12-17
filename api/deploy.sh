@@ -25,7 +25,10 @@ image="$repository/api:$tag"
 
 echo "==> Building $image"
 gcloud auth configure-docker "$region-docker.pkg.dev" --quiet >/dev/null 2>&1  # once; harmless after
-docker buildx build --platform linux/amd64 -t "$image" --push .
+# --pull and a new UPGRADED_ON each day: a build on the Mac would otherwise reuse a cached
+# base image and OS upgrade, maybe months old (see the Dockerfile).
+docker buildx build --platform linux/amd64 --pull --build-arg "UPGRADED_ON=$(date -u +%F)" \
+  -t "$image" --push .
 
 # A copy from just before the migration, in case it goes wrong. No backup, no deploy.
 GCP_PROJECT=$project ./backup.sh pre-deploy "$tag"
