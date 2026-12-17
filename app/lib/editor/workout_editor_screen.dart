@@ -610,9 +610,9 @@ class _BlockEditorState extends State<_BlockEditor> {
 /// The API's refusal of a save because what's being edited changed elsewhere
 /// since it was opened (plans.StaleVersion). Only that one replaces the
 /// changes on screen: any other 409, such as one added later for a name
-/// clash, keeps them and just says why.
-/// The API's "changed since you opened it" (plans.StaleVersion); the text is
-/// for an API from before it said so with a code.
+/// clash, keeps them and just says why. Known by its code; the text check is
+/// for an API from before the code, and can go once every deployed API sends
+/// it (from PR #68 on).
 bool _isStale(ApiException e) =>
     e.statusCode == 409 &&
     (e.code == 'stale_version' ||

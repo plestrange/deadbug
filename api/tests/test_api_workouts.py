@@ -210,6 +210,7 @@ def test_the_two_tabs_case_loses_nothing(client: TestClient, ex: dict[str, str])
 
     tab1 = client.put(f"/workouts/{pt['id']}", json=as_input(pt) | {"name": "Renamed"})
     assert tab1.status_code == 409
+    assert tab1.json()["detail"]["code"] == "stale_version"
     latest = client.get(f"/workouts/{client.get('/workouts').json()[0]['id']}").json()
     assert latest["name"] == "PT routine"
     assert latest["blocks"][0]["block"]["exercises"][0]["target_reps"] == 15  # tab 2's edit
@@ -395,6 +396,8 @@ def test_deleting_an_old_block_version_is_rejected(client: TestClient, ex: dict[
     v1 = client.post("/blocks", json=core(ex)).json()
     client.put(f"/blocks/{v1['id']}", json=core(ex) | {"rounds": 4})
     assert client.delete(f"/blocks/{v1['id']}").status_code == 409
+    stale = client.put(f"/blocks/{v1['id']}", json=core(ex) | {"rounds": 5})
+    assert (stale.status_code, stale.json()["detail"]["code"]) == (409, "stale_version")
 
 
 def test_rejected_save_leaves_nothing_behind(

@@ -245,10 +245,15 @@ void main() {
     final api = FakeApi()..w1Clash = true;
     await tester.pumpWidget(app(api, start: '/w1/edit'));
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Workout name'),
+      'Renamed here',
+    );
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Reload'), findsNothing); // no "replaced" dialog
     expect(find.text('Some other conflict'), findsOneWidget);
     expect(find.text('Edit workout'), findsOneWidget);
+    expect(find.text('Renamed here'), findsOneWidget); // the change kept
   });
 }
