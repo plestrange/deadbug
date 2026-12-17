@@ -813,5 +813,33 @@ void main() {
         expect(all, hasLength(9));
       },
     );
+
+    test('a page of only rows seen before doesn\'t end the list', () async {
+      // After two pages, the cursor row (i3) is edited elsewhere and jumps
+      // to the top: the next page from it is i0 and i1 again.
+      final order = [for (var i = 0; i < 9; i++) 'i$i'];
+      var calls = 0;
+      final api = ApiClient(
+        baseUrl: 'http://api',
+        apiKey: 'key',
+        httpClient: MockClient((request) async {
+          if (calls++ == 2) {
+            order
+              ..remove('i3')
+              ..insert(0, 'i3');
+          }
+          final after = request.url.queryParameters['after'];
+          final start = after == null ? 0 : order.indexOf(after) + 1;
+          return http.Response(
+            jsonEncode([
+              for (final id in order.skip(start).take(2)) {'id': id},
+            ]),
+            200,
+          );
+        }),
+      );
+      final all = await allPages(api, '/a', const {}, pageSize: 2);
+      expect({for (final i in all) (i as Map)['id']}, order.toSet());
+    });
   });
 }
