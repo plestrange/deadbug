@@ -24,11 +24,22 @@ class FakePlanApi {
   /// Every day save that reached the server, in order.
   final saved = <List<String>>[];
 
+  /// While true, each fetch of the plan waits in [fetches] for an answer.
+  bool holdFetches = false;
+  final fetches = <Completer<int>>[];
+
   late final client = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
     httpClient: MockClient((request) async {
       if (request.method == 'GET' && request.url.path == '/schedule') {
+        if (holdFetches) {
+          final answer = Completer<int>();
+          fetches.add(answer);
+          if (await answer.future != 200) {
+            return http.Response('{"detail": "Broken"}', 500);
+          }
+        }
         return http.Response(
           jsonEncode({
             'slots': <Object>[],
@@ -137,5 +148,51 @@ void main() {
     api.saves.single.completeError(http.ClientException('no signal'));
     expect(await change, 'No signal: not changed.');
     expect(shownDays(), isEmpty);
+  });
+
+  test('a failed change carried by a later one of the same day', () async {
+    final first = plan().change({monday: []});
+    final second = plan().change({monday: [], tuesday: []});
+    await answer(422);
+    // Saved with the second change, so not "not changed".
+    expect(await first, isNull);
+    expect(shownDays(), {monday, tuesday});
+    await answer(200);
+    expect(await second, isNull);
+    await pumpEventQueue();
+    expect(shownDays(), {monday, tuesday});
+    expect(api.days.keys, ['2026-12-14', '2026-12-15']);
+  });
+
+  test('a change made while fetching after a failure stays', () async {
+    api.holdFetches = true;
+    final first = plan().change({monday: []});
+    await answer(422);
+    expect(await first, 'Refused');
+    while (api.fetches.isEmpty) {
+      await pumpEventQueue();
+    }
+    final second = plan().change({tuesday: []});
+    api.fetches.single.complete(200); // the server has nothing yet
+    await pumpEventQueue();
+    expect(shownDays(), {tuesday});
+    await answer(200);
+    expect(await second, isNull);
+    expect(shownDays(), {tuesday});
+    expect(api.days.keys, ['2026-12-15']);
+  });
+
+  test('the fetch after a failure failing keeps what is shown', () async {
+    api.holdFetches = true;
+    final first = plan().change({monday: []});
+    await answer(422);
+    while (api.fetches.isEmpty) {
+      await pumpEventQueue();
+    }
+    api.fetches.single.complete(500);
+    expect(await first, 'Refused');
+    await pumpEventQueue();
+    expect(shownDays(), isEmpty);
+    expect(container.read(scheduleProvider).hasError, isFalse);
   });
 }

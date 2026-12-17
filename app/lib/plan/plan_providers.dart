@@ -38,7 +38,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
     if (saved == null) return _fetch();
     unawaited(
       _fetch().then(
-        (s) => state = AsyncData(s),
+        _showFetched,
         onError: (Object e) {
           if (e is! ApiException || !e.isTemporary) {
             state = AsyncError(e, StackTrace.current);
@@ -52,6 +52,13 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   void _show(Schedule s) {
     state = AsyncData(s);
     unawaited(ref.read(localStoreProvider).saveSchedule(s.toJson()));
+  }
+
+  /// The server's plan, with any changes still saving on top. (They're whole
+  /// days, so putting one on again is harmless if the server has it.)
+  void _showFetched(Schedule fresh) {
+    _confirmed = fresh;
+    _show(_pending.fold(fresh, applyChanges));
   }
 
   /// The plan as the server last confirmed it, while changes are saving.
@@ -69,7 +76,8 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   /// couldn't be, or null. A failed change is taken off the screen without
   /// the ones made after it, and the plan is fetched again once the rest are
   /// saved, in case a later change carried the failed one with it (they're
-  /// whole days).
+  /// whole days). A failed change whose days a later one covers returns null:
+  /// it's saved with that one, or that one says why not.
   Future<String?> change(DayChanges changes) {
     final shown = state.value;
     if (shown == null || changes.isEmpty) return Future.value();
@@ -77,7 +85,8 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
     _pending.add(changes);
     _show(applyChanges(shown, changes));
     final result = _saving.then((_) => _save(changes));
-    _saving = result.then((_) {}, onError: (_) {});
+    // The refetch waits its turn too, so it can't undo a later save.
+    _saving = result.then((_) => _refetchIfFailed(), onError: (_) {});
     return result;
   }
 
@@ -88,23 +97,33 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       _confirmed = applyChanges(_confirmed!, changes);
     } on ApiException catch (e) {
       failed = e.statusCode == 0 ? 'No signal: not changed.' : e.message;
+    } on Object {
+      failed = "Couldn't save: not changed.";
     }
     _pending.removeAt(_pending.indexWhere((c) => identical(c, changes)));
     if (failed != null) {
+      // A later change of the same days carries this one with it, so it's
+      // saved with that one (or that one says why not).
+      final carried = changes.keys.every(
+        (day) => _pending.any((later) => later.containsKey(day)),
+      );
+      if (carried) failed = null;
       _anyFailed = true;
       _show(_pending.fold(_confirmed!, applyChanges));
     }
+    return failed;
+  }
+
+  Future<void> _refetchIfFailed() async {
     if (_pending.isEmpty && _anyFailed) {
       _anyFailed = false;
       try {
-        // With any change made meanwhile on top: its save comes next.
-        final fresh = _confirmed = await _fetch();
-        _show(_pending.fold(fresh, applyChanges));
-      } on ApiException {
+        // Any change made meanwhile goes on top: its save comes next.
+        _showFetched(await _fetch());
+      } on Object {
         // Keep what's shown; the next load puts it right.
       }
     }
-    return failed;
   }
 
   /// Replace the weekly template from today. Returns why it couldn't be
@@ -119,7 +138,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
     }
     try {
-      _show(await _fetch());
+      _showFetched(await _fetch());
     } on ApiException {
       // Saved; it'll show next time the plan loads.
     }
@@ -135,7 +154,7 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
     }
     try {
-      _show(await _fetch());
+      _showFetched(await _fetch());
     } on ApiException {
       // Saved; it'll show next time the plan loads.
     }
@@ -150,14 +169,14 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       return e.statusCode == 0 ? 'No signal: not deleted.' : e.message;
     }
     try {
-      _show(await _fetch());
+      _showFetched(await _fetch());
     } on ApiException {
       // Deleted; it'll show next time the plan loads.
     }
     return null;
   }
 
-  Future<void> refresh() async => _show(await _fetch());
+  Future<void> refresh() async => _showFetched(await _fetch());
 }
 
 /// The ended running plan whose "No running plan" notice was dismissed, on
