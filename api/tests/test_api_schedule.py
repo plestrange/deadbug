@@ -4,6 +4,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.orm import Session as DbSession
 
 from deadbug_api.config import settings
 from tests import test_api_workouts
@@ -407,3 +409,21 @@ def test_another_users_running_plan_is_not_visible(
     assert response.status_code == 404
     # Nor does it block their own plans.
     run_plan(client, NEXT, "2026-12-03")
+
+
+def test_a_day_save_locks_the_users_row_first(client: TestClient, db: DbSession) -> None:
+    """So two saves of a new date at once take turns rather than both inserting it."""
+    statements: list[str] = []
+
+    def note(*args: Any) -> None:
+        statements.append(args[2])
+
+    event.listen(db.connection(), "before_cursor_execute", note)
+    days(client, {"date": "2026-12-20", "items": []})
+    event.remove(db.connection(), "before_cursor_execute", note)
+    lock = next(
+        i
+        for i, s in enumerate(statements)
+        if s.lstrip().startswith("SELECT") and "FROM users" in s and "FOR UPDATE" in s
+    )
+    assert lock < next(i for i, s in enumerate(statements) if "FROM schedule_days" in s)

@@ -54,18 +54,57 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
     unawaited(ref.read(localStoreProvider).saveSchedule(s.toJson()));
   }
 
-  /// Change some days. Returns why it couldn't be saved, or null.
-  Future<String?> change(DayChanges changes) async {
-    final before = state.value;
-    if (before == null || changes.isEmpty) return null;
-    _show(applyChanges(before, changes));
+  /// The plan as the server last confirmed it, while changes are saving.
+  Schedule? _confirmed;
+
+  /// Changes shown but not yet saved, oldest first.
+  final _pending = <DayChanges>[];
+
+  /// Saves run one at a time, in the order the changes were made.
+  Future<void> _saving = Future.value();
+
+  bool _anyFailed = false;
+
+  /// Change some days. Shows straight away; returns, once saved, why it
+  /// couldn't be, or null. A failed change is taken off the screen without
+  /// the ones made after it, and the plan is fetched again once the rest are
+  /// saved, in case a later change carried the failed one with it (they're
+  /// whole days).
+  Future<String?> change(DayChanges changes) {
+    final shown = state.value;
+    if (shown == null || changes.isEmpty) return Future.value();
+    if (_pending.isEmpty) _confirmed = shown;
+    _pending.add(changes);
+    _show(applyChanges(shown, changes));
+    final result = _saving.then((_) => _save(changes));
+    _saving = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<String?> _save(DayChanges changes) async {
+    String? failed;
     try {
       await _api.put('/schedule/days', daysBody(changes));
-      return null;
+      _confirmed = applyChanges(_confirmed!, changes);
     } on ApiException catch (e) {
-      _show(before);
-      return e.statusCode == 0 ? 'No signal: not changed.' : e.message;
+      failed = e.statusCode == 0 ? 'No signal: not changed.' : e.message;
     }
+    _pending.removeAt(_pending.indexWhere((c) => identical(c, changes)));
+    if (failed != null) {
+      _anyFailed = true;
+      _show(_pending.fold(_confirmed!, applyChanges));
+    }
+    if (_pending.isEmpty && _anyFailed) {
+      _anyFailed = false;
+      try {
+        // With any change made meanwhile on top: its save comes next.
+        final fresh = _confirmed = await _fetch();
+        _show(_pending.fold(fresh, applyChanges));
+      } on ApiException {
+        // Keep what's shown; the next load puts it right.
+      }
+    }
+    return failed;
   }
 
   /// Replace the weekly template from today. Returns why it couldn't be
