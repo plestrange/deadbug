@@ -3,9 +3,12 @@
 FROM python:3.12-slim
 
 # The base image can lag Debian's security fixes by weeks (glibc and OpenSSL, for example),
-# so take them at build time. Deploys build on a fresh CI runner, so this runs every time.
-# uv installs everything, so the base image's pip is never used: remove it.
-RUN apt-get update \
+# so take them at build time. deploy.sh sets UPGRADED_ON to the day, so a cached layer is
+# reused for a day at most, on CI or the Mac. uv installs everything, so the base image's
+# pip is never used: remove it.
+ARG UPGRADED_ON
+RUN echo "OS packages upgraded on ${UPGRADED_ON:-?}" \
+    && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && pip uninstall -y --no-cache-dir pip
