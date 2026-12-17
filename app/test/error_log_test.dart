@@ -116,7 +116,7 @@ void main() {
       await log.record('flutter', 'second problem', null);
     });
     await tester.pumpWidget(MaterialApp(home: ErrorLogScreen(log: log)));
-    await tester.runAsync(() => Future.delayed(Duration.zero));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     final first = tester.getTopLeft(find.text('first problem')).dy;
     final second = tester.getTopLeft(find.text('second problem')).dy;
@@ -127,7 +127,7 @@ void main() {
 
   testWidgets('an empty log says so', (tester) async {
     await tester.pumpWidget(MaterialApp(home: ErrorLogScreen(log: log)));
-    await tester.runAsync(() => Future.delayed(Duration.zero));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(find.text('Nothing logged'), findsOneWidget);
   });

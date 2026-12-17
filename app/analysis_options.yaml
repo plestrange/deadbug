@@ -1,6 +1,13 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  # No silent casts from dynamic (most of it JSON), no generics left to default to
+  # dynamic: a JSON field read as the wrong type, or as non-null when it can be null,
+  # shows up here rather than as a crash on the phone.
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
   exclude:
     - build/**
     - android/**

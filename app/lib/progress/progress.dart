@@ -27,13 +27,16 @@ class ProgressPoint {
   });
 
   factory ProgressPoint.fromJson(Map<String, dynamic> json) => ProgressPoint(
-    sessionId: json['session_id'],
-    startedAt: DateTime.parse(json['started_at']),
+    sessionId: json['session_id'] as String,
+    startedAt: DateTime.parse(json['started_at'] as String),
     value: (json['value'] as num).toDouble(),
-    sets: [for (final s in (json['sets'] as List? ?? [])) SetLog.fromJson(s)],
-    bandId: json['band_id'],
-    reps: json['reps'],
-    durationS: json['duration_s'],
+    sets: [
+      for (final s in (json['sets'] as List? ?? []))
+        SetLog.fromJson(s as Map<String, dynamic>),
+    ],
+    bandId: json['band_id'] as String?,
+    reps: json['reps'] as int?,
+    durationS: json['duration_s'] as int?,
     estimated1rm: (json['estimated_1rm'] as num?)?.toDouble(),
     volume: (json['volume'] as num?)?.toDouble(),
   );
@@ -84,13 +87,13 @@ class RepMaxRow {
   });
 
   factory RepMaxRow.fromJson(Map<String, dynamic> json) => RepMaxRow(
-    reps: json['reps'],
+    reps: json['reps'] as int,
     weight: (json['weight'] as num).toDouble(),
     on: json['achieved_on'] != null
-        ? DateTime.parse(json['achieved_on'])
-        : DateTime.parse(json['started_at']).toLocal(),
-    sessionId: json['session_id'],
-    repMaxId: json['rep_max_id'],
+        ? DateTime.parse(json['achieved_on'] as String)
+        : DateTime.parse(json['started_at'] as String).toLocal(),
+    sessionId: json['session_id'] as String?,
+    repMaxId: json['rep_max_id'] as String?,
   );
 
   final int reps;
@@ -124,27 +127,28 @@ class ExerciseProgress {
 
   factory ExerciseProgress.fromJson(Map<String, dynamic> json) =>
       ExerciseProgress(
-        exerciseId: json['exercise_id'],
-        name: json['name'],
-        measure: json['measure'],
-        weightUnit: json['weight_unit'],
-        bandAssists: json['band_assists'] ?? false,
-        resistance: json['resistance'],
-        held: json['held'] ?? false,
+        exerciseId: json['exercise_id'] as String,
+        name: json['name'] as String,
+        measure: json['measure'] as String,
+        weightUnit: json['weight_unit'] as String?,
+        bandAssists: (json['band_assists'] ?? false) as bool,
+        resistance: json['resistance'] as String?,
+        held: (json['held'] ?? false) as bool,
         points: [
-          for (final p in json['points'] as List) ProgressPoint.fromJson(p),
+          for (final p in json['points'] as List)
+            ProgressPoint.fromJson(p as Map<String, dynamic>),
         ],
         lines: [
           for (final line in json['lines'] as List? ?? const [])
             ExerciseProgress.fromJson({
-              ...line,
+              ...line as Map<String, dynamic>,
               'exercise_id': json['exercise_id'],
               'name': json['name'],
             }),
         ],
         repMaxes: [
           for (final r in json['rep_maxes'] as List? ?? const [])
-            RepMaxRow.fromJson(r),
+            RepMaxRow.fromJson(r as Map<String, dynamic>),
         ],
       );
 
@@ -343,7 +347,10 @@ void _refreshOnFinishedUploads(Ref ref) {
 final progressProvider = FutureProvider<List<ExerciseProgress>>((ref) async {
   _refreshOnFinishedUploads(ref);
   final json = await ref.watch(apiClientProvider).get('/progress');
-  return [for (final e in json as List) ExerciseProgress.fromJson(e)];
+  return [
+    for (final e in json as List)
+      ExerciseProgress.fromJson(e as Map<String, dynamic>),
+  ];
 });
 
 /// One exercise's progress, with the sets logged each time.
@@ -353,14 +360,17 @@ final exerciseProgressProvider =
       final json = await ref
           .watch(apiClientProvider)
           .get('/progress/$exerciseId');
-      return ExerciseProgress.fromJson(json);
+      return ExerciseProgress.fromJson(json as Map<String, dynamic>);
     });
 
 /// Every lift with a max, the most recently set first.
 final repMaxesProvider = FutureProvider<List<ExerciseRepMaxes>>((ref) async {
   _refreshOnFinishedUploads(ref);
   final json = await ref.watch(apiClientProvider).get('/rep-maxes');
-  return [for (final e in json as List) ExerciseRepMaxes.fromJson(e)];
+  return [
+    for (final e in json as List)
+      ExerciseRepMaxes.fromJson(e as Map<String, dynamic>),
+  ];
 });
 
 /// One lift's rep-max tables, one per thing it's done with.
@@ -373,15 +383,16 @@ class ExerciseRepMaxes {
 
   factory ExerciseRepMaxes.fromJson(Map<String, dynamic> json) =>
       ExerciseRepMaxes(
-        exerciseId: json['exercise_id'],
-        name: json['name'],
+        exerciseId: json['exercise_id'] as String,
+        name: json['name'] as String,
         lines: [
           for (final l in json['lines'] as List)
             (
               resistance: l['resistance'] as String?,
               weightUnit: l['weight_unit'] as String,
               rows: [
-                for (final r in l['rep_maxes'] as List) RepMaxRow.fromJson(r),
+                for (final r in l['rep_maxes'] as List)
+                  RepMaxRow.fromJson(r as Map<String, dynamic>),
               ],
             ),
         ],

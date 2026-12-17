@@ -705,7 +705,10 @@ void main() {
           200,
         ),
         _ when request.method == 'PUT' => http.Response(
-          jsonEncode({...jsonDecode(request.body), 'revision': 1}),
+          jsonEncode({
+            ...jsonDecode(request.body) as Map<String, dynamic>,
+            'revision': 1,
+          }),
           200,
         ),
         _ => http.Response('{"detail": "unexpected"}', 500),

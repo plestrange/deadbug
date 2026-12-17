@@ -117,7 +117,9 @@ void main() {
         for (final a in sent) ...(a as Map).keys.cast<String>(),
       ]);
       return http.Response(
-        jsonEncode([for (final a in sent) summary(a['source_record_id'])]),
+        jsonEncode([
+          for (final a in sent) summary(a['source_record_id'] as String),
+        ]),
         200,
       );
     }),
@@ -425,7 +427,7 @@ void main() {
           if (batches.length == 1) {
             return http.Response(
               jsonEncode([
-                for (final a in sent) summary(a['source_record_id']),
+                for (final a in sent) summary(a['source_record_id'] as String),
               ]),
               200,
             );

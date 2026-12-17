@@ -202,7 +202,7 @@ void main() {
                 'name': 'Spare stretches',
                 'flow': 'straight_sets',
                 'rounds': 2,
-                'used_in': [],
+                'used_in': <dynamic>[],
                 'exercises': [ex("Child's pose", {})],
               },
             ],

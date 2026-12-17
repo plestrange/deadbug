@@ -57,7 +57,7 @@ void main() {
           httpClient: MockClient((request) async {
             final id = request.url.pathSegments[1];
             if (request.method == 'PATCH') {
-              patches.add(jsonDecode(request.body));
+              patches.add(jsonDecode(request.body) as Map<String, dynamic>);
             }
             if (request.url.path.endsWith('/duplicate')) {
               duplicated.add(id);

@@ -132,7 +132,9 @@ class ApiClient {
   static String _message(dynamic body) {
     final detail = body is Map ? body['detail'] : null;
     if (detail is String) return detail;
-    if (detail is Map && detail['message'] is String) return detail['message'];
+    if (detail is Map && detail['message'] is String) {
+      return detail['message'] as String;
+    }
     if (detail is List && detail.isNotEmpty && detail.first is Map) {
       return detail.first['msg'].toString();
     }
@@ -142,7 +144,7 @@ class ApiClient {
   static List<dynamic>? _where(dynamic body) {
     final detail = body is Map ? body['detail'] : null;
     if (detail is List && detail.isNotEmpty && detail.first is Map) {
-      if (detail.first['loc'] case final List loc) return loc;
+      if (detail.first['loc'] case final List<dynamic> loc) return loc;
     }
     return null;
   }

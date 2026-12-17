@@ -150,7 +150,8 @@ def _parse() -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     into: dict[str, str] = {}
 
     def add(name: str, values: dict[str, Any]) -> None:
-        assert name not in fields, f"{name} is listed twice"
+        if name in fields:
+            raise ValueError(f"{name} is listed twice")
         fields[name] = values
 
     for line in _MERGES.strip().splitlines():

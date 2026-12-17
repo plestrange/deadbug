@@ -19,7 +19,8 @@ final activityProvider = FutureProvider.autoDispose.family<Activity, String>((
   id,
 ) async {
   return Activity.fromJson(
-    await ref.watch(apiClientProvider).get('/activities/$id'),
+    (await ref.watch(apiClientProvider).get('/activities/$id'))
+        as Map<String, dynamic>,
   );
 });
 

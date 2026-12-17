@@ -5,7 +5,7 @@ class Folder {
   const Folder({required this.id, required this.name});
 
   factory Folder.fromJson(Map<String, dynamic> json) =>
-      Folder(id: json['id'], name: json['name']);
+      Folder(id: json['id'] as String, name: json['name'] as String);
 
   /// From an item's "folder", which is null when it's in none.
   static Folder? maybe(Object? json) =>

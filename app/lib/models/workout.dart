@@ -14,9 +14,9 @@ class WorkoutSummary {
   });
 
   factory WorkoutSummary.fromJson(Map<String, dynamic> json) => WorkoutSummary(
-    id: json['id'],
-    name: json['name'],
-    notes: json['notes'],
+    id: json['id'] as String,
+    name: json['name'] as String,
+    notes: json['notes'] as String?,
     folder: Folder.maybe(json['folder']),
   );
 
@@ -39,14 +39,17 @@ class Workout {
   });
 
   factory Workout.fromJson(Map<String, dynamic> json) => Workout(
-    id: json['id'],
-    name: json['name'],
-    notes: json['notes'],
-    isCurrent: json['is_current'],
+    id: json['id'] as String,
+    name: json['name'] as String,
+    notes: json['notes'] as String?,
+    isCurrent: json['is_current'] as bool,
     archivedAt: json['archived_at'] == null
         ? null
-        : DateTime.parse(json['archived_at']),
-    placements: [for (final p in json['blocks'] as List) Placement.fromJson(p)],
+        : DateTime.parse(json['archived_at'] as String),
+    placements: [
+      for (final p in json['blocks'] as List)
+        Placement.fromJson(p as Map<String, dynamic>),
+    ],
   );
 
   final String id;
@@ -64,8 +67,8 @@ class Placement {
   Placement({required this.block, this.roundsOverride});
 
   factory Placement.fromJson(Map<String, dynamic> json) => Placement(
-    block: Block.fromJson(json['block']),
-    roundsOverride: json['rounds_override'],
+    block: Block.fromJson(json['block'] as Map<String, dynamic>),
+    roundsOverride: json['rounds_override'] as int?,
   );
 
   final Block block;
@@ -86,14 +89,15 @@ class Block {
   });
 
   factory Block.fromJson(Map<String, dynamic> json) => Block(
-    id: json['id'],
-    name: json['name'],
-    flow: json['flow'],
-    rounds: json['rounds'],
+    id: json['id'] as String,
+    name: json['name'] as String,
+    flow: json['flow'] as String,
+    rounds: json['rounds'] as int,
     folder: Folder.maybe(json['folder']),
     usedIn: [for (final w in json['used_in'] as List) w['name'] as String],
     exercises: [
-      for (final e in json['exercises'] as List) BlockExercise.fromJson(e),
+      for (final e in json['exercises'] as List)
+        BlockExercise.fromJson(e as Map<String, dynamic>),
     ],
   );
 
@@ -127,19 +131,19 @@ class BlockExercise {
   });
 
   factory BlockExercise.fromJson(Map<String, dynamic> json) => BlockExercise(
-    exerciseId: json['exercise_id'],
-    exerciseName: json['exercise_name'],
-    sides: json['sides'],
-    targetReps: json['target_reps'],
-    targetRepsMax: json['target_reps_max'],
-    targetDurationS: json['target_duration_s'],
+    exerciseId: json['exercise_id'] as String,
+    exerciseName: json['exercise_name'] as String,
+    sides: json['sides'] as String,
+    targetReps: json['target_reps'] as int?,
+    targetRepsMax: json['target_reps_max'] as int?,
+    targetDurationS: json['target_duration_s'] as int?,
     targetWeight: (json['target_weight'] as num?)?.toDouble(),
-    targetWeightUnit: json['target_weight_unit'],
-    tracksBand: json['tracks_band'] ?? false,
-    bandKindId: json['band_kind_id'],
-    targetBandId: json['target_band_id'],
-    resistance: json['resistance'],
-    notes: json['notes'],
+    targetWeightUnit: json['target_weight_unit'] as String?,
+    tracksBand: (json['tracks_band'] ?? false) as bool,
+    bandKindId: json['band_kind_id'] as String?,
+    targetBandId: json['target_band_id'] as String?,
+    resistance: json['resistance'] as String?,
+    notes: json['notes'] as String?,
   );
 
   final String exerciseId;

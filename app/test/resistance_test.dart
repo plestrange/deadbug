@@ -182,11 +182,9 @@ void main() {
 
     test('survives being saved', () {
       final s = session()..blocks.first.exercises.first.switchTo('kettlebell');
-      final e = Session.fromJson(jsonDecode(jsonEncode(s.toJson())))
-          .blocks
-          .first
-          .exercises
-          .first;
+      final e = Session.fromJson(
+        jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>,
+      ).blocks.first.exercises.first;
       expect((e.resistance, e.plannedResistance), ('kettlebell', 'dumbbell'));
       expect(e.last?.weight, 35);
       expect(e.weightTarget, null);

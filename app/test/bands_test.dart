@@ -303,11 +303,11 @@ void main() {
     final kinds = body['kinds'] as List;
     expect([for (final k in kinds) k['name']], ['Mini loops', 'Therapy bands']);
     expect(
-      [for (final b in kinds[0]['bands']) b['colour']],
+      [for (final b in kinds[0]['bands'] as List) b['colour']],
       ['yellow', 'green', 'black', 'red'],
     );
     expect(
-      [for (final b in kinds[1]['bands']) (b['colour'], b['note'])],
+      [for (final b in kinds[1]['bands'] as List) (b['colour'], b['note'])],
       [('red', 'long'), ('green', 'short')],
     );
     expect(find.text('Open'), findsOneWidget); // back where it came from

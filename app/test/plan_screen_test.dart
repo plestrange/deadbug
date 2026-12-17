@@ -51,7 +51,10 @@ void main() {
     }, now: wed.add(const Duration(hours: 7)))..completeAsPlanned();
     await repo.save(hinge, sync: false);
     // As listed last time the app was open, before Hinge.
-    await store.saveHistory({'sessions': [], 'activities': []});
+    await store.saveHistory({
+      'sessions': <dynamic>[],
+      'activities': <dynamic>[],
+    });
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

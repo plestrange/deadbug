@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/exercise.dart';
 import '../providers.dart';
 
 /// Everything in lb. Saved on your account.
@@ -212,14 +213,15 @@ const _settingsKey = 'weight_settings';
 /// Your account's, as this phone remembers it until the account has loaded.
 final weightSettingsProvider = FutureProvider<WeightSettings>((ref) async {
   final me = ref.watch(meProvider).value;
-  Map<String, dynamic>? json = me?['weight_settings'];
+  Map<String, dynamic>? json =
+      (me?['weight_settings']) as Map<String, dynamic>?;
   try {
     final prefs = SharedPreferencesAsync();
     if (json != null) {
       await prefs.setString(_settingsKey, jsonEncode(json));
     } else if (me == null) {
       final saved = await prefs.getString(_settingsKey);
-      if (saved != null) json = jsonDecode(saved);
+      if (saved != null) json = jsonDecode(saved) as Map<String, dynamic>?;
     }
   } catch (_) {
     // Not remembered; right once the account loads.
@@ -269,7 +271,8 @@ class ChosenBars extends Notifier<Map<String, double>> {
 /// What an exercise with no choice of resistance is done with, e.g.
 /// "barbell". From the saved library, so it works offline.
 final equipmentProvider = Provider.family<String?, String>((ref, exerciseId) {
-  for (final e in ref.watch(exercisesProvider('')).value ?? const []) {
+  for (final e
+      in ref.watch(exercisesProvider('')).value ?? const <Exercise>[]) {
     if (e.id == exerciseId) return e.equipment?.toLowerCase();
   }
   return null;

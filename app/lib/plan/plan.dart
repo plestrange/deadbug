@@ -28,11 +28,11 @@ class PlannedWorkout {
   });
 
   factory PlannedWorkout.fromJson(Map<String, dynamic> json) => PlannedWorkout(
-    id: json['id'],
-    name: json['name'],
+    id: json['id'] as String,
+    name: json['name'] as String,
     versionIds: (json['version_ids'] as List).cast<String>(),
-    archived: json['archived'] ?? false,
-    deleted: json['deleted'] ?? false,
+    archived: (json['archived'] ?? false) as bool,
+    deleted: (json['deleted'] ?? false) as bool,
   );
 
   /// A workout that's since been deleted: shown, and its sessions still
@@ -81,23 +81,23 @@ class Planned {
     : workout = null;
 
   factory Planned.fromJson(Map<String, dynamic> json) {
-    final kind = PlanKind.parse(json['kind']);
+    final kind = PlanKind.parse(json['kind'] as String);
     if (kind == PlanKind.workout) {
       // A workout that's since been deleted keeps its id and versions.
       return Planned.workout(
         json['workout'] == null
             ? PlannedWorkout.deleted(
-                json['workout_id'],
+                json['workout_id'] as String,
                 (json['workout_version_ids'] as List? ?? const [])
                     .cast<String>(),
               )
-            : PlannedWorkout.fromJson(json['workout']),
+            : PlannedWorkout.fromJson(json['workout'] as Map<String, dynamic>),
       );
     }
     return Planned.cardio(
       kind,
       targetDistanceM: (json['target_distance_m'] as num?)?.toDouble(),
-      targetDurationS: json['target_duration_s'],
+      targetDurationS: json['target_duration_s'] as int?,
     );
   }
 
@@ -154,14 +154,14 @@ class Slot {
   });
 
   factory Slot.fromJson(Map<String, dynamic> json) => Slot(
-    id: json['id'],
-    weekday: json['weekday'],
-    position: json['position'],
+    id: json['id'] as String,
+    weekday: json['weekday'] as int,
+    position: json['position'] as int,
     planned: Planned.fromJson(json),
-    activeFrom: parseDate(json['active_from']),
+    activeFrom: parseDate(json['active_from'] as String),
     activeUntil: json['active_until'] == null
         ? null
-        : parseDate(json['active_until']),
+        : parseDate(json['active_until'] as String),
   );
 
   final String id;
@@ -204,14 +204,16 @@ class PlanItem {
 
   factory PlanItem.fromJson(Map<String, dynamic> json) => PlanItem(
     planned: Planned.fromJson(json),
-    slotId: json['slot_id'],
-    runItemId: json['run_item_id'],
-    skipped: json['skipped'] ?? false,
-    movedTo: json['moved_to'] == null ? null : parseDate(json['moved_to']),
+    slotId: json['slot_id'] as String?,
+    runItemId: json['run_item_id'] as String?,
+    skipped: (json['skipped'] ?? false) as bool,
+    movedTo: json['moved_to'] == null
+        ? null
+        : parseDate(json['moved_to'] as String),
     movedFrom: json['moved_from'] == null
         ? null
-        : parseDate(json['moved_from']),
-    dismissed: json['dismissed'] ?? false,
+        : parseDate(json['moved_from'] as String),
+    dismissed: (json['dismissed'] ?? false) as bool,
   );
 
   final Planned planned;
@@ -277,15 +279,15 @@ class RunItem {
   });
 
   factory RunItem.fromJson(Map<String, dynamic> json) => RunItem(
-    id: json['id'],
-    week: json['week'],
-    weekday: json['weekday'],
-    position: json['position'],
+    id: json['id'] as String,
+    week: json['week'] as int,
+    weekday: json['weekday'] as int,
+    position: json['position'] as int,
     planned: Planned.fromJson(json),
-    activeFrom: parseDate(json['active_from']),
+    activeFrom: parseDate(json['active_from'] as String),
     activeUntil: json['active_until'] == null
         ? null
-        : parseDate(json['active_until']),
+        : parseDate(json['active_until'] as String),
   );
 
   final String id;
@@ -331,11 +333,14 @@ class RunPlan {
   });
 
   factory RunPlan.fromJson(Map<String, dynamic> json) => RunPlan(
-    id: json['id'],
-    name: json['name'],
-    startsOn: parseDate(json['starts_on']),
-    weeks: json['weeks'],
-    items: [for (final i in json['items'] as List) RunItem.fromJson(i)],
+    id: json['id'] as String,
+    name: json['name'] as String,
+    startsOn: parseDate(json['starts_on'] as String),
+    weeks: json['weeks'] as int,
+    items: [
+      for (final i in json['items'] as List)
+        RunItem.fromJson(i as Map<String, dynamic>),
+    ],
   );
 
   final String id;
@@ -401,21 +406,26 @@ class Schedule {
     required Map<DateTime, List<PlanItem>> days,
     List<RunPlan> runPlans = const [],
   }) : days = Map.unmodifiable(days),
-       runPlans = List.unmodifiable(
-         [...runPlans]..sort((a, b) => a.startsOn.compareTo(b.startsOn)),
+       runPlans = List<RunPlan>.unmodifiable(
+         <RunPlan>[...runPlans]
+           ..sort((a, b) => a.startsOn.compareTo(b.startsOn)),
        );
 
   factory Schedule.fromJson(Map<String, dynamic> json) => Schedule(
-    slots: [for (final s in json['slots'] as List) Slot.fromJson(s)],
+    slots: [
+      for (final s in json['slots'] as List)
+        Slot.fromJson(s as Map<String, dynamic>),
+    ],
     days: {
       for (final d in json['days'] as List)
-        parseDate(d['date']): [
-          for (final i in d['items'] as List) PlanItem.fromJson(i),
+        parseDate(d['date'] as String): [
+          for (final i in d['items'] as List)
+            PlanItem.fromJson(i as Map<String, dynamic>),
         ],
     },
     runPlans: [
       for (final p in json['run_plans'] as List? ?? const [])
-        RunPlan.fromJson(p),
+        RunPlan.fromJson(p as Map<String, dynamic>),
     ],
   );
 

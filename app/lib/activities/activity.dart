@@ -18,16 +18,16 @@ class ActivitySummary {
 
   factory ActivitySummary.fromJson(Map<String, dynamic> json) =>
       ActivitySummary(
-        id: json['id'],
-        sport: json['sport'],
-        startedAt: DateTime.parse(json['started_at']),
-        endedAt: DateTime.parse(json['ended_at']),
-        durationS: json['duration_s'],
+        id: json['id'] as String,
+        sport: json['sport'] as String,
+        startedAt: DateTime.parse(json['started_at'] as String),
+        endedAt: DateTime.parse(json['ended_at'] as String),
+        durationS: json['duration_s'] as int,
         distanceM: (json['distance_m'] as num?)?.toDouble(),
-        distanceEstimated: json['distance_estimated'] ?? false,
-        distanceEntered: json['distance_entered'] ?? false,
-        heartRateAvg: json['heart_rate_avg'],
-        feeling: json['feeling'],
+        distanceEstimated: (json['distance_estimated'] ?? false) as bool,
+        distanceEntered: (json['distance_entered'] ?? false) as bool,
+        heartRateAvg: json['heart_rate_avg'] as int?,
+        feeling: json['feeling'] as String?,
       );
 
   final String id;
@@ -143,17 +143,17 @@ class Activity extends ActivitySummary {
       distanceEntered: s.distanceEntered,
       heartRateAvg: s.heartRateAvg,
       feeling: s.feeling,
-      sourceApp: json['source_app'],
-      externalId: json['external_id'],
+      sourceApp: json['source_app'] as String,
+      externalId: json['external_id'] as String?,
       elevationGainM: (json['elevation_gain_m'] as num?)?.toDouble(),
-      caloriesKcal: json['calories_kcal'],
-      heartRateMax: json['heart_rate_max'],
+      caloriesKcal: json['calories_kcal'] as int?,
+      heartRateMax: json['heart_rate_max'] as int?,
       heartRate: [
         for (final r in (json['heart_rate'] as List?) ?? const [])
           (seconds: (r as List)[0] as int, bpm: r[1] as int),
       ],
-      notes: json['notes'],
-      hidden: json['hidden'] ?? false,
+      notes: json['notes'] as String?,
+      hidden: (json['hidden'] ?? false) as bool,
     );
   }
 

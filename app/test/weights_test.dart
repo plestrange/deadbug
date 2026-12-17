@@ -103,7 +103,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    WeightSettings saved() => WeightSettings.fromJson(me['weight_settings']);
+    WeightSettings saved() =>
+        WeightSettings.fromJson(me['weight_settings'] as Map<String, dynamic>);
 
     await tester.tap(find.widgetWithText(InputChip, '35 lb'));
     await tester.pumpAndSettle();

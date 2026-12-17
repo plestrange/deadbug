@@ -15,7 +15,7 @@ import '../providers.dart';
 
 final foldersProvider = FutureProvider<List<Folder>>((ref) async {
   final json = await ref.watch(apiClientProvider).get('/folders') as List;
-  return [for (final f in json) Folder.fromJson(f)];
+  return [for (final f in json) Folder.fromJson(f as Map<String, dynamic>)];
 });
 
 /// Everything that shows folders, after one changes.
@@ -54,7 +54,9 @@ class _FolderPicker extends ConsumerWidget {
       });
       ref.invalidate(foldersProvider);
       if (context.mounted) {
-        Navigator.pop(context, (folder: Folder.fromJson(json)));
+        Navigator.pop(context, (
+          folder: Folder.fromJson(json as Map<String, dynamic>),
+        ));
       }
     } on ApiException catch (e) {
       if (context.mounted) {

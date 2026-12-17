@@ -477,7 +477,7 @@ void main() {
           'workout_version_ids': ['legs-1', 'legs-2'],
         },
       ],
-      'days': [],
+      'days': <dynamic>[],
     });
 
     test('is shown as deleted and can\'t be started', () {
@@ -517,7 +517,7 @@ void main() {
               'workout': null,
             }..remove('workout_version_ids'),
           ],
-          'days': [],
+          'days': <dynamic>[],
         });
         final workout = old.itemsOn(mon).single.planned.workout!;
         expect(workout.versionIds, isEmpty);

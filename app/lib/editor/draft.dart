@@ -23,13 +23,16 @@ class WorkoutDraft {
   }) : placements = placements ?? [];
 
   factory WorkoutDraft.fromJson(Map<String, dynamic> json) => WorkoutDraft(
-    id: json['id'],
-    name: json['name'],
-    notes: json['notes'],
+    id: json['id'] as String?,
+    name: json['name'] as String,
+    notes: json['notes'] as String?,
     folder: Folder.maybe(json['folder']),
     placements: [
       for (final p in json['blocks'] as List)
-        PlacementDraft.fromJson(p, workoutId: json['id']),
+        PlacementDraft.fromJson(
+          p as Map<String, dynamic>,
+          workoutId: json['id'] as String?,
+        ),
     ],
   );
 
@@ -62,9 +65,12 @@ class PlacementDraft {
     Map<String, dynamic> json, {
     String? workoutId,
   }) => PlacementDraft(
-    block: BlockDraft.fromJson(json['block'], workoutId: workoutId),
-    roundsOverride: json['rounds_override'],
-    restAfterBlockSOverride: json['rest_after_block_s_override'],
+    block: BlockDraft.fromJson(
+      json['block'] as Map<String, dynamic>,
+      workoutId: workoutId,
+    ),
+    roundsOverride: json['rounds_override'] as int?,
+    restAfterBlockSOverride: json['rest_after_block_s_override'] as int?,
   );
 
   final int key = newKey();
@@ -95,19 +101,20 @@ class BlockDraft {
   /// From the API. [workoutId] is left out of [otherWorkouts].
   factory BlockDraft.fromJson(Map<String, dynamic> json, {String? workoutId}) =>
       BlockDraft(
-        id: json['id'],
-        name: json['name'],
-        flow: json['flow'],
-        rounds: json['rounds'],
+        id: json['id'] as String?,
+        name: json['name'] as String,
+        flow: json['flow'] as String,
+        rounds: json['rounds'] as int,
         folder: Folder.maybe(json['folder']),
         otherWorkouts: [
           for (final w in json['used_in'] as List)
             if (w['id'] != workoutId) w['name'] as String,
         ],
         entries: [
-          for (final e in json['exercises'] as List) EntryDraft.fromJson(e),
+          for (final e in json['exercises'] as List)
+            EntryDraft.fromJson(e as Map<String, dynamic>),
         ],
-        timerOverrides: {for (final k in blockTimerFields) k: json[k]},
+        timerOverrides: {for (final k in blockTimerFields) k: json[k] as int?},
       );
 
   static const blockTimerFields = [
@@ -197,25 +204,25 @@ class EntryDraft {
   }) : timerOverrides = timerOverrides ?? {};
 
   factory EntryDraft.fromJson(Map<String, dynamic> json) => EntryDraft(
-    exerciseId: json['exercise_id'],
-    exerciseName: json['exercise_name'],
-    sides: json['sides'],
-    tracksReps: json['tracks_reps'],
-    tracksDuration: json['tracks_duration'],
-    tracksWeight: json['tracks_weight'],
-    tracksDistance: json['tracks_distance'],
-    targetReps: json['target_reps'],
-    targetRepsMax: json['target_reps_max'],
-    targetDurationS: json['target_duration_s'],
+    exerciseId: json['exercise_id'] as String,
+    exerciseName: json['exercise_name'] as String,
+    sides: json['sides'] as String,
+    tracksReps: json['tracks_reps'] as bool,
+    tracksDuration: json['tracks_duration'] as bool,
+    tracksWeight: json['tracks_weight'] as bool,
+    tracksDistance: json['tracks_distance'] as bool,
+    targetReps: json['target_reps'] as int?,
+    targetRepsMax: json['target_reps_max'] as int?,
+    targetDurationS: json['target_duration_s'] as int?,
     targetWeight: (json['target_weight'] as num?)?.toDouble(),
-    targetWeightUnit: json['target_weight_unit'],
-    tracksBand: json['tracks_band'] ?? false,
-    bandKindId: json['band_kind_id'],
-    targetBandId: json['target_band_id'],
-    resistance: json['resistance'],
+    targetWeightUnit: json['target_weight_unit'] as String?,
+    tracksBand: (json['tracks_band'] ?? false) as bool,
+    bandKindId: json['band_kind_id'] as String?,
+    targetBandId: json['target_band_id'] as String?,
+    resistance: json['resistance'] as String?,
     resistances: [...?(json['resistances'] as List?)?.cast<String>()],
-    notes: json['notes'],
-    timerOverrides: {for (final k in entryTimerFields) k: json[k]},
+    notes: json['notes'] as String?,
+    timerOverrides: {for (final k in entryTimerFields) k: json[k] as int?},
   );
 
   static const entryTimerFields = [
