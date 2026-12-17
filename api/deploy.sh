@@ -33,7 +33,7 @@ if [[ -z ${GITHUB_ACTIONS:-} ]] && ! $force; then
   }
   [[ $(git branch --show-current) == main ]] || refuse "Not on main"
   [[ -z $(git status --porcelain) ]] || refuse "There are uncommitted changes"
-  git fetch --quiet origin main
+  git fetch --quiet origin main || refuse "Couldn't fetch main from GitHub"
   [[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] ||
     refuse "This main isn't the same as GitHub's"
 fi
