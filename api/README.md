@@ -99,6 +99,7 @@ A push to `main` that changes `api/` is tested and then deployed by GitHub Actio
 ```sh
 ./deploy.sh           # build, push, back up and migrate Neon, check, switch Cloud Run over
 ./deploy.sh --seed    # also load or refresh the built-in exercise library
+./deploy.sh --force   # in an emergency: deploy what's checked out, not just main as pushed
 ```
 
 The image is built for Cloud Run's x86-64 machines (`linux/amd64`) and tagged with the git

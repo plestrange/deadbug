@@ -5,6 +5,7 @@
 #
 #   ./deploy.sh           # everything
 #   ./deploy.sh --seed    # also load or refresh the built-in exercise library
+#   ./deploy.sh --force   # deploy what's checked out even if it isn't main as pushed
 #
 # Needs: docker, gcloud (signed in), terraform (initialised in ../infra), uv.
 # The registry, API address and backups bucket come from Terraform's outputs, so nothing here
@@ -14,7 +15,28 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 seed=false
-[[ "${1:-}" == "--seed" ]] && seed=true
+force=false
+for arg in "$@"; do
+  case $arg in
+    --seed) seed=true ;;
+    --force) force=true ;;
+    *) echo "Unknown option: $arg (see the top of deploy.sh)" >&2; exit 2 ;;
+  esac
+done
+
+# By hand, only main as it is on GitHub: what's deployed (migrations included) should be
+# what's been reviewed. GitHub Actions deploys only main, so it skips this.
+if [[ -z ${GITHUB_ACTIONS:-} ]] && ! $force; then
+  refuse() {
+    echo "$1: not deploying. To deploy what's checked out anyway, use --force." >&2
+    exit 1
+  }
+  [[ $(git branch --show-current) == main ]] || refuse "Not on main"
+  [[ -z $(git status --porcelain) ]] || refuse "There are uncommitted changes"
+  git fetch --quiet origin main
+  [[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] ||
+    refuse "This main isn't the same as GitHub's"
+fi
 
 infra=../infra
 repository=${IMAGE_REPOSITORY:-$(terraform -chdir="$infra" output -raw image_repository)}
