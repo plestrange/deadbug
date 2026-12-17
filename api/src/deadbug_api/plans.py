@@ -62,10 +62,18 @@ BLOCK_EXERCISE_FIELDS = (
 
 
 class StaleVersion(HTTPException):
+    """The app offers to reload on this one's code; other 409s keep your changes."""
+
+    CODE = "stale_version"
+
     def __init__(self, what: str) -> None:
         super().__init__(
             status.HTTP_409_CONFLICT,
-            f"This {what} changed since you opened it. Reload to get the latest version.",
+            {
+                "message": f"This {what} changed since you opened it. "
+                "Reload to get the latest version.",
+                "code": self.CODE,
+            },
         )
 
 

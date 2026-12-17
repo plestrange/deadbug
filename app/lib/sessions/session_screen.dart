@@ -269,6 +269,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final logged = <SetLog>[];
     await _change((s) => logged.addAll(s.log(step, values)));
     _valuesFor = null;
+    // A second tap, or a hold's timer finishing the step at the same moment:
+    // it's already logged, so there's nothing to add or undo.
+    if (logged.isEmpty) return;
     setState(
       () => _undos.add((
         _describe(step, logged.first, bothSides: logged.length > 1),

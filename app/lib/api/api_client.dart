@@ -9,7 +9,7 @@ import '../config.dart';
 
 /// An error response from the API, with the message to show the user.
 class ApiException implements Exception {
-  ApiException(this.statusCode, this.message, {this.where});
+  ApiException(this.statusCode, this.message, {this.where, this.code});
 
   /// 0 when the server couldn't be reached at all.
   final int statusCode;
@@ -18,6 +18,9 @@ class ApiException implements Exception {
   /// For invalid input, where the first problem is, as FastAPI gives it:
   /// e.g. ["body", 3, "calories_kcal"].
   final List<dynamic>? where;
+
+  /// Which kind of refusal, when the API says: e.g. 'stale_version'.
+  final String? code;
 
   /// No signal, or trouble at the server's end: worth trying again later,
   /// with the phone's copy shown meanwhile.
@@ -122,6 +125,7 @@ class ApiClient {
         response.statusCode,
         _message(decoded),
         where: _where(decoded),
+        code: _code(decoded),
       );
     }
     return decoded;
@@ -139,6 +143,13 @@ class ApiClient {
       return detail.first['msg'].toString();
     }
     return 'Something went wrong';
+  }
+
+  static String? _code(dynamic body) {
+    final detail = body is Map ? body['detail'] : null;
+    return detail is Map && detail['code'] is String
+        ? detail['code'] as String
+        : null;
   }
 
   static List<dynamic>? _where(dynamic body) {
