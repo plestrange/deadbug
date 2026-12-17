@@ -21,7 +21,7 @@ from deadbug_api.models import User
 PROJECT = "test-project"
 
 
-def make_key() -> tuple[crypt.RSASigner, str]:
+def make_key(key_id: str = "k1") -> tuple[crypt.RSASigner, str]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     private = key.private_bytes(
         serialization.Encoding.PEM,
@@ -31,7 +31,7 @@ def make_key() -> tuple[crypt.RSASigner, str]:
     public = key.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
-    return crypt.RSASigner.from_string(private, key_id="k1"), public.decode()
+    return crypt.RSASigner.from_string(private, key_id=key_id), public.decode()
 
 
 SIGNER, PUBLIC = make_key()
@@ -119,10 +119,26 @@ def test_old_keys_are_kept_while_google_is_unreachable() -> None:
 
 
 def test_no_keys_at_all_is_not_a_bad_token() -> None:
-    keys = Keys()
+    keys, now = Keys(), [1000.0]
     keys.down = True
+    tokens = checker(keys, clock=lambda: now[0])
+    for _ in range(2):  # and not while waiting to try Google again
+        with pytest.raises(KeysUnavailable):
+            tokens.verify(token())
+    assert keys.fetches == 1
+
+
+def test_a_key_not_held_while_google_is_unreachable_is_not_a_bad_token() -> None:
+    keys, now = Keys(), [1000.0]
+    tokens = checker(keys, clock=lambda: now[0])
+    tokens.verify(token())
+    keys.down = True
+    now[0] += 3601
+    new_signer, _ = make_key("k2")  # published while Google was unreachable
     with pytest.raises(KeysUnavailable):
-        checker(keys).verify(token())
+        tokens.verify(token(new_signer))
+    with pytest.raises(InvalidToken):  # one of the old keys' IDs, badly signed
+        tokens.verify(token(OTHER_SIGNER))
 
 
 @pytest.fixture
