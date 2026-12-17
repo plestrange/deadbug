@@ -66,6 +66,24 @@ void main() {
     expect(posted[1].single['count'], 2);
   });
 
+  test('an over-long line goes cut to what the API takes', () async {
+    // Code points, as the API counts them: an emoji is one, not two.
+    await log.seen('/${'🏃' * 3000}');
+    await log.record(
+      'flutter',
+      'x' * 30000,
+      StackTrace.fromString('🏃' * 30000),
+    );
+    await uploadErrors(api(), log);
+    final line = posted.single.single as Map;
+    expect((line['message'] as String).runes.length, 20000);
+    expect((line['route'] as String).runes.length, 2000);
+    expect((line['stack'] as String).runes.length, 20000);
+    expect(await log.unsent(), isEmpty);
+    // The phone keeps the whole line.
+    expect((await log.entries()).single.message, hasLength(30000));
+  });
+
   test('times go as UTC', () async {
     log = ErrorLog(SharedPreferencesAsync(), () => DateTime(2026, 12, 8, 9));
     await log.record('async', 'boom', null);

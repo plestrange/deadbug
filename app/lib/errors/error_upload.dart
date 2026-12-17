@@ -4,7 +4,12 @@ import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
 import '../config.dart';
+import '../text_limits.dart';
 import 'error_log.dart';
+
+/// The longest route the API takes; message and stack take [textMax].
+/// Keep in step with AppErrorIn in api/src/deadbug_api/schemas.py.
+const routeMax = 2000;
 
 /// Send the error log's new and changed lines to the API, so it can be read
 /// without the phone. Lines stay on the phone either way; ones that don't get
@@ -24,6 +29,11 @@ Future<int> uploadErrors(
       for (final e in batch)
         {
           ...e.toJson()..remove('sent'),
+          // The API refuses the whole batch for one over-long line, and that
+          // line would be sent again every time. The phone keeps it whole.
+          'message': fitText(e.message),
+          'route': e.route == null ? null : fitText(e.route!, routeMax),
+          'stack': e.stack == null ? null : fitText(e.stack!),
           // The log keeps local times, without an offset.
           'time': e.time.toUtc().toIso8601String(),
           'app_build': appBuild.isEmpty ? null : appBuild,
