@@ -157,7 +157,8 @@ def workout_out(db: Session, workout: Workout) -> schemas.WorkoutOut:
         .where(WorkoutBlock.workout_id == workout.id, WorkoutBlock.deleted_at.is_(None))
         .order_by(WorkoutBlock.position)
     ).all()
-    blocks = {p.block_id: block_out(db, db.get_one(Block, p.block_id)) for p in placements}
+    pinned = db.scalars(select(Block).where(Block.id.in_({p.block_id for p in placements})))
+    blocks = {b.id: b for b in blocks_out(db, list(pinned))}
     return schemas.WorkoutOut.model_validate(
         {
             **_columns(workout, Workout),
@@ -170,34 +171,81 @@ def workout_out(db: Session, workout: Workout) -> schemas.WorkoutOut:
 
 
 def block_out(db: Session, block: Block) -> schemas.BlockOut:
+    return blocks_out(db, [block])[0]
+
+
+def blocks_out(db: Session, blocks: Sequence[Block]) -> list[schemas.BlockOut]:
+    """These blocks as the API shows them, in the same order. A fixed number of queries
+    however many there are: their exercises, any those were merged into, the bands they
+    target, the workouts using them and their folders, each loaded for all at once."""
+    ids = [b.id for b in blocks]
     rows = db.execute(
         select(BlockExercise, Exercise)
         .join(Exercise, Exercise.id == BlockExercise.exercise_id)
-        .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
-        .order_by(BlockExercise.position)
+        .where(BlockExercise.block_id.in_(ids), BlockExercise.deleted_at.is_(None))
+        .order_by(BlockExercise.block_id, BlockExercise.position)
     ).all()
-    exercises = []
+    merged_ids = {named.merged_into_id for _, named in rows if named.merged_into_id is not None}
+    merged = {e.id: e for e in db.scalars(select(Exercise).where(Exercise.id.in_(merged_ids)))}
+    shown = {
+        be.id: merged[named.merged_into_id] if named.merged_into_id is not None else named
+        for be, named in rows
+    }
+    # A built-in exercise has no bands of its own: an entry's comes from its target band.
+    band_ids = {
+        be.target_band_id
+        for be, _ in rows
+        if shown[be.id].band_kind_id is None and be.target_band_id is not None
+    }
+    band_kinds = {
+        band: kind
+        for band, kind in db.execute(select(Band.id, Band.kind_id).where(Band.id.in_(band_ids)))
+    }
+    exercises: dict[uuid.UUID, list[dict[str, Any]]] = {i: [] for i in ids}
     for be, named in rows:
-        exercise = resistance.shown(db, named)
+        exercise = shown[be.id]
         entry = entry_fields(be, named, exercise)
-        exercises.append(
+        band_kind = exercise.band_kind_id
+        if band_kind is None and entry["target_band_id"] is not None:
+            band_kind = band_kinds[entry["target_band_id"]]
+        exercises[be.block_id].append(
             {
                 **_columns(be, BlockExercise),
                 **entry,
                 "exercise_name": exercise.name,
                 "resistances": exercise.resistances,
-                "band_kind_id": entry_band_kind(db, entry, exercise),
+                "band_kind_id": band_kind,
                 "target_weight": from_kg_or_none(be.target_weight_kg, be.target_weight_unit),
             }
         )
-    return schemas.BlockOut.model_validate(
-        {
-            **_columns(block, Block),
-            "folder": block.folder,
-            "used_in": [{"id": w.id, "name": w.name} for w in workouts_using(db, [block.id])],
-            "exercises": exercises,
-        }
-    )
+    used_in: dict[uuid.UUID, list[dict[str, Any]]] = {i: [] for i in ids}
+    for block_id, workout_id, name in db.execute(
+        select(WorkoutBlock.block_id, Workout.id, Workout.name)
+        .join(Workout, Workout.id == WorkoutBlock.workout_id)
+        .where(
+            WorkoutBlock.block_id.in_(ids),
+            WorkoutBlock.deleted_at.is_(None),
+            Workout.is_current,
+            Workout.deleted_at.is_(None),
+        )
+        .order_by(func.lower(Workout.name), Workout.id)
+    ):
+        # A workout can use one block twice: list it once.
+        if not any(w["id"] == workout_id for w in used_in[block_id]):
+            used_in[block_id].append({"id": workout_id, "name": name})
+    folder_ids = {b.folder_id for b in blocks if b.folder_id is not None}
+    folders = {f.id: f for f in db.scalars(select(Folder).where(Folder.id.in_(folder_ids)))}
+    return [
+        schemas.BlockOut.model_validate(
+            {
+                **_columns(block, Block),
+                "folder": folders.get(block.folder_id) if block.folder_id else None,
+                "used_in": used_in[block.id],
+                "exercises": exercises[block.id],
+            }
+        )
+        for block in blocks
+    ]
 
 
 def _check_not_negative(fields: dict[str, Any], exercise: Exercise) -> None:

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session as DbSession
 
 from deadbug_api.models import Block, Workout
@@ -283,6 +283,33 @@ def test_archive_unarchive_and_delete(client: TestClient, ex: dict[str, str]) ->
     assert client.get("/workouts", params={"include_archived": True}).json() == []
 
 
+def test_blocks_list_takes_the_same_queries_however_many_blocks(
+    client: TestClient, db: DbSession, ex: dict[str, str]
+) -> None:
+    def queries() -> int:
+        statements: list[str] = []
+
+        def note(*args: Any) -> None:
+            statements.append(args[2])
+
+        event.listen(db.connection(), "before_cursor_execute", note)
+        assert client.get("/blocks").status_code == 200
+        event.remove(db.connection(), "before_cursor_execute", note)
+        return len(statements)
+
+    create(client, "A", core(ex) | {"name": "Core A"}, stretching(ex) | {"name": "Stretch A"})
+    few = queries()
+    for name in "BCDEF":
+        create(
+            client,
+            name,
+            core(ex) | {"name": f"Core {name}"},
+            stretching(ex) | {"name": f"S {name}"},
+        )
+    assert len(client.get("/blocks").json()) == 12
+    assert queries() == few
+
+
 def test_blocks_list_shows_current_blocks_with_usage(
     client: TestClient, ex: dict[str, str]
 ) -> None:
@@ -291,6 +318,44 @@ def test_blocks_list_shows_current_blocks_with_usage(
     assert [(b["name"], [w["name"] for w in b["used_in"]]) for b in listed] == [
         ("Core", ["PT routine"]),
         ("Static stretching", ["PT routine"]),
+    ]
+
+
+def test_blocks_list_keeps_each_blocks_own_details(
+    client: TestClient, db: DbSession, ex: dict[str, str]
+) -> None:
+    """Built together, nothing of one block ends up on another."""
+    bird_dog = builtin_exercise(db, "Bird dog", ref="Bird_Dog")
+    db.flush()
+    balance = {
+        "name": "Balance",
+        "flow": "straight_sets",
+        "rounds": 2,
+        "exercises": [{"exercise_id": str(bird_dog.id), "target_reps": 8}],
+    }
+    create(client, "Morning", core(ex))
+    create(client, "Evening", balance, stretching(ex))
+    knee = client.post("/folders", json={"name": "Knee"}).json()
+    by_name = {b["name"]: b for b in client.get("/blocks").json()}
+    client.put(f"/blocks/{by_name['Balance']['id']}/folder", json={"folder_id": knee["id"]})
+    # Merged since (a merged exercise keeps what it was done with).
+    bird_dog.merged_into_id = uuid.UUID(ex["dead_bug"])
+    bird_dog.default_resistance = "bodyweight"
+    db.flush()
+
+    listed = client.get("/blocks").json()
+    assert [
+        (
+            b["name"],
+            [w["name"] for w in b["used_in"]],
+            b["folder"] and b["folder"]["name"],
+            [e["exercise_name"] for e in b["exercises"]],
+        )
+        for b in listed
+    ] == [
+        ("Balance", ["Evening"], "Knee", ["Dead bug"]),
+        ("Core", ["Morning"], None, ["Plank"]),
+        ("Static stretching", ["Evening"], None, ["Dead bug", "Plank"]),
     ]
 
 
