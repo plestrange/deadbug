@@ -247,8 +247,10 @@ class SessionRepository {
   /// planned saves a session already finished, so if the app was stopped
   /// between saving one and queueing it, nothing else would ever send it.
   /// (One finished on the server's unfinished list is caught by [pull].)
-  /// Does nothing until History has been saved once, so sessions uploaded
-  /// before revisions were kept aren't all sent again.
+  /// Does nothing until History has been saved once. Sessions from before
+  /// revisions were kept ([revisionsKeptSince]) are left alone: with no
+  /// revision, one the server deleted or one past History's list would look
+  /// never sent, and sending it would bring back or overwrite the server's.
   Future<void> queueNeverSent() async {
     var queued = false;
     await _locked(() async {
@@ -263,6 +265,7 @@ class SessionRepository {
       for (final json in await _store.sessions()) {
         final s = Session.fromJson(json);
         if (s.isUnfinished ||
+            s.startedAt.isBefore(revisionsKeptSince) ||
             outbox.containsKey(s.id) ||
             revisions.containsKey(s.id) ||
             listed.contains(s.id)) {
@@ -275,6 +278,10 @@ class SessionRepository {
     });
     if (queued) unawaited(sync());
   }
+
+  /// Around when the app started keeping each session's server revision
+  /// (PR #17, 12 December 2026), with a day or so for the phone to update.
+  static final revisionsKeptSince = DateTime.utc(2026, 12, 14);
 
   /// How long a finished workout stays on this phone once the server has it.
   /// After that it's only in the server's history, which History keeps a copy

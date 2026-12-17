@@ -879,61 +879,75 @@ void main() {
       );
     });
 
-    group(
-      'finished and never sent (Log as planned, app stopped in between)',
-      () {
-        Future<Session> neverSent({bool historySaved = true}) async {
-          final session = Session.start(FakeServer.template)
+    group('finished and never sent (Log as planned, app stopped in between)', () {
+      Future<Session> neverSent({bool historySaved = true}) async {
+        final session = Session.start(FakeServer.template)
+          ..status = 'completed'
+          ..endedAt = DateTime.now();
+        logRound(session, 1);
+        await store.saveSession(session.toJson()); // no outbox entry
+        if (historySaved) {
+          await store.saveHistory({
+            'sessions': <Object>[],
+            'activities': <Object>[],
+          });
+        }
+        return session;
+      }
+
+      test('is queued and uploaded when the app opens', () async {
+        final session = await neverSent();
+        await repo.queueNeverSent();
+        await repo.sync();
+        expect(server.uploads[session.id]!['status'], 'completed');
+        expect(await repo.pending(), isEmpty);
+      });
+
+      test('not one from before revisions were kept', () async {
+        // Deleted on another device, or past History's list: not "never sent".
+        final session = Session.start(
+          FakeServer.template,
+          now: SessionRepository.revisionsKeptSince.subtract(
+            const Duration(days: 1),
+          ),
+        )..status = 'completed';
+        await store.saveSession(session.toJson());
+        await store.saveHistory({
+          'sessions': <Object>[],
+          'activities': <Object>[],
+        });
+        await repo.queueNeverSent();
+        expect(await repo.pending(), isEmpty);
+      });
+
+      test('not before History has been saved', () async {
+        final session = await neverSent(historySaved: false);
+        await repo.queueNeverSent();
+        expect(await repo.pending(), isEmpty);
+        expect(server.uploads, isNot(contains(session.id)));
+      });
+
+      test(
+        'not one the server has: listed in History, or with a revision',
+        () async {
+          final listed = await neverSent();
+          await store.saveHistory({
+            'sessions': [
+              {'id': listed.id},
+            ],
+            'activities': <Object>[],
+          });
+          final uploaded = Session.start(FakeServer.template)
             ..status = 'completed'
             ..endedAt = DateTime.now();
-          logRound(session, 1);
-          await store.saveSession(session.toJson()); // no outbox entry
-          if (historySaved) {
-            await store.saveHistory({
-              'sessions': <Object>[],
-              'activities': <Object>[],
-            });
-          }
-          return session;
-        }
-
-        test('is queued and uploaded when the app opens', () async {
-          final session = await neverSent();
-          await repo.queueNeverSent();
+          await repo.save(uploaded);
           await repo.sync();
-          expect(server.uploads[session.id]!['status'], 'completed');
-          expect(await repo.pending(), isEmpty);
-        });
-
-        test('not before History has been saved', () async {
-          final session = await neverSent(historySaved: false);
+          server.uploads.clear();
           await repo.queueNeverSent();
           expect(await repo.pending(), isEmpty);
-          expect(server.uploads, isNot(contains(session.id)));
-        });
-
-        test(
-          'not one the server has: listed in History, or with a revision',
-          () async {
-            final listed = await neverSent();
-            await store.saveHistory({
-              'sessions': [
-                {'id': listed.id},
-              ],
-              'activities': <Object>[],
-            });
-            final uploaded = Session.start(FakeServer.template)
-              ..status = 'completed'
-              ..endedAt = DateTime.now();
-            await repo.save(uploaded);
-            await repo.sync();
-            server.uploads.clear();
-            await repo.queueNeverSent();
-            expect(await repo.pending(), isEmpty);
-          },
-        );
-      },
-    );
+        },
+      );
+    });
 
     test('pulls at most every 15 seconds unless forced', () async {
       server.savedElsewhere(startedElsewhere());
