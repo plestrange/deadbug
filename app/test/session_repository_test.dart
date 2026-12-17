@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:deadbug/api/api_client.dart';
+import 'package:deadbug/history/history.dart';
 import 'package:deadbug/sessions/dropped.dart';
 import 'package:deadbug/sessions/local_store.dart';
 import 'package:deadbug/sessions/session.dart';
 import 'package:deadbug/sessions/session_repository.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -809,6 +811,133 @@ void main() {
       server.savedElsewhere(startedElsewhere());
       expect(await repo.pull(), isFalse); // too soon
       expect(await repo.pull(force: true), isTrue);
+    });
+  });
+
+  group('pruning finished sessions', () {
+    final now = DateTime(2026, 12, 17, 12);
+
+    /// The saved History list, as History keeps it after loading with
+    /// signal: the API's summaries.
+    final listed = <Session>[];
+
+    Future<Session> finished(
+      DateTime startedAt, {
+      bool sync = true,
+      bool inHistory = true,
+    }) async {
+      final session = await repo.start('w1', now: startedAt);
+      session
+        ..status = 'completed'
+        ..endedAt = startedAt.add(const Duration(hours: 1));
+      await repo.save(session, sync: false);
+      if (sync) await repo.sync();
+      if (inHistory) {
+        listed.add(session);
+        await store.saveHistory({
+          'sessions': [
+            for (final s in listed)
+              {
+                'id': s.id,
+                'workout_id': s.workoutId,
+                'name': s.name,
+                'status': s.status,
+                'started_at': s.startedAt.toUtc().toIso8601String(),
+                'ended_at': s.endedAt?.toUtc().toIso8601String(),
+                'exercise_count': 1,
+                'exercises_done': 0,
+              },
+          ],
+          'activities': <Object>[],
+        });
+      }
+      return session;
+    }
+
+    setUp(listed.clear);
+
+    test('removes ones the server has, ended over 30 days ago', () async {
+      final old = await finished(now.subtract(const Duration(days: 40)));
+      final recent = await finished(now.subtract(const Duration(days: 10)));
+      expect(await store.synced(old.id), isNotNull);
+      await repo.pruneFinished(now: now);
+      expect(await repo.session(old.id), isNull);
+      expect(await store.synced(old.id), isNull);
+      expect(await repo.onServer(), {recent.id});
+      expect(await repo.session(recent.id), isNotNull);
+      expect(await store.synced(recent.id), isNotNull);
+      expect(await store.deviceId(), isNotEmpty);
+      expect(await store.template('w1'), isNotNull); // other data stays
+    });
+
+    test('keeps ones still to upload or refused', () async {
+      final refused = await finished(
+        now.subtract(const Duration(days: 50)),
+        sync: false,
+      );
+      server.refuseSession[refused.id] = 409;
+      await repo.sync();
+      server.online = false;
+      final waiting = await finished(now.subtract(const Duration(days: 40)));
+      expect((await repo.pending())[refused.id]?.error, isNotNull);
+      expect((await repo.pending())[waiting.id]?.error, isNull);
+      await repo.pruneFinished(now: now);
+      expect(await repo.session(refused.id), isNotNull);
+      expect(await repo.session(waiting.id), isNotNull);
+    });
+
+    test('keeps ones the saved History list lacks', () async {
+      // Uploaded in the background; History hasn't loaded with signal since.
+      final session = await finished(
+        now.subtract(const Duration(days: 40)),
+        inHistory: false,
+      );
+      await repo.pruneFinished(now: now);
+      expect(await repo.session(session.id), isNotNull);
+    });
+
+    test('History without signal still lists a pruned one', () async {
+      final session = await finished(now.subtract(const Duration(days: 40)));
+      await repo.pruneFinished(now: now);
+      expect(await repo.session(session.id), isNull);
+      server.online = false;
+      final history = await loadHistory(server.api, repo);
+      expect(history.offline, isTrue);
+      expect(history.sessions.map((s) => s.id), [session.id]);
+    });
+
+    test('the app prunes when it opens', () async {
+      final session = await finished(
+        DateTime.now().subtract(const Duration(days: 40)),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          apiClientProvider.overrideWithValue(server.api),
+          localStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(container.dispose);
+      final opened = container.read(sessionRepositoryProvider);
+      await pumpEventQueue();
+      expect(await opened.session(session.id), isNull);
+    });
+
+    test('keeps unfinished ones, however old', () async {
+      final session = await repo.start(
+        'w1',
+        now: now.subtract(const Duration(days: 90)),
+      );
+      await repo.sync();
+      await repo.pruneFinished(now: now);
+      expect(await repo.session(session.id), isNotNull);
+    });
+
+    test('nothing to remove leaves everything', () async {
+      await finished(now.subtract(const Duration(days: 1)));
+      await store.deleteSessions(const []);
+      expect(await repo.finished(), hasLength(1));
+      await repo.pruneFinished(now: now);
+      expect(await repo.finished(), hasLength(1));
     });
   });
 }
