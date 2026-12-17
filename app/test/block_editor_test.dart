@@ -22,6 +22,9 @@ class FakeApi {
   /// ...and b3 was then deleted.
   bool b3Deleted = false;
 
+  /// ...or the server fails when asked for it.
+  bool b3Fails = false;
+
   late final client = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
@@ -47,6 +50,7 @@ class FakeApi {
         );
       }
       if (request.method == 'GET' && path == '/blocks/b3') {
+        if (b3Fails) return http.Response('{"detail": "Server error"}', 500);
         return b3Deleted
             ? http.Response('{"detail": "Block not found"}', 404)
             : http.Response(
@@ -251,11 +255,31 @@ void main() {
       expect([method, path, body['rounds']], ['PUT', '/blocks/b3', 5]);
     });
 
+    testWidgets('the latest can\'t be fetched: the changes stay', (
+      tester,
+    ) async {
+      final api = FakeApi()..b3Fails = true;
+      await saveStale(tester, api);
+      expect(find.text('Server error'), findsOneWidget); // the snackbar
+      expect(find.text('Edit block'), findsOneWidget);
+      await tester.binding.handlePopRoute(); // back
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+    });
+
     testWidgets('deleted since: says so', (tester) async {
       final api = FakeApi()..b3Deleted = true;
       await saveStale(tester, api);
       expect(find.text('Block not found'), findsOneWidget);
       expect(api.saved, isEmpty);
+      // Nothing left to save or delete.
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
+            .onPressed,
+        isNull,
+      );
+      expect(find.byTooltip('More'), findsNothing);
       await tester.binding.handlePopRoute(); // back
       await tester.pumpAndSettle();
       expect(find.text('Discard changes?'), findsNothing);

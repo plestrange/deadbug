@@ -706,11 +706,18 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
     try {
       latest = await _latestVersion(staleId);
     } on ApiException catch (e) {
-      // Deleted elsewhere, or no signal: say so in place of the editor, whose
-      // changes can't be saved now, so leaving doesn't ask about them.
       if (!mounted) return;
-      _saved = jsonEncode(_draft!.block.toJson());
-      setState(() => _loadError = e.message);
+      if (e.statusCode == 404) {
+        // Deleted elsewhere: say so in place of the editor. Nothing is left
+        // to save or delete, so leaving doesn't ask about the changes.
+        setState(() {
+          _draft = null;
+          _loadError = e.message;
+        });
+      } else {
+        // No signal or a server error: the changes stay, to save again.
+        _snack(e.message);
+      }
       return;
     }
     if (!mounted) return;
