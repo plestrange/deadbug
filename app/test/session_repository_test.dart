@@ -844,14 +844,96 @@ void main() {
         },
       );
 
-      test('without signal, waits', () async {
-        final session = await finishedUnqueued();
-        server.online = false;
-        await repo.pull(force: true);
-        expect(await repo.pending(), isEmpty);
-        expect((await repo.session(session.id))!.status, 'completed');
-      });
+      test(
+        'signal lost before it uploads: stays queued until it can',
+        () async {
+          final session = await finishedUnqueued();
+          server.refuseSession[session.id] = 0; // no signal for the upload
+          await repo.pull(force: true);
+          await repo.sync();
+          expect(await repo.pending(), contains(session.id));
+          server.refuseSession.remove(session.id);
+          await repo.sync();
+          expect(server.uploads[session.id]!['status'], 'completed');
+          expect(await repo.pending(), isEmpty);
+        },
+      );
+
+      test(
+        'carried on elsewhere since: the server\'s copy, and says what went',
+        () async {
+          final told = <Dropped>[];
+          repo = SessionRepository(server.api, store, onDropped: told.add);
+          final session = await finishedUnqueued();
+          final web = Session.fromJson(server.uploads[session.id]!);
+          logRound(web, 1);
+          server.savedElsewhere(web.toJson());
+          await repo.pull(force: true);
+          await repo.sync();
+          final here = (await repo.session(session.id))!;
+          expect(here.status, 'in_progress');
+          expect(told.single.sets, ['Dead bug, round 1: 10 reps']);
+          expect(await repo.pending(), isEmpty); // not queued again
+          expect(server.uploads[session.id]!['status'], 'in_progress');
+        },
+      );
     });
+
+    group(
+      'finished and never sent (Log as planned, app stopped in between)',
+      () {
+        Future<Session> neverSent({bool historySaved = true}) async {
+          final session = Session.start(FakeServer.template)
+            ..status = 'completed'
+            ..endedAt = DateTime.now();
+          logRound(session, 1);
+          await store.saveSession(session.toJson()); // no outbox entry
+          if (historySaved) {
+            await store.saveHistory({
+              'sessions': <Object>[],
+              'activities': <Object>[],
+            });
+          }
+          return session;
+        }
+
+        test('is queued and uploaded when the app opens', () async {
+          final session = await neverSent();
+          await repo.queueNeverSent();
+          await repo.sync();
+          expect(server.uploads[session.id]!['status'], 'completed');
+          expect(await repo.pending(), isEmpty);
+        });
+
+        test('not before History has been saved', () async {
+          final session = await neverSent(historySaved: false);
+          await repo.queueNeverSent();
+          expect(await repo.pending(), isEmpty);
+          expect(server.uploads, isNot(contains(session.id)));
+        });
+
+        test(
+          'not one the server has: listed in History, or with a revision',
+          () async {
+            final listed = await neverSent();
+            await store.saveHistory({
+              'sessions': [
+                {'id': listed.id},
+              ],
+              'activities': <Object>[],
+            });
+            final uploaded = Session.start(FakeServer.template)
+              ..status = 'completed'
+              ..endedAt = DateTime.now();
+            await repo.save(uploaded);
+            await repo.sync();
+            server.uploads.clear();
+            await repo.queueNeverSent();
+            expect(await repo.pending(), isEmpty);
+          },
+        );
+      },
+    );
 
     test('pulls at most every 15 seconds unless forced', () async {
       server.savedElsewhere(startedElsewhere());

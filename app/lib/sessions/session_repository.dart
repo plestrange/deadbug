@@ -242,6 +242,40 @@ class SessionRepository {
     await _store.deleteSynced(id);
   }
 
+  /// Queue finished sessions the server has never had: nothing queued, no
+  /// revision from the server, and not in the saved History list. Log as
+  /// planned saves a session already finished, so if the app was stopped
+  /// between saving one and queueing it, nothing else would ever send it.
+  /// (One finished on the server's unfinished list is caught by [pull].)
+  /// Does nothing until History has been saved once, so sessions uploaded
+  /// before revisions were kept aren't all sent again.
+  Future<void> queueNeverSent() async {
+    var queued = false;
+    await _locked(() async {
+      final history = await _store.history();
+      if (history == null) return;
+      final listed = {
+        for (final s in history['sessions'] as List? ?? const [])
+          (s as Map<String, dynamic>)['id'] as String,
+      };
+      final outbox = await _store.outbox();
+      final revisions = await _store.revisions();
+      for (final json in await _store.sessions()) {
+        final s = Session.fromJson(json);
+        if (s.isUnfinished ||
+            outbox.containsKey(s.id) ||
+            revisions.containsKey(s.id) ||
+            listed.contains(s.id)) {
+          continue;
+        }
+        outbox[s.id] = OutboxEntry(revision: 1);
+        queued = true;
+      }
+      if (queued) await _store.saveOutbox(outbox);
+    });
+    if (queued) unawaited(sync());
+  }
+
   /// How long a finished workout stays on this phone once the server has it.
   /// After that it's only in the server's history, which History keeps a copy
   /// of for without signal; this phone's copy would only make every save
@@ -568,6 +602,7 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
       );
     },
   );
+  unawaited(repository.queueNeverSent());
   unawaited(repository.pruneFinished());
   // Retry uploads regularly while the app is open.
   final timer = Timer.periodic(
