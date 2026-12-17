@@ -138,10 +138,22 @@ def test_running_plans_move_to_sunday_weeks_and_back(db: Migrating) -> None:
     assert plan_row("next") == ("2027-01-10", 1)
     assert plan_row("short") == ("2027-01-03", 1)
     assert items("short") == [(1, 0)]
+    # A run added since on the first Sunday, before the old Monday start.
+    item("base", 0, 0)
 
     db.to("e364397cdf16", down=True)
-    assert plan_row("base")[0] == "2026-11-30"
+    # The extra week stays: going back can't tell it was added on the way up, and an
+    # empty week at the end changes no run's date.
+    assert plan_row("base") == ("2026-11-30", 3)
     assert items("base") == [(0, 0), (1, 6)]
+    # The first-Sunday run has nowhere to go, so it's deleted, not left out of range.
+    assert db.rows(
+        """
+        SELECT week, weekday FROM run_plan_items
+        WHERE plan_id = :plan AND deleted_at IS NOT NULL
+        """,
+        plan=plans["base"],
+    ) == [(0, 0)]
     assert plan_row("short")[0] == "2027-01-04"
     assert items("short") == [(0, 6)]
 

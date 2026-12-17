@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from deadbug_api.config import settings
 from deadbug_api.deps import get_db
@@ -26,8 +26,10 @@ USER = "concurrency-test-user"
 def committing(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """An API client whose requests commit, as in production, signed in as [USER]."""
 
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)  # as SessionLocal is
+
     def real_db() -> Iterator[Session]:
-        with Session(engine) as db:
+        with sessions() as db:
             yield db
 
     monkeypatch.setattr(settings, "dev_api_key", "test-key")
@@ -40,6 +42,21 @@ def committing(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM sessions WHERE user_id = :u"), {"u": USER})
             conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": USER})
+
+
+def waiting_on_a_lock(engine: Engine) -> bool:
+    with engine.connect() as conn:
+        return (
+            conn.execute(
+                text(
+                    """
+                SELECT count(*) FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+                """
+                )
+            ).scalar_one()
+            > 0
+        )
 
 
 def body(**kw: Any) -> dict[str, Any]:
@@ -74,8 +91,12 @@ def test_a_save_waits_for_one_in_progress_then_sees_it(
             )
         )
         laptop.start()
-        time.sleep(0.5)
-        assert laptop.is_alive()  # waiting for the phone's save
+        # Until Postgres shows it waiting on a lock: not just slow to get going.
+        deadline = time.monotonic() + 10
+        while not waiting_on_a_lock(engine):
+            assert laptop.is_alive(), "it didn't wait for the phone's save"
+            assert time.monotonic() < deadline, "it never waited on a lock"
+            time.sleep(0.05)
 
         phone.execute(
             text("UPDATE sessions SET name = 'Phone', revision = 2 WHERE id = :id"),
