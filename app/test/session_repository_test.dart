@@ -879,64 +879,43 @@ void main() {
       );
     });
 
-    group('finished and never sent (Log as planned, app stopped in between)', () {
-      Future<Session> neverSent({bool historySaved = true}) async {
-        final session = Session.start(FakeServer.template)
-          ..status = 'completed'
-          ..endedAt = DateTime.now();
-        logRound(session, 1);
-        await store.saveSession(session.toJson()); // no outbox entry
-        if (historySaved) {
-          await store.saveHistory({
-            'sessions': <Object>[],
-            'activities': <Object>[],
-          });
+    group(
+      'finished and never sent (Log as planned, app stopped in between)',
+      () {
+        /// Finished and saved on the phone with nothing queued.
+        Future<Session> neverSent({DateTime? startedAt}) async {
+          final session = Session.start(FakeServer.template, now: startedAt)
+            ..status = 'completed'
+            ..endedAt = DateTime.now();
+          logRound(session, 1);
+          await store.saveSession(session.toJson());
+          return session;
         }
-        return session;
-      }
 
-      test('is queued and uploaded when the app opens', () async {
-        final session = await neverSent();
-        await repo.queueNeverSent();
-        await repo.sync();
-        expect(server.uploads[session.id]!['status'], 'completed');
-        expect(await repo.pending(), isEmpty);
-      });
-
-      test('not one from before revisions were kept', () async {
-        // Deleted on another device, or past History's list: not "never sent".
-        final session = Session.start(
-          FakeServer.template,
-          now: SessionRepository.revisionsKeptSince.subtract(
-            const Duration(days: 1),
-          ),
-        )..status = 'completed';
-        await store.saveSession(session.toJson());
-        await store.saveHistory({
-          'sessions': <Object>[],
-          'activities': <Object>[],
+        test('is queued and uploaded when the app opens', () async {
+          await repo.queueNeverSent(); // first run: nothing to note
+          // Logged for a day long ago, as Log past workout can.
+          final session = await neverSent(startedAt: DateTime.utc(2024, 3, 1));
+          await repo.queueNeverSent();
+          await repo.sync();
+          expect(server.uploads[session.id]!['status'], 'completed');
+          expect(await repo.pending(), isEmpty);
         });
-        await repo.queueNeverSent();
-        expect(await repo.pending(), isEmpty);
-      });
 
-      test('not before History has been saved', () async {
-        final session = await neverSent(historySaved: false);
-        await repo.queueNeverSent();
-        expect(await repo.pending(), isEmpty);
-        expect(server.uploads, isNot(contains(session.id)));
-      });
+        test(
+          'not one already there the first time (from before revisions)',
+          () async {
+            // Maybe deleted on the server since, or past History's list.
+            final old = await neverSent();
+            await repo.queueNeverSent();
+            await repo.queueNeverSent();
+            expect(await repo.pending(), isEmpty);
+            expect(server.uploads, isNot(contains(old.id)));
+          },
+        );
 
-      test(
-        'not one the server has: listed in History, or with a revision',
-        () async {
-          final listed = await neverSent();
-          await store.saveHistory({
-            'sessions': [
-              {'id': listed.id},
-            ],
-            'activities': <Object>[],
-          });
+        test('not one the server has (with a revision)', () async {
+          await repo.queueNeverSent();
           final uploaded = Session.start(FakeServer.template)
             ..status = 'completed'
             ..endedAt = DateTime.now();
@@ -945,9 +924,9 @@ void main() {
           server.uploads.clear();
           await repo.queueNeverSent();
           expect(await repo.pending(), isEmpty);
-        },
-      );
-    });
+        });
+      },
+    );
 
     test('pulls at most every 15 seconds unless forced', () async {
       server.savedElsewhere(startedElsewhere());

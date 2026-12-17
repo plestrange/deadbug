@@ -242,46 +242,43 @@ class SessionRepository {
     await _store.deleteSynced(id);
   }
 
-  /// Queue finished sessions the server has never had: nothing queued, no
-  /// revision from the server, and not in the saved History list. Log as
-  /// planned saves a session already finished, so if the app was stopped
-  /// between saving one and queueing it, nothing else would ever send it.
-  /// (One finished on the server's unfinished list is caught by [pull].)
-  /// Does nothing until History has been saved once. Sessions from before
-  /// revisions were kept ([revisionsKeptSince]) are left alone: with no
-  /// revision, one the server deleted or one past History's list would look
-  /// never sent, and sending it would bring back or overwrite the server's.
+  /// Queue finished sessions the server has never had: nothing queued and no
+  /// revision from the server. Log as planned saves a session already
+  /// finished, so if the app was stopped between saving one and queueing it,
+  /// nothing else would ever send it. (One finished on the server's
+  /// unfinished list is caught by [pull].)
+  ///
+  /// Sessions from before revisions were kept have none either, and could be
+  /// ones the server has since deleted: the first run notes every finished
+  /// session without a revision, queues none of them, and skips them from
+  /// then on. A session's dates can't tell them apart: a past workout can be
+  /// logged for any day.
   Future<void> queueNeverSent() async {
     var queued = false;
     await _locked(() async {
-      final history = await _store.history();
-      if (history == null) return;
-      final listed = {
-        for (final s in history['sessions'] as List? ?? const [])
-          (s as Map<String, dynamic>)['id'] as String,
-      };
       final outbox = await _store.outbox();
       final revisions = await _store.revisions();
-      for (final json in await _store.sessions()) {
-        final s = Session.fromJson(json);
-        if (s.isUnfinished ||
-            s.startedAt.isBefore(revisionsKeptSince) ||
-            outbox.containsKey(s.id) ||
-            revisions.containsKey(s.id) ||
-            listed.contains(s.id)) {
-          continue;
-        }
-        outbox[s.id] = OutboxEntry(revision: 1);
+      final unsent = {
+        for (final json in await _store.sessions())
+          if (Session.fromJson(json) case final s
+              when !s.isUnfinished &&
+                  !outbox.containsKey(s.id) &&
+                  !revisions.containsKey(s.id))
+            s.id,
+      };
+      final known = await _store.knownUnsent();
+      if (known == null) {
+        await _store.saveKnownUnsent(unsent);
+        return;
+      }
+      for (final id in unsent.difference(known)) {
+        outbox[id] = OutboxEntry(revision: 1);
         queued = true;
       }
       if (queued) await _store.saveOutbox(outbox);
     });
     if (queued) unawaited(sync());
   }
-
-  /// Around when the app started keeping each session's server revision
-  /// (PR #17, 12 December 2026), with a day or so for the phone to update.
-  static final revisionsKeptSince = DateTime.utc(2026, 12, 14);
 
   /// How long a finished workout stays on this phone once the server has it.
   /// After that it's only in the server's history, which History keeps a copy

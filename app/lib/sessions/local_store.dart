@@ -26,6 +26,7 @@ class LocalStore {
   static const _revisionsKey = 'session_revisions';
   static const _syncedPrefix = 'synced:';
   static const _deviceIdKey = 'device_id';
+  static const _knownUnsentKey = 'finished_without_revision';
 
   Future<Map<String, dynamic>?> _read(String key) async {
     final text = await _prefs.getString(key);
@@ -148,6 +149,14 @@ class LocalStore {
       _write('$_syncedPrefix$id', sets);
 
   Future<void> deleteSynced(String id) => _prefs.remove('$_syncedPrefix$id');
+
+  /// Finished sessions with no server revision when the never-sent check
+  /// first ran; null before that.
+  Future<Set<String>?> knownUnsent() async =>
+      (await _prefs.getStringList(_knownUnsentKey))?.toSet();
+
+  Future<void> saveKnownUnsent(Set<String> ids) =>
+      _prefs.setStringList(_knownUnsentKey, ids.toList());
 
   /// This install's id, made the first time it's asked for.
   Future<String> deviceId() async {
