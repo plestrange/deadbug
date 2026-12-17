@@ -18,6 +18,13 @@ resource "google_secret_manager_secret" "android_signing" {
     auto {}
   }
   depends_on = [google_project_service.this]
+
+  # Deleting a secret deletes every version of it. Without this key, updates won't install
+  # over the app, and reinstalling loses the phone's local data; the other copy is only on
+  # the laptop.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "google_secret_manager_secret_iam_member" "deployer_reads_android_signing" {
