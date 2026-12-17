@@ -16,6 +16,18 @@ class FakeApi {
   final saved = <(String, String, Map<String, dynamic>)>[];
   final deleted = <String>[];
 
+  /// b1 was edited elsewhere into b3 (5 rounds): saving b1 is refused.
+  bool b1Stale = false;
+
+  /// ...and b3 was then deleted.
+  bool b3Deleted = false;
+
+  /// ...or the server fails when asked for it.
+  bool b3Fails = false;
+
+  /// b1 was deleted elsewhere, unedited.
+  bool b1Deleted = false;
+
   late final client = ApiClient(
     baseUrl: 'http://api',
     apiKey: 'key',
@@ -35,7 +47,29 @@ class FakeApi {
         return http.Response(jsonEncode([_deadBug]), 200);
       }
       if (request.method == 'GET' && path == '/blocks/b1') {
-        return http.Response(jsonEncode(_core), 200);
+        return http.Response(
+          jsonEncode({..._core, if (b1Stale) 'superseded_by': 'b3'}),
+          200,
+        );
+      }
+      if (request.method == 'GET' && path == '/blocks/b3') {
+        if (b3Fails) return http.Response('{"detail": "Server error"}', 500);
+        return b3Deleted
+            ? http.Response('{"detail": "Block not found"}', 404)
+            : http.Response(
+                jsonEncode({..._core, 'id': 'b3', 'rounds': 5}),
+                200,
+              );
+      }
+      if (request.method == 'PUT' && path == '/blocks/b1' && b1Deleted) {
+        return http.Response('{"detail": "Block not found"}', 404);
+      }
+      if (request.method == 'PUT' && path == '/blocks/b1' && b1Stale) {
+        return http.Response(
+          '{"detail": "This block changed since you opened it. Reload to get '
+          'the latest version."}',
+          409,
+        );
       }
       if (request.method == 'GET' && path == '/blocks/b2') {
         return http.Response(jsonEncode(_spare), 200);
@@ -45,7 +79,8 @@ class FakeApi {
         return http.Response('', 204);
       }
       if (request.method == 'POST' && path == '/blocks' ||
-          request.method == 'PUT' && path == '/blocks/b1') {
+          request.method == 'PUT' &&
+              (path == '/blocks/b1' || path == '/blocks/b3')) {
         saved.add((request.method, path, jsonDecode(request.body)));
         return http.Response(jsonEncode(_core), 200);
       }
@@ -128,6 +163,11 @@ Widget app(FakeApi api, String start) {
             builder: (_, state) =>
                 BlockEditorScreen(id: state.pathParameters['id']!),
           ),
+          GoRoute(
+            path: '/workouts/blocks/:id/edit',
+            builder: (_, state) =>
+                BlockEditorScreen(id: state.pathParameters['id']!),
+          ),
           GoRoute(path: '/workouts', builder: (_, _) => const Text('Workouts')),
         ],
       ),
@@ -189,6 +229,82 @@ void main() {
       [method, path, body['id'], body['fork'], body['rounds']],
       ['PUT', '/blocks/b1', 'b1', false, 4],
     );
+  });
+
+  group('changed elsewhere since it opened', () {
+    Future<void> saveStale(WidgetTester tester, FakeApi api) async {
+      await tester.pumpWidget(app(api, '/blocks/b1/edit'));
+      await tester.pumpAndSettle();
+      api.b1Stale = true;
+      await tester.tap(find.byIcon(Icons.add_circle_outline)); // 4 rounds
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not saved'), findsOneWidget);
+      expect(
+        find.textContaining('This block changed since you opened it'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Reload'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('reloads the latest version, which then saves', (tester) async {
+      final api = FakeApi();
+      await saveStale(tester, api);
+      expect(find.text('Discard changes?'), findsNothing);
+      expect(find.text('Edit block'), findsOneWidget);
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final (method, path, body) = api.saved.single;
+      // The latest version as it is: the stale edit (4 rounds) is gone.
+      expect([method, path, body['rounds']], ['PUT', '/blocks/b3', 5]);
+    });
+
+    testWidgets('the latest can\'t be fetched: the changes stay', (
+      tester,
+    ) async {
+      final api = FakeApi()..b3Fails = true;
+      await saveStale(tester, api);
+      expect(find.text('Server error'), findsOneWidget); // the snackbar
+      expect(find.text('Edit block'), findsOneWidget);
+      await tester.binding.handlePopRoute(); // back
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+    });
+
+    testWidgets('deleted without being edited: says so', (tester) async {
+      final api = FakeApi();
+      await tester.pumpWidget(app(api, '/blocks/b1/edit'));
+      await tester.pumpAndSettle();
+      api.b1Deleted = true;
+      await tester.tap(find.byIcon(Icons.add_circle_outline));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Block not found'), findsOneWidget);
+      expect(find.byTooltip('More'), findsNothing);
+      await tester.binding.handlePopRoute(); // back
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsNothing);
+    });
+
+    testWidgets('deleted since: says so', (tester) async {
+      final api = FakeApi()..b3Deleted = true;
+      await saveStale(tester, api);
+      expect(find.text('Block not found'), findsOneWidget);
+      expect(api.saved, isEmpty);
+      // Nothing left to save or delete.
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
+            .onPressed,
+        isNull,
+      );
+      expect(find.byTooltip('More'), findsNothing);
+      await tester.binding.handlePopRoute(); // back
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsNothing);
+    });
   });
 
   testWidgets('a nameless block is not sent', (tester) async {

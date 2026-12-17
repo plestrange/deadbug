@@ -115,23 +115,15 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
   }
 
   Future<void> _reloadAfterConflict(String message, String staleId) async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Not saved'),
-        content: Text(
-          '$message\n\nYour changes on this screen will be replaced with the '
-          'latest version.',
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Reload'),
-          ),
-        ],
-      ),
-    );
-    final latest = await _latestVersion(staleId);
+    await _sayReloading(context, message);
+    final String latest;
+    try {
+      latest = await _latestVersion(staleId);
+    } on ApiException catch (e) {
+      // No signal, or deleted since: the changes stay, and it says why.
+      _snack(e.message);
+      return;
+    }
     if (!mounted) return;
     if (latest == staleId) {
       await _load(staleId);
@@ -615,6 +607,27 @@ class _BlockEditorState extends State<_BlockEditor> {
   ].join(' · ');
 }
 
+/// Say a save was refused because what's being edited changed elsewhere
+/// since the editor opened ([message] is the API's), and that the latest
+/// version replaces the changes on screen.
+Future<void> _sayReloading(BuildContext context, String message) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Not saved'),
+        content: Text(
+          '$message\n\nYour changes on this screen will be replaced with the '
+          'latest version.',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Reload'),
+          ),
+        ],
+      ),
+    );
+
 /// Make a block on its own, or change one: from the Blocks view. Changes to a
 /// block reach every workout that uses it.
 class BlockEditorScreen extends ConsumerStatefulWidget {
@@ -684,8 +697,61 @@ class _BlockEditorScreenState extends ConsumerState<BlockEditorScreen> {
       if (mounted) _leave();
     } on ApiException catch (e) {
       setState(() => _saving = false);
-      _snack(e.message);
+      // Changed elsewhere since this opened: saving the same draft again would
+      // be refused every time, so take the latest version.
+      if (e.statusCode == 409 && block.id != null) {
+        await _reloadAfterConflict(e.message, block.id!);
+      } else if (_deletedElsewhere(e) && block.id != null) {
+        _gone(e.message);
+      } else {
+        _snack(e.message);
+      }
     }
+  }
+
+  Future<void> _reloadAfterConflict(String message, String staleId) async {
+    await _sayReloading(context, message);
+    final String latest;
+    try {
+      latest = await _latestVersion(staleId);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (_deletedElsewhere(e)) {
+        _gone(e.message);
+      } else {
+        // No signal or a server error: the changes stay, to save again.
+        _snack(e.message);
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (latest == staleId) {
+      await _load();
+    } else {
+      _saved = jsonEncode(_draft!.block.toJson()); // replaced, not discarded
+      ref.invalidate(blocksProvider);
+      context.go('/workouts/blocks/$latest/edit');
+    }
+  }
+
+  static bool _deletedElsewhere(ApiException e) =>
+      e.statusCode == 404 && e.message == 'Block not found';
+
+  /// Deleted elsewhere: say so in place of the editor. Nothing is left to save
+  /// or delete, so leaving doesn't ask about the changes.
+  void _gone(String message) => setState(() {
+    _draft = null;
+    _loadError = message;
+  });
+
+  /// The block's current version: [id] or a later one.
+  Future<String> _latestVersion(String id) async {
+    final api = ref.read(apiClientProvider);
+    var json = await api.get('/blocks/$id');
+    while (json['superseded_by'] != null) {
+      json = await api.get('/blocks/${json['superseded_by']}');
+    }
+    return json['id'] as String;
   }
 
   Future<void> _delete(String id, BlockDraft block) async {
