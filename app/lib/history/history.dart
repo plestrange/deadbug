@@ -248,8 +248,10 @@ Future<History> _withPhone(
 }
 
 /// Every item of a newest-first list, a page at a time: each asks for those
-/// after the last one so far. Stops at a short page, or at one it has seen
-/// before, as an API from before pages would send (it ignores `after`).
+/// after the last one the server sent. Stops at an empty page, or at one with
+/// nothing new, as an API from before pages sends (it ignores `after` and
+/// sends the first page again). A row that moves between pages (edited
+/// elsewhere, or a run imported again) can come twice: it's kept once.
 Future<List<dynamic>> allPages(
   ApiClient api,
   String path,
@@ -258,21 +260,19 @@ Future<List<dynamic>> allPages(
 }) async {
   final all = <dynamic>[];
   final seen = <String>{};
+  String? after;
   while (true) {
     final page = await api.get(
       path,
-      query: {
-        ...query,
-        'limit': '$pageSize',
-        if (all.isNotEmpty) 'after': (all.last as Map)['id'] as String,
-      },
+      query: {...query, 'limit': '$pageSize', 'after': ?after},
     ) as List<dynamic>;
     final fresh = [
       for (final item in page)
         if (seen.add((item as Map)['id'] as String)) item,
     ];
+    if (fresh.isEmpty) return all;
     all.addAll(fresh);
-    if (page.length < pageSize || fresh.length < page.length) return all;
+    after = (page.last as Map)['id'] as String;
   }
 }
 

@@ -384,19 +384,24 @@ def test_history_in_pages(client: TestClient, pt: dict[str, Any]) -> None:
     """Every finished session once, newest first, two at a time; two start together."""
     t = template(client, pt)
     days = [0, 1, 2, 3, 3]
-    for d in days:
+    for i, d in enumerate(days):
         body = start(t, status="completed")
         body["started_at"] = (START - timedelta(days=d)).isoformat()
-        put(client, new_id(), body)
-    everything = [s["id"] for s in client.get("/sessions?finished=true").json()]
+        for round in range(1, i % 3 + 1):  # 0, 1 or 2 rounds: different counts
+            log(body["blocks"][0]["exercises"][1], round, reps=10)
+        assert put(client, new_id(), body).status_code == 200
+    listed = client.get("/sessions?finished=true").json()
+    everything = [s["id"] for s in listed]
     assert len(everything) == len(days)
+    assert len({s["rounds_done"] for s in listed}) > 1
 
-    paged: list[str] = []
+    paged: list[dict[str, Any]] = []
     params: dict[str, Any] = {"finished": True, "limit": 2}
     while page := client.get("/sessions", params=params).json():
-        paged += [s["id"] for s in page]
+        paged += page
         params["after"] = page[-1]["id"]
-    assert paged == everything
+    # The same sessions in the same order, counted the same on every page.
+    assert paged == listed
 
     # A page ends where it did even if its last session has been deleted since.
     client.delete(f"/sessions/{everything[1]}")
