@@ -248,17 +248,24 @@ class SessionRepository {
   /// slower, since all local data is one file rewritten on each.
   static const keepFinished = Duration(days: 30);
 
-  /// Remove finished sessions that ended over [keepFinished] ago and that the
-  /// server has: nothing waiting to upload or refused, since a refused one is
-  /// only on this phone.
+  /// Remove finished sessions that ended over [keepFinished] ago, that the
+  /// server has (nothing waiting to upload or refused, since a refused one is
+  /// only on this phone), and that the saved History list has: without
+  /// signal, History shows one it doesn't have from this phone's copy.
   Future<void> pruneFinished({DateTime? now}) => _locked(() async {
     final before = (now ?? DateTime.now()).subtract(keepFinished);
     final outbox = await _store.outbox();
+    final listed = {
+      for (final s
+          in (await _store.history())?['sessions'] as List? ?? const [])
+        (s as Map<String, dynamic>)['id'] as String,
+    };
     final old = [
       for (final json in await _store.sessions())
         if (Session.fromJson(json) case final s
             when !s.isUnfinished &&
                 !outbox.containsKey(s.id) &&
+                listed.contains(s.id) &&
                 (s.endedAt ?? s.lastActive).isBefore(before))
           s.id,
     ];
