@@ -424,13 +424,29 @@ class SessionRepository {
     final outbox = await _store.outbox();
     final revisions = await _store.revisions();
     var changed = false;
+    final finishedHere = <String>[];
     for (final MapEntry(key: id, value: revision) in onServer.entries) {
       if (outbox.containsKey(id)) continue; // changes here still to upload
+      final local = await _store.session(id);
+      // Finished here, unfinished there, nothing queued: the app was stopped
+      // between saving the finish and queueing it. A finished workout is
+      // never reopened, so this copy is the newer one: queue it, rather than
+      // taking the server's and losing the finish.
+      if (local != null && !Session.fromJson(local).isUnfinished) {
+        finishedHere.add(id);
+        continue;
+      }
       final upToDate =
-          revision != null &&
-          revisions[id] == revision &&
-          await _store.session(id) != null;
+          revision != null && revisions[id] == revision && local != null;
       if (!upToDate) changed |= await _reload(id, unlessChangedHere: true);
+    }
+    if (finishedHere.isNotEmpty) {
+      await _changeOutbox((outbox) {
+        for (final id in finishedHere) {
+          outbox.putIfAbsent(id, () => OutboxEntry(revision: 1));
+        }
+      });
+      unawaited(sync());
     }
     // Unfinished here but not there: finished, ended or deleted elsewhere.
     for (final s in await unfinished()) {

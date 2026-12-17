@@ -805,6 +805,54 @@ void main() {
       expect(await repo.session(session.id), isNotNull);
     });
 
+    group('finished here but never queued (the app stopped in between)', () {
+      Future<Session> finishedUnqueued() async {
+        final session = await repo.start('w1');
+        await repo.sync();
+        logRound(session, 1);
+        session
+          ..status = 'completed'
+          ..endedAt = DateTime.now();
+        await store.saveSession(session.toJson()); // no outbox entry
+        return session;
+      }
+
+      test('is queued and uploaded', () async {
+        final session = await finishedUnqueued();
+        await repo.pull(force: true);
+        await repo.sync();
+        expect(server.uploads[session.id]!['status'], 'completed');
+        expect(await repo.pending(), isEmpty);
+        expect((await repo.session(session.id))!.status, 'completed');
+      });
+
+      test(
+        'even when the server has moved on (paused by another start)',
+        () async {
+          final session = await finishedUnqueued();
+          // As when another device's start pauses it: a new revision, but
+          // this phone is still the one that saved it last.
+          server.revisions[session.id] = server.revisions[session.id]! + 1;
+          server.uploads[session.id] = {
+            ...server.uploads[session.id]!,
+            'status': 'paused',
+          };
+          await repo.pull(force: true);
+          await repo.sync();
+          expect((await repo.session(session.id))!.status, 'completed');
+          expect(server.uploads[session.id]!['status'], 'completed');
+        },
+      );
+
+      test('without signal, waits', () async {
+        final session = await finishedUnqueued();
+        server.online = false;
+        await repo.pull(force: true);
+        expect(await repo.pending(), isEmpty);
+        expect((await repo.session(session.id))!.status, 'completed');
+      });
+    });
+
     test('pulls at most every 15 seconds unless forced', () async {
       server.savedElsewhere(startedElsewhere());
       expect(await repo.pull(force: true), isTrue);
