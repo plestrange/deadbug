@@ -242,16 +242,28 @@ def save_session(
     return session
 
 
+def _stale(session: Session, body: schemas.SessionIn) -> bool:
+    """Whether a save would overwrite what another device saved since this one last
+    heard. A repeat of a device's own save is never stale."""
+    if body.base_revision is not None:
+        return body.base_revision != session.revision and (
+            body.device_id is None or body.device_id != session.device_id
+        )
+    # No base revision: this device never heard back about the session, e.g. its first
+    # upload's answer was lost. If another device saved it last, that save is newer than
+    # anything this one has. Apps from before revisions send no device either: taken.
+    return (
+        body.device_id is not None
+        and session.device_id is not None
+        and body.device_id != session.device_id
+    )
+
+
 def _save(db: DbSession, user: User, session_id: uuid.UUID, body: schemas.SessionIn) -> Session:
     session = db.get(Session, session_id)
     if session is not None and (session.user_id != user.id or session.deleted_at is not None):
         raise _Conflict("This session ID is already in use")
-    if (
-        session is not None
-        and body.base_revision is not None
-        and body.base_revision != session.revision
-        and (body.device_id is None or body.device_id != session.device_id)
-    ):
+    if session is not None and _stale(session, body):
         raise HTTPException(
             status.HTTP_412_PRECONDITION_FAILED, "This workout was changed on another device"
         )
