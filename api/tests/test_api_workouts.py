@@ -157,7 +157,8 @@ def test_saving_an_old_version_is_rejected(client: TestClient, ex: dict[str, str
     client.put(f"/workouts/{v1['id']}", json=as_input(v1))
     stale = client.put(f"/workouts/{v1['id']}", json=as_input(v1) | {"name": "Lost edit"})
     assert stale.status_code == 409
-    assert "changed since you opened it" in stale.json()["detail"]
+    assert "changed since you opened it" in stale.json()["detail"]["message"]
+    assert stale.json()["detail"]["code"] == "stale_version"
     assert [w["name"] for w in client.get("/workouts").json()] == ["PT routine"]
 
 

@@ -72,8 +72,10 @@ class FakeApi {
       }
       if (request.method == 'PUT' && path == '/blocks/b1' && b1Stale) {
         return http.Response(
-          '{"detail": "This block changed since you opened it. Reload to get '
-          'the latest version."}',
+          // Known by its code, whatever the words (the workout editor's test
+          // has an older API's plain text).
+          '{"detail": {"message": "This block was changed elsewhere.", '
+          '"code": "stale_version"}}',
           409,
         );
       }
@@ -247,7 +249,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Not saved'), findsOneWidget);
       expect(
-        find.textContaining('This block changed since you opened it'),
+        find.textContaining('This block was changed elsewhere.'),
         findsOneWidget,
       );
       await tester.tap(find.text('Reload'));

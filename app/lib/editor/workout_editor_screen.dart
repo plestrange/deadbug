@@ -611,8 +611,12 @@ class _BlockEditorState extends State<_BlockEditor> {
 /// since it was opened (plans.StaleVersion). Only that one replaces the
 /// changes on screen: any other 409, such as one added later for a name
 /// clash, keeps them and just says why.
+/// The API's "changed since you opened it" (plans.StaleVersion); the text is
+/// for an API from before it said so with a code.
 bool _isStale(ApiException e) =>
-    e.statusCode == 409 && e.message.contains('changed since you opened it');
+    e.statusCode == 409 &&
+    (e.code == 'stale_version' ||
+        e.message.contains('changed since you opened it'));
 
 /// Say a save was refused because what's being edited changed elsewhere
 /// since the editor opened ([message] is the API's), and that the latest
