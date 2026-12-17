@@ -223,7 +223,8 @@ Map<String, String> importNotice(ActivitySummary a, String unit) => {
 };
 
 /// The last import failure written to the Error log, so a stuck import
-/// shows up once rather than every 15 minutes. Cleared by a good import.
+/// shows up once rather than every 15 minutes. Cleared by a good import;
+/// logged again if its line is no longer in the log.
 const _failedKey = 'health_connect_import_failed';
 
 /// Import, carrying on after failures: the next try picks up where the last
@@ -238,7 +239,13 @@ Future<int> tryImportActivities(ApiClient api, HealthConnect hc) async {
     final message = 'Run import failed: $e';
     final prefs = SharedPreferencesAsync();
     try {
-      if (await prefs.getString(_failedKey) != message) {
+      // The background import has an engine of its own, and a write from the
+      // open app at the same moment can drop its line: only skip it when it
+      // really is in the log.
+      final noted =
+          await prefs.getString(_failedKey) == message &&
+          (await errorLog.entries()).any((e) => e.message == message);
+      if (!noted) {
         await errorLog.record('async', message, stack);
         await prefs.setString(_failedKey, message);
       }

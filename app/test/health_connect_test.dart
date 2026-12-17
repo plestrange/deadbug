@@ -369,6 +369,16 @@ void main() {
       expect((await errorLog.entries()).last.count, 2);
     });
 
+    test('is logged again if its line went missing', () async {
+      // e.g. the open app rewrote the log while the background import wrote.
+      hc.records.add('a');
+      refuse = true;
+      await tryImportActivities(api, hc);
+      await errorLog.clear();
+      await tryImportActivities(api, hc);
+      expect(await logged(), ['Run import failed: Too many readings']);
+    });
+
     test('no signal passes quietly', () async {
       hc.records.add('a');
       offline = true;
