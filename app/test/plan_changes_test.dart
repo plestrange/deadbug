@@ -230,4 +230,40 @@ void main() {
     await refreshed;
     expect(shownDays(), {monday});
   });
+
+  test(
+    'at app start, a change waits for the fetch behind the saved plan',
+    () async {
+      // Opened again: the plan saved on the phone shows at once, and the
+      // API's is fetched behind it.
+      api.holdFetches = true;
+      final reopened = ProviderContainer(
+        overrides: [
+          apiClientProvider.overrideWithValue(api.client),
+          localStoreProvider.overrideWithValue(
+            LocalStore(SharedPreferencesAsync()),
+          ),
+        ],
+      );
+      addTearDown(reopened.dispose);
+      await reopened.read(scheduleProvider.future);
+      while (api.fetches.isEmpty) {
+        await pumpEventQueue();
+      }
+      final change = reopened.read(scheduleProvider.notifier).change({
+        monday: [],
+      });
+      Set<DateTime> shown() =>
+          reopened.read(scheduleProvider).value!.days.keys.toSet();
+      await pumpEventQueue();
+      expect(api.saves, isEmpty); // not while the fetch is out
+      api.fetches.single.complete(200); // read before the change
+      await pumpEventQueue();
+      expect(shown(), {monday});
+      await answer(200);
+      expect(await change, isNull);
+      expect(shown(), {monday});
+      expect(api.days.keys, ['2026-12-14']);
+    },
+  );
 }
