@@ -1,8 +1,4 @@
-<p align="center">
-  <img src="app/web/icons/Icon-512.png" alt="The Dead Bug icon: a beetle on its back, legs kicking, in a sweatband" width="128">
-</p>
-
-# Dead Bug
+![Dead Bug: circuits, holds and per-side timers, offline first. Flutter + FastAPI.](docs/images/banner.png)
 
 A workout tracker built for circuits, timed holds and per-side exercises, with automatic
 timers that keep running when the phone is locked. Named after the core exercise.
