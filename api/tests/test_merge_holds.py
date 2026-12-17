@@ -13,7 +13,7 @@ from tests.test_api_resistance import save_workout
 
 def own(client: TestClient, db: DbSession, name: str, **fields: Any) -> Exercise:
     made = client.post("/exercises", json={"name": name, **fields}).json()
-    return db.get(Exercise, made["id"])
+    return db.get_one(Exercise, made["id"])
 
 
 def test_the_hold_version_folds_into_the_plain_one(client: TestClient, db: DbSession) -> None:

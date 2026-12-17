@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
+import psycopg
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
@@ -36,7 +37,9 @@ def assert_rejected(db: DbSession, rule: str, *rows: Any) -> None:
     with pytest.raises(IntegrityError) as caught, db.begin_nested():
         db.add_all(rows)
         db.flush()
-    assert caught.value.orig.diag.constraint_name == rule
+    orig = caught.value.orig
+    assert isinstance(orig, psycopg.Error)
+    assert orig.diag.constraint_name == rule
 
 
 def user(db: DbSession, id: str = "user-1") -> User:

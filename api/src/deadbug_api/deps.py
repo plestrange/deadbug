@@ -3,10 +3,11 @@
 import functools
 import secrets
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Any, cast
 
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import CursorResult
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -62,12 +63,16 @@ def current_user(
     else:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
 
-    created = db.execute(
-        insert(User).values(id=user_id, email=email, display_name=name).on_conflict_do_nothing()
+    # An INSERT's result is a CursorResult, which has the row count.
+    created = cast(
+        CursorResult[Any],
+        db.execute(
+            insert(User).values(id=user_id, email=email, display_name=name).on_conflict_do_nothing()
+        ),
     ).rowcount
     if created:
         db.commit()
-    return db.get(User, user_id)
+    return db.get_one(User, user_id)
 
 
 CurrentUser = Annotated[User, Depends(current_user)]

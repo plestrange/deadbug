@@ -117,7 +117,8 @@ def sync(db: Session, entries: list[dict[str, Any]]) -> Counts:
         rows[name] = ex
     db.flush()  # gives new rows their IDs
     for name, ex in rows.items():
-        target = rows.get(merges.MERGED_INTO.get(name))
+        merged_into = merges.MERGED_INTO.get(name)
+        target = rows.get(merged_into) if merged_into else None
         target_id = target.id if target else None
         if ex.merged_into_id != target_id:
             ex.merged_into_id = target_id

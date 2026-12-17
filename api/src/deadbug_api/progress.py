@@ -113,8 +113,11 @@ def _kg(s: SetLog, done_with: str | None) -> Decimal | None:
     return s.weight_kg
 
 
-def _weighed(sets: Iterable[SetLog], done_with: str | None = None) -> list[SetLog]:
-    return [s for s in sets if _kg(s, done_with) is not None and s.reps]
+def _weighed(
+    sets: Iterable[SetLog], done_with: str | None = None
+) -> list[tuple[SetLog, Decimal, int]]:
+    """The sets with a weight and reps, each with its weight in kg and its reps."""
+    return [(s, kg, s.reps) for s in sets if (kg := _kg(s, done_with)) is not None and s.reps]
 
 
 def rep_maxes(
@@ -127,14 +130,9 @@ def rep_maxes(
     or more, the earliest if tied. So 5 × 185 raises a 3-rep max of 180, but adds no 4-rep
     row if you've never done 4."""
     done: list[tuple[int, Decimal, date, dict[str, Any]]] = [
-        (
-            s.reps,
-            _kg(s, done_with),
-            started_at.date(),
-            {"session_id": sid, "started_at": started_at},
-        )
+        (reps, kg, started_at.date(), {"session_id": sid, "started_at": started_at})
         for sid, (started_at, sets) in by_session.items()
-        for s in _weighed(sets, done_with)
+        for _, kg, reps in _weighed(sets, done_with)
     ] + [
         (m.reps, m.weight_kg, m.achieved_on, {"rep_max_id": m.id, "achieved_on": m.achieved_on})
         for m in manual
@@ -168,21 +166,24 @@ def _line(
     else:
         measure = measure_of(all_sets, exercise)
 
+    def place(s: SetLog) -> int:
+        """The set's band's place in its set of bands; 0 without one."""
+        return 0 if s.band_id is None else rank.get(s.band_id, 0)
+
     def best_on_band(sets: list[SetLog]) -> SetLog | None:
         banded = [s for s in sets if s.band_id is not None]
         if not banded:
             return None
 
         def key(s: SetLog) -> tuple[int, int]:
-            place = rank.get(s.band_id, 0)
-            return (-place if exercise.band_assists else place, s.reps or s.duration_s or 0)
+            return (-place(s) if exercise.band_assists else place(s), s.reps or s.duration_s or 0)
 
         return max(banded, key=key)
 
     def best(sets: list[SetLog]) -> Decimal | int | None:
         if measure == "band":
             top = best_on_band(sets)
-            return None if top is None else rank.get(top.band_id, 0)
+            return None if top is None else place(top)
         if measure == "weight":
             weights = [_kg(s, done_with) for s in sets]
             kg = max((w for w in weights if w is not None), default=None)
@@ -200,9 +201,12 @@ def _line(
             "started_at": started_at,
             "value": value,
         }
-        if measure == "band":
-            top = best_on_band(sets)
-            point |= {"band_id": top.band_id, "reps": top.reps, "duration_s": top.duration_s}
+        if measure == "band" and (top_band := best_on_band(sets)) is not None:
+            point |= {
+                "band_id": top_band.band_id,
+                "reps": top_band.reps,
+                "duration_s": top_band.duration_s,
+            }
         if held and measure == "duration":
             # The longest hold, with the most reps at it.
             top = max(sets, key=lambda s: (s.duration_s or 0, s.reps or 0))
@@ -210,13 +214,12 @@ def _line(
         if measure == "weight" and not loaded:
             weighed = _weighed(sets)
             estimates = [
-                estimated_1rm(s.weight_kg, s.reps) for s in weighed if s.reps <= ESTIMATE_REPS
+                estimated_1rm(kg, reps) for _, kg, reps in weighed if reps <= ESTIMATE_REPS
             ]
+            volume = sum((kg * reps for _, kg, reps in weighed), Decimal(0))
             point |= {
                 "estimated_1rm": from_kg(max(estimates), unit) if estimates else None,
-                "volume": (
-                    from_kg(sum(s.weight_kg * s.reps for s in weighed), unit) if weighed else None
-                ),
+                "volume": from_kg(volume, unit) if weighed else None,
             }
         if with_sets:
             point["sets"] = [

@@ -54,11 +54,11 @@ def test_instructions_become_one_step_per_line() -> None:
 
 
 def _live_builtins(db: DbSession) -> int:
-    return db.scalar(
+    return db.execute(
         select(func.count()).where(
             Exercise.source == ExerciseSource.free_exercise_db, Exercise.deleted_at.is_(None)
         )
-    )
+    ).scalar_one()
 
 
 def test_import_adds_everything_then_changes_nothing(db: DbSession) -> None:
@@ -84,7 +84,7 @@ def test_merged_exercises_point_at_the_one_shown(db: DbSession) -> None:
     shown = [e for e in by_ref.values() if e.merged_into_id is None]
     assert len({e.name for e in shown}) == len(shown)
     assert all(
-        db.get(Exercise, e.merged_into_id).merged_into_id is None
+        db.get_one(Exercise, e.merged_into_id).merged_into_id is None
         for e in by_ref.values()
         if e.merged_into_id
     )
@@ -110,7 +110,7 @@ def test_reimport_updates_changed_and_removes_dropped(db: DbSession) -> None:
     counts = sync(db, changed)
     assert (counts.added, counts.updated, counts.removed) == (0, 1, 1)
     assert _live_builtins(db) == 875
-    gone = db.scalar(select(Exercise).where(Exercise.source_ref == dropped["id"]))
+    gone = db.scalars(select(Exercise).where(Exercise.source_ref == dropped["id"])).one()
     assert gone.deleted_at is not None  # soft-deleted, so workouts using it still work
 
     # If the source brings it back, it's added again.
@@ -121,7 +121,7 @@ def test_reimport_leaves_custom_exercises_and_notes_alone(db: DbSession) -> None
     me = user(db)
     mine = custom_exercise(db, me, "Dead bug")  # same name as a built-in is fine
     sync(db, ENTRIES)
-    dead_bug = db.scalar(select(Exercise).where(Exercise.source_ref == "Dead_Bug"))
+    dead_bug = db.scalars(select(Exercise).where(Exercise.source_ref == "Dead_Bug")).one()
     note = add(db, ExerciseNote(user_id=me.id, exercise_id=dead_bug.id, note="Slow!"))
 
     sync(db, ENTRIES[:10])  # even a re-import that drops almost everything

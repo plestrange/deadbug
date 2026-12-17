@@ -106,19 +106,19 @@ def save_bands(db: DbSession, user: User, body: schemas.BandsIn) -> schemas.Band
         .order_by(Exercise.name)
     ).first()
     if in_use is not None:
-        exercise, kind = in_use
+        exercise_name, kind_name = in_use
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"{exercise} uses {kind}. Change its band first, then remove the set.",
+            f"{exercise_name} uses {kind_name}. Change its band first, then remove the set.",
         )
 
     try:
         # Removals first, so a new set can take a removed one's name.
-        for kind in removed_kinds:
-            kind.deleted_at = func.now()
-        for band in bands.values():
-            if band.deleted_at is None and band.id not in band_ids:
-                band.deleted_at = func.now()
+        for removed in removed_kinds:
+            removed.deleted_at = func.now()
+        for old in bands.values():
+            if old.deleted_at is None and old.id not in band_ids:
+                old.deleted_at = func.now()
         db.flush()
         for position, kind_in in enumerate(body.kinds):
             kind = kinds.get(kind_in.id)
@@ -148,7 +148,7 @@ def save_bands(db: DbSession, user: User, body: schemas.BandsIn) -> schemas.Band
     return get_bands(db, user)
 
 
-def _check_ids_free(db: DbSession, model: type, ids: set[uuid.UUID]) -> None:
+def _check_ids_free(db: DbSession, model: type[Band] | type[BandKind], ids: set[uuid.UUID]) -> None:
     """New IDs mustn't belong to someone else's rows."""
     if ids and db.scalar(select(model.id).where(model.id.in_(ids))) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "This ID is already in use")

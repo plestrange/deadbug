@@ -24,7 +24,7 @@ from sqlalchemy.orm import aliased
 
 from deadbug_api.models import Exercise, Session, SessionBlock, SessionExercise, SetLog, User
 from deadbug_api.models.exercises import RESISTANCES
-from deadbug_api.units import from_kg
+from deadbug_api.units import from_kg_or_none
 
 LOADED = "loaded_bodyweight"
 WEIGHTED = frozenset(RESISTANCES) - {"bodyweight", "band"}
@@ -40,7 +40,7 @@ def shown(db: DbSession, exercise: Exercise) -> Exercise:
     """The exercise itself, or the one it was merged into."""
     if exercise.merged_into_id is None:
         return exercise
-    return db.get(Exercise, exercise.merged_into_id)
+    return db.get_one(Exercise, exercise.merged_into_id)
 
 
 def in_use(exercise: Exercise, stored: str | None, *, weight: bool, band: bool = False):
@@ -134,7 +134,7 @@ def last_sets(
         lasts.setdefault(exercise_id, {})[resistance or ""] = {
             "reps": row.reps,
             "duration_s": row.duration_s,
-            "weight": None if row.weight_kg is None else from_kg(row.weight_kg, row.weight_unit),
+            "weight": from_kg_or_none(row.weight_kg, row.weight_unit),
             "weight_unit": row.weight_unit,
             "band_id": row.band_id,
             "completed_at": row.completed_at,

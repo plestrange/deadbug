@@ -344,7 +344,7 @@ def test_starting_a_workout_pauses_the_running_one(client: TestClient, pt: dict[
 
 def test_a_run_logged_afterwards(client: TestClient, db: DbSession) -> None:
     run = custom_exercise(db, dev_user(db), "Run", tracks_duration=True)
-    body = {
+    body: dict[str, Any] = {
         "name": "Morning run",
         "status": "completed",
         "started_at": START.isoformat(),

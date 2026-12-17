@@ -81,7 +81,11 @@ types on downgrade.
 uv run pytest
 uv run ruff check .
 uv run ruff format .
+uv run mypy
 ```
+
+mypy's settings are in `pyproject.toml`. It checks every function body, with the Pydantic
+plugin. CI runs all four.
 
 Database tests need the local Postgres running (`docker compose up -d`). They create a
 separate `deadbug_test` database, run every migration down and up again, and roll back each

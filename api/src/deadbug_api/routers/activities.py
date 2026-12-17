@@ -83,7 +83,7 @@ def import_activities(
         Activity.distance_entered,
         (new.distance_m.is_(None)) | new.distance_estimated,
     )
-    stmt = stmt.on_conflict_do_update(
+    upsert = stmt.on_conflict_do_update(
         index_elements=["user_id", "source_record_id"],
         set_={f: new[f] for f in MEASURED}
         | {
@@ -93,7 +93,7 @@ def import_activities(
             "updated_at": func.now(),
         },
     ).returning(Activity.id)
-    ids = list(db.scalars(stmt))
+    ids = list(db.scalars(upsert))
     db.commit()
     imported = db.scalars(
         select(Activity)

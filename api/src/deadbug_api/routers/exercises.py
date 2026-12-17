@@ -139,7 +139,8 @@ def _merged(db: Db, *ids: uuid.UUID) -> dict[uuid.UUID, list[Exercise]]:
         query = query.where(Exercise.merged_into_id.in_(ids))
     merged: dict[uuid.UUID, list[Exercise]] = {}
     for e in db.scalars(query.order_by(Exercise.name)):
-        merged.setdefault(e.merged_into_id, []).append(e)
+        if e.merged_into_id is not None:  # always, given the query; says so to mypy
+            merged.setdefault(e.merged_into_id, []).append(e)
     return merged
 
 
