@@ -174,7 +174,7 @@ def _lock(db: Db, user: User) -> None:
 
 
 @router.put("/template")
-def save_template(db: Db, user: CurrentUser, body: schemas.TemplateIn) -> list[schemas.SlotOut]:
+def save_template(db: Db, user: CurrentUser, body: schemas.TemplateIn) -> schemas.TemplateOut:
     """Replace the weekly template from `starting` on. Days before it keep the old
     template; days changed by hand keep their own items."""
     _lock(db, user)
@@ -217,7 +217,10 @@ def save_template(db: Db, user: CurrentUser, body: schemas.TemplateIn) -> list[s
             )
         )
     db.commit()
-    return [_slot_out(s, workouts) for s in _live_slots(db, user, body.starting)]
+    return schemas.TemplateOut(
+        slots=[_slot_out(s, workouts) for s in _live_slots(db, user, body.starting)],
+        template_version=_template_version(db, user),
+    )
 
 
 @router.put("/days")

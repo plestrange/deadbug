@@ -172,7 +172,9 @@ class _RunPlanStrip extends ConsumerWidget {
     final copy = await askInsertWeek(context, at);
     if (copy == null || !context.mounted) return;
     draft.insertWeek(at, copyPrevious: copy);
-    final error = await ref.read(scheduleProvider.notifier).saveRunPlan(draft);
+    final error = await ref
+        .read(scheduleProvider.notifier)
+        .saveRunPlan(draft, fromEditor: false);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

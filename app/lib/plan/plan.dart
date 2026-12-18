@@ -191,6 +191,19 @@ class Slot {
     'active_until': activeUntil == null ? null : formatDate(activeUntil!),
   };
 
+  /// The same slot, ending by [day] at the latest.
+  Slot endingBy(DateTime day) =>
+      activeUntil != null && !activeUntil!.isAfter(day)
+      ? this
+      : Slot(
+          id: id,
+          weekday: weekday,
+          position: position,
+          planned: planned,
+          activeFrom: activeFrom,
+          activeUntil: day,
+        );
+
   bool appliesOn(DateTime day) =>
       day.weekday - 1 == weekday &&
       !day.isBefore(activeFrom) &&
@@ -464,6 +477,33 @@ class Schedule {
       runPlans.isNotEmpty && !dayOf(day).isBefore(runPlans.first.startsOn);
 
   RunPlan? runPlan(String id) => runPlans.where((p) => p.id == id).firstOrNull;
+
+  /// With [plan] as a save returned it, in place of the one with its id.
+  Schedule withRunPlan(RunPlan plan) => Schedule(
+    slots: slots,
+    days: days,
+    runPlans: [
+      for (final p in runPlans)
+        if (p.id != plan.id) p,
+      plan,
+    ],
+    templateVersion: templateVersion,
+  );
+
+  /// With the template saved from [starting] on, as the save returned it:
+  /// what applied before [starting] ends there, and [saved] (the slots in
+  /// force from then on) follows. Mirrors the API's save.
+  Schedule withTemplate(DateTime starting, List<Slot> saved, String? version) =>
+      Schedule(
+        slots: [
+          for (final s in slots)
+            if (s.activeFrom.isBefore(starting)) s.endingBy(starting),
+          ...saved,
+        ],
+        days: days,
+        runPlans: runPlans,
+        templateVersion: version,
+      );
 
   /// As the API sends it, for the phone's copy.
   Map<String, dynamic> toJson() => {

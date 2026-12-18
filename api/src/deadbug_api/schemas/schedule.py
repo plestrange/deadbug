@@ -71,6 +71,13 @@ class TemplateIn(ApiModel):
     )
 
 
+class TemplateOut(ApiModel):
+    slots: list[SlotOut] = Field(description="Template slots in force on or after `starting`")
+    template_version: datetime | None = Field(
+        description="The template's version now; send it back as `base` next time"
+    )
+
+
 class ItemIn(PlannedFields):
     slot_id: uuid.UUID | None = None
     run_item_id: uuid.UUID | None = Field(None, description="The running plan item it came from")

@@ -20,6 +20,7 @@ void main() {
   late ProviderContainer container;
   late List<Map<String, dynamic>> puts;
   late int fetches;
+  late bool fetchFails;
   var now = DateTime(2026, 12, 7, 0, 5); // just past midnight
 
   const stale = {
@@ -34,6 +35,7 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
     puts = [];
     fetches = 0;
+    fetchFails = false;
     now = DateTime(2026, 12, 7, 0, 5);
     final client = ApiClient(
       baseUrl: 'http://api',
@@ -41,6 +43,7 @@ void main() {
       httpClient: MockClient((request) async {
         if (request.method == 'GET') {
           fetches++;
+          if (fetchFails) return http.Response('{"detail": "Down"}', 503);
           return http.Response(
             jsonEncode({
               'slots': <dynamic>[],
@@ -53,12 +56,24 @@ void main() {
         }
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         puts.add(body);
-        return body['base'] == 'v-old'
-            ? http.Response(jsonEncode(stale), 409)
-            : http.Response(
-                request.url.path == '/schedule/template' ? '[]' : '{}',
-                200,
-              );
+        if (body['base'] == 'v-old') {
+          return http.Response(jsonEncode(stale), 409);
+        }
+        return http.Response(
+          jsonEncode(
+            request.url.path == '/schedule/template'
+                ? {'slots': <dynamic>[], 'template_version': 'v-saved'}
+                : {
+                    'id': 'p1',
+                    'version': 'v-saved',
+                    'name': body['name'],
+                    'starts_on': body['starts_on'],
+                    'weeks': body['weeks'],
+                    'items': <dynamic>[],
+                  },
+          ),
+          200,
+        );
       }),
     );
     container = ProviderContainer(
@@ -101,12 +116,46 @@ void main() {
     expect(puts.single['base'], 'v-latest');
   });
 
+  test('its own save\'s version is kept, even if the refetch fails', () async {
+    fetchFails = true;
+    expect(await plan().saveTemplate([], base: 'v-latest'), isNull);
+    expect(container.read(scheduleProvider).value!.templateVersion, 'v-saved');
+    final draft = RunPlanDraft(
+      id: 'p1',
+      name: 'Base build',
+      startsOn: DateTime(2026, 12, 13),
+      weeks: [emptyWeek()],
+      today: DateTime(2026, 12, 7),
+    );
+    expect(await plan().saveRunPlan(draft), isNull);
+    expect(
+      container.read(scheduleProvider).value!.runPlan('p1')!.version,
+      'v-saved',
+    );
+  });
+
+  test('on the Plan tab, the stale message has no editor to leave', () async {
+    final draft = RunPlanDraft(
+      id: 'p1',
+      name: 'Base build',
+      startsOn: DateTime(2026, 11, 29),
+      weeks: [emptyWeek()],
+      today: DateTime(2026, 12, 7),
+      isNew: false,
+      base: 'v-old',
+    );
+    final error = await plan().saveRunPlan(draft, fromEditor: false);
+    expect(error, contains('try again'));
+    expect(error, isNot(contains('Leave')));
+    expect(await plan().saveRunPlan(draft), contains('Leave without saving'));
+  });
+
   test(
     'a save from an out-of-date copy says so, and fetches the latest',
     () async {
       final before = fetches;
       final error = await plan().saveTemplate([], base: 'v-old');
-      expect(error, contains('changed on another device'));
+      expect(error, contains('changed elsewhere'));
       await pumpEventQueue();
       expect(fetches, before + 1);
     },

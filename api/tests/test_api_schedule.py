@@ -19,7 +19,7 @@ MON, TUE = 0, 1
 def template(client: TestClient, starting: str, *slots: dict[str, Any]) -> list[dict[str, Any]]:
     response = client.put("/schedule/template", json={"starting": starting, "slots": list(slots)})
     assert response.status_code == 200, response.json()
-    return response.json()
+    return response.json()["slots"]
 
 
 def schedule(client: TestClient, since: str) -> dict[str, Any]:
@@ -464,20 +464,10 @@ def test_a_running_plan_saved_from_an_old_copy_is_refused(client: TestClient) ->
     # From the latest copy it saves; and a build that sends no base isn't checked.
     assert save(first.json()["version"], cell(0, 4)).status_code == 200
     assert save(None, cell(0, 5)).status_code == 200
-    # A base for a plan that isn't there (deleted elsewhere) is stale too.
+    # Deleted on another device: not found, whatever the base.
+    latest = schedule(client, "2026-12-03")["run_plans"][0]["version"]
     assert client.delete(f"/schedule/run-plans/{PLAN}").status_code == 204
-    response = client.put(
-        f"/schedule/run-plans/{NEXT}",
-        json={
-            "starting": "2026-12-03",
-            "name": "Base build",
-            "starts_on": "2026-12-06",
-            "weeks": 4,
-            "items": [],
-            "base": first.json()["version"],
-        },
-    )
-    assert response.status_code == 409
+    assert save(latest, cell(0, 4)).status_code == 404
 
 
 def test_a_template_saved_from_an_old_copy_is_refused(client: TestClient) -> None:
@@ -489,9 +479,11 @@ def test_a_template_saved_from_an_old_copy_is_refused(client: TestClient) -> Non
             json={"starting": "2026-12-01", "slots": list(slots), "base": base},
         )
 
-    assert save(None, run(MON)).status_code == 200
+    saved = save(None, run(MON))
+    assert saved.status_code == 200
     opened = schedule(client, "2026-12-01")["template_version"]
-    assert opened is not None
+    # The save says the new version, so the device that saved needn't fetch it.
+    assert saved.json()["template_version"] == opened is not None
     assert save(opened, run(TUE)).status_code == 200  # the phone
     stale = save(opened, run(3))  # the laptop
     assert stale.status_code == 409
