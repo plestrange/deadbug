@@ -31,6 +31,7 @@ object PlanReminders {
     private const val PREFS = "plan_reminders"
     private const val MINUTE = "minute"
     private const val DAYS = "days"
+    private const val POSTED = "posted"
     private const val CHANNEL = "plan"
     private const val NOTIFICATION_ID = 4201
 
@@ -57,12 +58,16 @@ object PlanReminders {
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
     }
 
-    /** Today's text, if anything's planned. */
+    /** Today's text, if anything's planned, once a day. */
     fun post(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getInt(MINUTE, -1) < 0) return
+        val today = LocalDate.now().toString()
+        // Once: after flying west, the reminder time can come round again today.
+        if (prefs.getString(POSTED, null) == today) return
+        prefs.edit().putString(POSTED, today).apply()
         val days = JSONObject(prefs.getString(DAYS, "{}")!!)
-        val text = days.optString(LocalDate.now().toString()).ifEmpty { return }
+        val text = days.optString(today).ifEmpty { return }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -94,6 +99,17 @@ object PlanReminders {
             .setAutoCancel(true)
             .build()
         manager.notify(NOTIFICATION_ID, notification)
+    }
+
+    /**
+     * After the clock or time zone changes: if today's reminder time has already passed
+     * here and today's hasn't been posted (flying east), post it now.
+     */
+    fun postIfMissed(context: Context) {
+        val minute = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(MINUTE, -1)
+        if (minute < 0) return
+        val now = LocalDateTime.now()
+        if (now.hour * 60 + now.minute >= minute) post(context)
     }
 
     private fun alarmIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
@@ -130,7 +146,11 @@ object PlanReminders {
  */
 class PlanReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == PlanReminders.ACTION) PlanReminders.post(context)
+        when (intent.action) {
+            PlanReminders.ACTION -> PlanReminders.post(context)
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED ->
+                PlanReminders.postIfMissed(context)
+        }
         PlanReminders.schedule(context)
     }
 }

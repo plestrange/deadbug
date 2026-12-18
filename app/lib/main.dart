@@ -97,11 +97,19 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
     ).whenComplete(client.close);
     if (build == null || build == _offeredBuild || !mounted) return;
     _offeredBuild = build;
-    appMessenger.currentState?.showSnackBar(
-      const SnackBar(
-        content: Text('A new version of Dead Bug is ready.'),
-        duration: Duration(days: 1),
-        action: SnackBarAction(label: 'Reload', onPressed: reloadPage),
+    // A banner, not a snackbar: it stays up without holding back the
+    // snackbars (save errors and the like) queued behind it.
+    final messenger = appMessenger.currentState;
+    messenger?.showMaterialBanner(
+      MaterialBanner(
+        content: const Text('A new version of Dead Bug is ready.'),
+        actions: [
+          TextButton(
+            onPressed: messenger.hideCurrentMaterialBanner,
+            child: const Text('Later'),
+          ),
+          const TextButton(onPressed: reloadPage, child: Text('Reload')),
+        ],
       ),
     );
   }
