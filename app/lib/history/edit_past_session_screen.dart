@@ -168,21 +168,7 @@ class _EditorState extends ConsumerState<_Editor> {
   Future<void> _swap(SessionExercise e) async {
     final picked = await _pick(insteadOf: e.exerciseId);
     if (picked == null) return;
-    _change(
-      () => _session.swap(
-        e,
-        exerciseId: picked.id,
-        exerciseName: picked.name,
-        tracksReps: picked.tracksReps,
-        tracksDuration: picked.tracksDuration,
-        tracksWeight: picked.tracksWeight,
-        sides: picked.defaultSides,
-        bandKindId: picked.bandKindId,
-        resistance: picked.defaultResistance,
-        resistances: picked.resistances,
-        lasts: picked.lasts,
-      ),
-    );
+    _change(() => _session.swapFor(e, picked));
   }
 
   Future<void> _add(SessionBlock block) async {

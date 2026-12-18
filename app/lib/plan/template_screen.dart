@@ -7,7 +7,7 @@ import 'plan.dart';
 import 'plan_pickers.dart';
 import 'plan_providers.dart';
 import 'reminders.dart';
-import 'run_plan_screen.dart' show dayMonth;
+import '../dates.dart' show dayMonth;
 
 /// The usual week: what's planned on each weekday. Saving applies it from
 /// today; days you've changed by hand keep their changes.
