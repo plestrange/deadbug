@@ -153,7 +153,9 @@ void main() {
     "an app taken down for its account can't write into the next one's",
     () async {
       final aStore = LocalStore(prefs, 'a');
-      await aStore.saveHistory({'sessions': <Object>[]}); // no owner yet: written
+      await aStore.saveHistory({
+        'sessions': <Object>[],
+      }); // no owner yet: written
       expect(await prefs.containsKey('history'), isTrue);
 
       await LocalStore().useAccount('a');
@@ -175,6 +177,33 @@ void main() {
 
       await LocalStore(prefs, 'b').saveWorkouts([3]);
       expect(await prefs.getString('workouts'), '[3]');
+    },
+  );
+
+  test(
+    'a write started during a switch never lands in the next account',
+    () async {
+      await LocalStore().useAccount('a');
+      final aStore = LocalStore(prefs, 'a');
+      // One just before the switch, one during it.
+      final before = aStore.saveWorkouts([1]);
+      final switching = LocalStore().useAccount('b');
+      final during = aStore.saveHistory({'sessions': <Object>[]});
+      await Future.wait([before, switching, during]);
+      expect(await prefs.containsKey('workouts'), isFalse);
+      expect(await prefs.containsKey('history'), isFalse);
+    },
+  );
+
+  test(
+    "a value of a type it can't move fails the switch, losing nothing",
+    () async {
+      final odd = _OddPrefs();
+      await odd.setString('local_owner', 'a');
+      await odd.setString('session:s1', 'kept');
+      await expectLater(LocalStore(odd).useAccount('b'), throwsStateError);
+      expect(await odd.getString('session:s1'), 'kept');
+      expect(await odd.getString('local_owner'), 'a');
     },
   );
 
@@ -288,6 +317,15 @@ void main() {
       expect(built, ['a', 'a'], reason: "a's app again, not b's");
     });
   });
+}
+
+/// Storage that hands back a value of a type the switch doesn't know.
+class _OddPrefs extends SharedPreferencesAsync {
+  @override
+  Future<Map<String, Object?>> getAll({Set<String>? allowList}) async => {
+    ...await super.getAll(allowList: allowList),
+    'session:odd': <Object?>['x'],
+  };
 }
 
 class _Counted extends StatefulWidget {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -24,9 +25,33 @@ class LocalStore {
   /// another account may still be finishing a fetch: what it would write
   /// belongs to the last account, so it's dropped.
   Future<bool> _ours() async {
-    if (_account == null) return true;
     final owner = await _prefs.getString(_ownerKey);
     return owner == null || owner == _account;
+  }
+
+  /// The switch under way, if any: account writes wait for it.
+  static Completer<void>? _switch;
+
+  /// Account writes under way: a switch waits for them.
+  static final _writing = <Future<void>>{};
+
+  /// Run [write] if the device's data is still [_account]'s. No write can land
+  /// between a switch's clear and its change of owner: one already going
+  /// finishes before the switch starts, and one starting during it waits.
+  Future<void> _ifOurs(Future<void> Function() write) async {
+    if (_account == null) return write();
+    for (var running = _switch; running != null; running = _switch) {
+      await running.future;
+    }
+    final writing = () async {
+      if (await _ours()) await write();
+    }();
+    _writing.add(writing);
+    try {
+      await writing;
+    } finally {
+      _writing.remove(writing);
+    }
   }
 
   static const _sessionPrefix = 'session:';
@@ -50,11 +75,11 @@ class LocalStore {
   }
 
   Future<void> _write(String key, Object value) async {
-    if (await _ours()) await _prefs.setString(key, jsonEncode(value));
+    await _ifOurs(() => _prefs.setString(key, jsonEncode(value)));
   }
 
   Future<void> _remove(String key) async {
-    if (await _ours()) await _prefs.remove(key);
+    await _ifOurs(() => _prefs.remove(key));
   }
 
   // Sessions
@@ -82,8 +107,8 @@ class LocalStore {
       for (final id in ids) ...['$_sessionPrefix$id', '$_syncedPrefix$id'],
     };
     // Never clear() without an allow-list: that removes everything.
-    if (keys.isEmpty || !await _ours()) return;
-    await _prefs.clear(allowList: keys);
+    if (keys.isEmpty) return;
+    await _ifOurs(() => _prefs.clear(allowList: keys));
   }
 
   // Session templates, by workout version
@@ -126,7 +151,7 @@ class LocalStore {
       _prefs.getString(_noRunPlanDismissedKey);
 
   Future<void> saveNoRunPlanDismissed(String planId) async {
-    if (await _ours()) await _prefs.setString(_noRunPlanDismissedKey, planId);
+    await _ifOurs(() => _prefs.setString(_noRunPlanDismissedKey, planId));
   }
 
   /// Finished sessions and runs ("sessions", "activities"), as the API last
@@ -178,8 +203,7 @@ class LocalStore {
       (await _prefs.getStringList(_knownUnsentKey))?.toSet();
 
   Future<void> saveKnownUnsent(Set<String> ids) async {
-    if (!await _ours()) return;
-    await _prefs.setStringList(_knownUnsentKey, ids.toList());
+    await _ifOurs(() => _prefs.setStringList(_knownUnsentKey, ids.toList()));
   }
 
   /// A save not yet finished: everything it writes, in one write, so a save
@@ -201,7 +225,7 @@ class LocalStore {
   /// One of the account's settings from storage_keys.dart, as the server or a
   /// tap last set it.
   Future<void> saveSetting(String key, String value) async {
-    if (await _ours()) await _prefs.setString(key, value);
+    await _ifOurs(() => _prefs.setString(key, value));
   }
 
   /// This install's id, made the first time it's asked for.
@@ -288,6 +312,20 @@ class LocalStore {
   /// last account's data is put away, and putting [account]'s back runs every
   /// time.
   Future<void> useAccount(String account) async {
+    for (var running = _switch; running != null; running = _switch) {
+      await running.future;
+    }
+    final mine = _switch = Completer<void>();
+    try {
+      await Future.wait([for (final w in _writing) w.catchError((_) {})]);
+      await _switchTo(account);
+    } finally {
+      _switch = null;
+      mine.complete();
+    }
+  }
+
+  Future<void> _switchTo(String account) async {
     final owner = await _prefs.getString(_ownerKey);
     if (owner != null && owner != account) {
       final all = await _prefs.getAll();
@@ -319,7 +357,8 @@ class LocalStore {
     final int v => _prefs.setInt(key, v),
     final double v => _prefs.setDouble(key, v),
     final List<String> v => _prefs.setStringList(key, v),
-    _ => Future.value(),
+    // Throw rather than lose it: the original is removed once copied.
+    _ => throw StateError("Can't move $key: a ${value.runtimeType}"),
   };
 }
 
