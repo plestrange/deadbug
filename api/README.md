@@ -55,12 +55,7 @@ uv run python -m deadbug_api.seed.free_exercise_db            # add --dry-run to
 ```
 
 Which library exercises are merged or linked because only the equipment differs is in
-`deadbug_api/seed/merges.py`; the import applies it. `own_resistances` does the same for
-people's own kettlebell exercises. Preview both with `--preview`, which only reads.
-
-```sh
-uv run python -m deadbug_api.own_resistances --preview
-```
+`deadbug_api/seed/merges.py`; the import applies it.
 
 Exercise names are tidied into one style as they're saved: sentence case, the movement in
 the singular, standard hyphens, variants in parentheses (see `deadbug_api/names.py`). To
