@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../dates.dart';
 import '../activities/activity.dart';
 import '../activities/health_connect.dart';
 import '../api/api_client.dart';
@@ -280,11 +281,6 @@ double _niceMax(double v) {
   return 40 * p;
 }
 
-const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
 /// One bar per week, the last [_visibleWeeks] on screen; scroll back for
 /// earlier ones. The axis stays put and covers every week, so bars keep
 /// their scale as you scroll.
@@ -383,7 +379,7 @@ class _WeeklyChart extends StatelessWidget {
                                 return SideTitleWidget(
                                   meta: meta,
                                   child: Text(
-                                    first ? _months[w.month - 1] : '',
+                                    first ? monthNames[w.month - 1] : '',
                                     style: muted,
                                   ),
                                 );

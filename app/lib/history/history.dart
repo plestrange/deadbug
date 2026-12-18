@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../activities/activity.dart';
+import '../dates.dart';
 import '../api/api_client.dart';
 import '../bands/bands.dart';
 import '../editor/draft.dart';
@@ -16,6 +17,9 @@ import '../sessions/local_store.dart' show OutboxEntry;
 import '../sessions/session.dart';
 import '../sessions/session_repository.dart';
 import '../models/hold.dart';
+
+// Where these have always come from; they live in dates.dart now.
+export '../dates.dart' show dayOf, weekOf;
 
 /// One finished session, as listed in History (the API's SessionSummary).
 class SessionSummary {
@@ -402,23 +406,6 @@ void checkToday(WidgetRef ref) {
   if (dayOf(ref.read(clockProvider)()) != ref.read(todayProvider)) {
     ref.invalidate(todayProvider);
   }
-}
-
-/// Midnight at the start of [time]'s day, in local time.
-DateTime dayOf(DateTime time) {
-  final local = time.toLocal();
-  return DateTime(local.year, local.month, local.day);
-}
-
-/// The first day of [day]'s week. [firstDayOfWeek] is 0 for Sunday, 1 for
-/// Monday (as in MaterialLocalizations.firstDayOfWeekIndex).
-DateTime weekOf(DateTime day, int firstDayOfWeek) {
-  final d = dayOf(day);
-  return DateTime(
-    d.year,
-    d.month,
-    d.day - (d.weekday % 7 - firstDayOfWeek) % 7,
-  );
 }
 
 // Logged sets

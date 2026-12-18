@@ -12,6 +12,7 @@
 /// Everything here works on a [Session] in place; the caller saves it.
 library;
 
+import '../models/exercise.dart';
 import '../models/resistance.dart';
 import 'session.dart';
 
@@ -255,6 +256,21 @@ extension SessionFlow on Session {
     _updateStatus(e);
     jumpTo(e);
   }
+
+  /// [swap] for [picked] from the exercise list: its own metrics and defaults.
+  SessionExercise swapFor(SessionExercise original, Exercise picked) => swap(
+    original,
+    exerciseId: picked.id,
+    exerciseName: picked.name,
+    tracksReps: picked.tracksReps,
+    tracksDuration: picked.tracksDuration,
+    tracksWeight: picked.tracksWeight,
+    sides: picked.defaultSides,
+    bandKindId: picked.bandKindId,
+    resistance: picked.defaultResistance,
+    resistances: picked.resistances,
+    lasts: picked.lasts,
+  );
 
   /// Do [replacement] instead of [original] today. The replacement takes the
   /// original's place, sides and timings, with its own metrics; the

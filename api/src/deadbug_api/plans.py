@@ -13,7 +13,7 @@ from collections.abc import Set as AbstractSet
 from typing import Any, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import CursorResult, func, or_, select, update
+from sqlalchemy import CursorResult, Select, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from deadbug_api import bands, resistance, schemas
@@ -182,17 +182,22 @@ def block_out(db: Session, block: Block) -> schemas.BlockOut:
     return blocks_out(db, [block])[0]
 
 
+def entries_of(block_ids: Sequence[uuid.UUID]) -> Select[BlockExercise, Exercise]:
+    """These blocks' live entries, each with its exercise, by block, then in order."""
+    return (
+        select(BlockExercise, Exercise)
+        .join(Exercise, Exercise.id == BlockExercise.exercise_id)
+        .where(BlockExercise.block_id.in_(block_ids), BlockExercise.deleted_at.is_(None))
+        .order_by(BlockExercise.block_id, BlockExercise.position)
+    )
+
+
 def blocks_out(db: Session, blocks: Sequence[Block]) -> list[schemas.BlockOut]:
     """These blocks as the API shows them, in the same order. A fixed number of queries
     however many there are: their exercises, any those were merged into, the bands they
     target, the workouts using them and their folders, each loaded for all at once."""
     ids = [b.id for b in blocks]
-    rows = db.execute(
-        select(BlockExercise, Exercise)
-        .join(Exercise, Exercise.id == BlockExercise.exercise_id)
-        .where(BlockExercise.block_id.in_(ids), BlockExercise.deleted_at.is_(None))
-        .order_by(BlockExercise.block_id, BlockExercise.position)
-    ).all()
+    rows = db.execute(entries_of(ids)).all()
     merged_ids = {named.merged_into_id for _, named in rows if named.merged_into_id is not None}
     merged = {e.id: e for e in db.scalars(select(Exercise).where(Exercise.id.in_(merged_ids)))}
     shown = {
@@ -595,12 +600,7 @@ class _Saver:
         )
 
     def _content_of(self, block: Block) -> tuple:
-        entries = self.db.execute(
-            select(BlockExercise, Exercise)
-            .join(Exercise, Exercise.id == BlockExercise.exercise_id)
-            .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
-            .order_by(BlockExercise.position)
-        )
+        entries = self.db.execute(entries_of([block.id]))
         return (
             tuple(getattr(block, f) for f in BLOCK_FIELDS),
             tuple(

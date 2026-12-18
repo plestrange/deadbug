@@ -51,12 +51,7 @@ def session_template(db: DbSession, user: User, workout_id: uuid.UUID) -> schema
     blocks: list[dict[str, Any]] = []
     for position, placement in enumerate(placements):
         block = db.get_one(Block, placement.block_id)
-        rows = db.execute(
-            select(BlockExercise, Exercise)
-            .join(Exercise, Exercise.id == BlockExercise.exercise_id)
-            .where(BlockExercise.block_id == block.id, BlockExercise.deleted_at.is_(None))
-            .order_by(BlockExercise.position)
-        ).all()
+        rows = db.execute(plans.entries_of([block.id])).all()
         blocks.append(
             {
                 "source_block_id": block.id,
