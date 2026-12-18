@@ -72,7 +72,7 @@ Future<void> signInWithGoogle() async {
 }
 
 Future<void> signOut() async {
-  _signedOutOnPurpose = true;
+  signIns.signingOut();
   await FirebaseAuth.instance.signOut();
   if (!kIsWeb) await GoogleSignIn.instance.signOut();
 }
@@ -81,24 +81,41 @@ Future<void> signOut() async {
 Future<String?> idToken() async =>
     FirebaseAuth.instance.currentUser?.getIdToken();
 
-/// Someone was signed in during this run, and hasn't signed out from the menu since.
-bool _wasSignedIn = false;
-bool _signedOutOnPurpose = false;
+/// Whether a sign-in that's gone was lost rather than ended, from what's happened this run.
+class SignIns {
+  var _wasSignedIn = false;
+  var _onPurpose = false;
 
-/// Signed out, but not by choice: Firebase dropped a sign-in this run (a security event on
-/// the account, or the browser's storage cleared). Not after signing out from the menu, nor
-/// on a browser that hasn't signed in since it opened the app.
-bool get signInLost => !signedIn && _wasSignedIn && !_signedOutOnPurpose;
+  /// Firebase says who's signed in now: someone, or no one (null).
+  void changed(Object? user) {
+    if (user != null) {
+      _wasSignedIn = true;
+      _onPurpose = false;
+    }
+  }
+
+  /// Signing out from the menu.
+  void signingOut() => _onPurpose = true;
+
+  /// With no one signed in now ([signedIn] false): someone was signed in this run and
+  /// didn't sign out from the menu, so Firebase dropped it (a security event on the
+  /// account, or the browser's storage cleared). Not after signing out on purpose, nor on
+  /// a browser that hasn't signed in since it opened the app.
+  bool lost({required bool signedIn}) =>
+      !signedIn && _wasSignedIn && !_onPurpose;
+}
+
+final signIns = SignIns();
+
+/// See [SignIns.lost].
+bool get signInLost => signIns.lost(signedIn: signedIn);
 
 /// Changes to who's signed in, for redrawing and re-routing.
 class AuthChanges extends ChangeNotifier {
   AuthChanges() {
     if (Config.usesFirebase) {
       FirebaseAuth.instance.authStateChanges().listen((user) {
-        if (user != null) {
-          _wasSignedIn = true;
-          _signedOutOnPurpose = false;
-        }
+        signIns.changed(user);
         notifyListeners();
       });
     }
