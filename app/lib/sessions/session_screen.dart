@@ -528,10 +528,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     if (session == null || _timer == null) {
       return Scaffold(
         appBar: AppBar(),
-        body: Center(
-          child: _error == null
-              ? const CircularProgressIndicator()
-              : Text(_error!),
+        body: SignedOutNotice(
+          child: Center(
+            child: _error == null
+                ? const CircularProgressIndicator()
+                : Text(_error!),
+          ),
         ),
       );
     }
@@ -611,7 +613,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         ],
       ),
       body: SafeArea(
-        child: _SignedOutNotice(
+        child: SignedOutNotice(
           child: step == null
               ? _AllDone(
                   session: session,
@@ -644,15 +646,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
 /// Above the workout while signed out (see signInRedirect): it carries on,
 /// and uploads once you sign in again.
-class _SignedOutNotice extends StatelessWidget {
-  const _SignedOutNotice({required this.child});
+class SignedOutNotice extends StatelessWidget {
+  const SignedOutNotice({
+    super.key,
+    required this.child,
+    @visibleForTesting this.isSignedIn = _signedInNow,
+  });
 
   final Widget child;
+  final bool Function() isSignedIn;
+
+  static bool _signedInNow() => signedIn;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: authChanges,
-    builder: (context, _) => signedIn
+    builder: (context, _) => isSignedIn()
         ? child
         : Column(
             children: [

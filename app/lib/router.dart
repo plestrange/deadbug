@@ -31,16 +31,19 @@ import 'screens/timer_settings_screen.dart';
 import 'screens/workouts_screen.dart';
 import 'weights/weight_settings_screen.dart';
 
-/// Where to send someone at [location]: to sign in when signed out, except
-/// mid-workout, and away from sign-in once signed in.
+/// Where to send someone at [location]: to sign in when signed out, and away
+/// from sign-in once signed in.
 ///
-/// Firebase can drop a sign-in (a security event on the account, or the
-/// browser's storage cleared). Mid-workout, the workout stays on screen: it's
-/// kept on this device, uploads wait, and the screen says to sign in after.
-String? signInRedirect(String location, bool signedIn) {
+/// Except when the sign-in was [lost] (Firebase dropped it: a security event
+/// on the account, or the browser's storage cleared) during a workout: the
+/// workout stays on screen. It's kept on this device, uploads wait, and the
+/// screen says to sign in after. Signing out on purpose, or a browser that
+/// hasn't signed in, still goes to sign-in from a workout's address.
+String? signInRedirect(String location, bool signedIn, {bool lost = false}) {
   final atSignIn = location == '/sign-in';
   if (!signedIn) {
-    return atSignIn || location.startsWith('/session/') ? null : '/sign-in';
+    final keepWorkout = lost && location.startsWith('/session/');
+    return atSignIn || keepWorkout ? null : '/sign-in';
   }
   return atSignIn ? '/plan' : null;
 }
@@ -48,7 +51,8 @@ String? signInRedirect(String location, bool signedIn) {
 final router = GoRouter(
   initialLocation: '/plan',
   refreshListenable: authChanges,
-  redirect: (context, state) => signInRedirect(state.matchedLocation, signedIn),
+  redirect: (context, state) =>
+      signInRedirect(state.matchedLocation, signedIn, lost: signInLost),
   routes: [
     GoRoute(
       path: '/sign-in',
