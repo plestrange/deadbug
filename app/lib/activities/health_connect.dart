@@ -61,6 +61,15 @@ class HealthConnect {
     }
   }
 
+  /// Calls [tapped] when a notification is tapped while the app is already
+  /// open: Android may not resume it, so nothing else would look.
+  void onRouteTapped(void Function() tapped) {
+    if (!supported) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'routeTapped') tapped();
+    });
+  }
+
   /// Where a tapped notification wants to go, once; null if nowhere.
   Future<String?> takeRoute() async =>
       supported ? await _channel.invokeMethod<String>('takeRoute') : null;
@@ -351,17 +360,26 @@ Future<void> followNotification(
 }
 
 /// The background import, with what it needs passed in: [signIn] restores
-/// whoever is signed in. Always ends with [done], or ImportWorker.kt waits
+/// whoever is signed in; [reminders] then hands over the latest plan for the
+/// morning reminder. Always ends with [done], or ImportWorker.kt waits
 /// out its 5 minutes.
 Future<void> backgroundImportWith({
   required Future<void> Function() signIn,
   required bool Function() signedIn,
   required Future<void> Function() import,
   required Future<void> Function() done,
+  Future<void> Function()? reminders,
 }) async {
   try {
     await signIn();
-    if (signedIn()) await import();
+    if (!signedIn()) return;
+    try {
+      await import();
+    } catch (e) {
+      debugPrint('Background import failed: $e');
+    }
+    // A failed import doesn't stop the reminder's refresh.
+    if (reminders != null) await reminders();
   } catch (e) {
     debugPrint('Background import failed: $e');
   } finally {

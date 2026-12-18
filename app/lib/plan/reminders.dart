@@ -11,6 +11,9 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/api_client.dart' show apiClientProvider;
+import '../dates.dart' show dayOf;
+import '../history/history.dart' show clockProvider;
 import '../providers.dart';
 import 'plan.dart';
 import 'plan_providers.dart';
@@ -98,15 +101,61 @@ final reminderSyncProvider = Provider<void>((ref) {
   final today = ref.watch(todayProvider);
   final unit = ref.watch(distanceUnitProvider).value ?? 'km';
   if (!time.hasValue || (time.value != null && schedule == null)) return;
-  final t = time.value;
   unawaited(
-    _channel
-        .invokeMethod('setReminders', {
-          'minute': t == null ? null : t.hour * 60 + t.minute,
-          'days': t == null || schedule == null
-              ? <String, String>{}
-              : reminderTexts(schedule, today, unit),
-        })
-        .catchError((_) => null),
+    _sendReminders(time.value, schedule, today, unit).catchError((_) => null),
   );
 });
+
+Future<void> _sendReminders(
+  TimeOfDay? t,
+  Schedule? schedule,
+  DateTime today,
+  String unit,
+) => _channel.invokeMethod('setReminders', {
+  'minute': t == null ? null : t.hour * 60 + t.minute,
+  'days': t == null || schedule == null
+      ? <String, String>{}
+      : reminderTexts(schedule, today, unit),
+});
+
+const _refreshedKey = 'plan_reminder_refreshed_at';
+
+/// How long before the reminder the background job starts fetching the
+/// plan, and how often in that window. The API sleeps when idle, so it isn't
+/// woken every 15 minutes all day: about twice a day.
+const reminderRefreshWindow = Duration(hours: 3);
+const reminderRefreshGap = Duration(minutes: 90);
+
+/// Whether to fetch the plan for a reminder at [time] now: in the few hours
+/// before it goes off, and not again soon after the last fetch.
+bool dueForRefresh(DateTime now, TimeOfDay time, DateTime? last) {
+  var next = DateTime(now.year, now.month, now.day, time.hour, time.minute);
+  if (!next.isAfter(now)) next = next.add(const Duration(days: 1));
+  return next.difference(now) <= reminderRefreshWindow &&
+      (last == null || now.difference(last) >= reminderRefreshGap);
+}
+
+/// From the 15-minute background job, with the app closed: shortly before
+/// the reminder, hand Android the plan as the API has it now, so it shows
+/// changes made on another device. One fetch; offline leaves Android's copy
+/// as it was. Nothing to do with the reminder off.
+Future<void> refreshReminders(ProviderContainer c) async {
+  final t = await c.read(reminderTimeProvider.future);
+  if (t == null) return;
+  final prefs = SharedPreferencesAsync();
+  final now = c.read(clockProvider)();
+  final last = await prefs.getInt(_refreshedKey);
+  final lastAt = last == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(last);
+  if (!dueForRefresh(now, t, lastAt)) return;
+  final today = dayOf(now);
+  final json =
+      await c
+              .read(apiClientProvider)
+              .get('/schedule', query: {'from': formatDate(today)})
+          as Map<String, dynamic>;
+  await prefs.setInt(_refreshedKey, now.millisecondsSinceEpoch);
+  final unit = await c.read(distanceUnitProvider.future);
+  await _sendReminders(t, Schedule.fromJson(json), today, unit);
+}

@@ -19,9 +19,16 @@ class HealthConnectChannel(
     private val extra: (MethodCall, MethodChannel.Result) -> Boolean = { _, _ -> false },
 ) {
     private val reader = HealthConnectReader(context)
+    private var channel: MethodChannel? = null
+
+    /** Tell the Dart side something happened, e.g. "routeTapped". */
+    fun tell(method: String) {
+        channel?.invokeMethod(method, null)
+    }
 
     fun register(engine: FlutterEngine) {
         MethodChannel(engine.dartExecutor.binaryMessenger, NAME)
+            .also { channel = it }
             .setMethodCallHandler { call, result ->
                 if (extra(call, result)) return@setMethodCallHandler
                 when (call.method) {

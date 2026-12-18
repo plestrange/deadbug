@@ -4,7 +4,9 @@ import 'package:deadbug/activities/activity.dart';
 import 'package:deadbug/activities/health_connect.dart';
 import 'package:deadbug/api/api_client.dart';
 import 'package:deadbug/errors/error_log.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -201,6 +203,22 @@ void main() {
     expect(went, ['/history/activities/r1']);
   });
 
+  test('a notification tapped with the app open is followed at once', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    var tapped = 0;
+    const HealthConnect().onRouteTapped(() => tapped++);
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          'deadbug/health_connect',
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('routeTapped'),
+          ),
+          (_) {},
+        );
+    expect(tapped, 1);
+  });
+
   group('the background import', () {
     test('skips the import when no one is signed in', () async {
       final calls = <String>[];
@@ -219,6 +237,38 @@ void main() {
         signIn: () async => calls.add('sign in'),
         signedIn: () => true,
         import: () async => throw Exception('no signal'),
+        done: () async => calls.add('done'),
+      );
+      expect(calls, ['sign in', 'done']);
+    });
+
+    test(
+      'hands over the plan for the reminder, even if the import fails',
+      () async {
+        for (final fails in [false, true]) {
+          final calls = <String>[];
+          await backgroundImportWith(
+            signIn: () async => calls.add('sign in'),
+            signedIn: () => true,
+            import: () async {
+              calls.add('import');
+              if (fails) throw Exception('no signal');
+            },
+            reminders: () async => calls.add('reminders'),
+            done: () async => calls.add('done'),
+          );
+          expect(calls, ['sign in', 'import', 'reminders', 'done']);
+        }
+      },
+    );
+
+    test('not when no one is signed in', () async {
+      final calls = <String>[];
+      await backgroundImportWith(
+        signIn: () async => calls.add('sign in'),
+        signedIn: () => false,
+        import: () async => calls.add('import'),
+        reminders: () async => calls.add('reminders'),
         done: () async => calls.add('done'),
       );
       expect(calls, ['sign in', 'done']);

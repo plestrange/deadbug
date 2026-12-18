@@ -15,6 +15,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import org.json.JSONObject
 
@@ -31,6 +32,8 @@ object PlanReminders {
     private const val PREFS = "plan_reminders"
     private const val MINUTE = "minute"
     private const val DAYS = "days"
+    private const val POSTED = "posted"
+    private const val ARMED_FOR = "armed_for"
     private const val CHANNEL = "plan"
     private const val NOTIFICATION_ID = 4201
 
@@ -48,21 +51,31 @@ object PlanReminders {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val pending = alarmIntent(context)
         alarms.cancel(pending)
-        val minute = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(MINUTE, -1)
-        if (minute < 0) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val minute = prefs.getInt(MINUTE, -1)
+        if (minute < 0) {
+            prefs.edit().remove(ARMED_FOR).apply()
+            return
+        }
         val now = LocalDateTime.now()
         var next = now.toLocalDate().atStartOfDay().plusMinutes(minute.toLong())
         if (!next.isAfter(now)) next = next.plusDays(1)
+        // The local day it's for, so a clock change can tell a missed one (postIfMissed).
+        prefs.edit().putString(ARMED_FOR, next.toLocalDate().toString()).apply()
         val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
     }
 
-    /** Today's text, if anything's planned. */
+    /** Today's text, if anything's planned, once a day. */
     fun post(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getInt(MINUTE, -1) < 0) return
+        val today = LocalDate.now().toString()
+        // Once: after flying west, the reminder time can come round again today.
+        if (prefs.getString(POSTED, null) == today) return
+        prefs.edit().putString(POSTED, today).apply()
         val days = JSONObject(prefs.getString(DAYS, "{}")!!)
-        val text = days.optString(LocalDate.now().toString()).ifEmpty { return }
+        val text = days.optString(today).ifEmpty { return }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -96,6 +109,41 @@ object PlanReminders {
         manager.notify(NOTIFICATION_ID, notification)
     }
 
+    /**
+     * After the clock or time zone changes: post today's reminder now if it was missed
+     * (flying east past its time). See [missed].
+     */
+    fun postIfMissed(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = LocalDateTime.now()
+        if (missed(
+                armedFor = prefs.getString(ARMED_FOR, null),
+                posted = prefs.getString(POSTED, null),
+                today = now.toLocalDate(),
+                now = now.toLocalTime(),
+                minute = prefs.getInt(MINUTE, -1),
+            )
+        ) post(context)
+    }
+
+    /**
+     * Whether today's reminder was missed: an alarm was set for today (not, say, for
+     * tomorrow because the reminder was turned on after its time), its time has passed
+     * here, and it hasn't been posted. Android also sends TIME_SET when network time
+     * corrects the clock, so anything looser would post at random times.
+     */
+    internal fun missed(
+        armedFor: String?,
+        posted: String?,
+        today: LocalDate,
+        now: LocalTime,
+        minute: Int,
+    ): Boolean =
+        minute >= 0 &&
+            armedFor == today.toString() &&
+            posted != today.toString() &&
+            now.hour * 60 + now.minute >= minute
+
     private fun alarmIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
         context,
         NOTIFICATION_ID,
@@ -124,10 +172,17 @@ object PlanReminders {
     }
 }
 
-/** The alarm going off, or the phone restarting (alarms don't survive that). */
+/**
+ * The alarm going off, the phone restarting (alarms don't survive that), or the time or
+ * time zone changing (the alarm is for a moment, not a local time).
+ */
 class PlanReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == PlanReminders.ACTION) PlanReminders.post(context)
+        when (intent.action) {
+            PlanReminders.ACTION -> PlanReminders.post(context)
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED ->
+                PlanReminders.postIfMissed(context)
+        }
         PlanReminders.schedule(context)
     }
 }
