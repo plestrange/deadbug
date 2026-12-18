@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../storage_keys.dart';
+import 'storage_lock_stub.dart'
+    if (dart.library.js_interop) 'storage_lock_web.dart';
 
 /// Everything the phone keeps for working without signal, as JSON documents:
 /// cached workouts and session templates, sessions, and the upload outbox.
@@ -38,14 +40,16 @@ class LocalStore {
   /// Run [write] if the device's data is still [_account]'s. No write can land
   /// between a switch's clear and its change of owner: one already going
   /// finishes before the switch starts, and one starting during it waits.
+  /// [_switch] and [_writing] do that within this app; on the web, the tabs'
+  /// storage lock does it across tabs.
   Future<void> _ifOurs(Future<void> Function() write) async {
     if (_account == null) return write();
     for (var running = _switch; running != null; running = _switch) {
       await running.future;
     }
-    final writing = () async {
+    final writing = withStorageLock(exclusive: false, () async {
       if (await _ours()) await write();
-    }();
+    });
     _writing.add(writing);
     try {
       await writing;
@@ -318,7 +322,7 @@ class LocalStore {
     final mine = _switch = Completer<void>();
     try {
       await Future.wait([for (final w in _writing) w.catchError((_) {})]);
-      await _switchTo(account);
+      await withStorageLock(exclusive: true, () => _switchTo(account));
     } finally {
       _switch = null;
       mine.complete();
