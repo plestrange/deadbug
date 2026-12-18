@@ -31,6 +31,10 @@ class LocalStore {
     return owner == null || owner == _account;
   }
 
+  /// Whether this device's data is [_account]'s, the app's own: nothing is sent
+  /// for it otherwise. Always, for a store without an account.
+  Future<bool> isOwn() async => _account == null || await _ours();
+
   /// The switch under way, if any: account writes wait for it.
   static Completer<void>? _switch;
 

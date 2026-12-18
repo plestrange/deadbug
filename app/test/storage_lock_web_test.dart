@@ -1,4 +1,4 @@
-// Browser only, run by hand: flutter test --platform chrome <this file>.
+// Browser only: CI runs it with flutter test --platform chrome <this file>.
 @TestOn('browser')
 library;
 

@@ -37,6 +37,9 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      # The tabs' storage lock needs a real browser (the runner has Chrome).
+      - name: Web tests (in Chrome)
+        run: flutter test --platform chrome test/storage_lock_web_test.dart
 
   # The release build and its launch check (android-build.yml). Only here on main: on pull
   # requests the Android workflow runs them, and only when Android code or the app's

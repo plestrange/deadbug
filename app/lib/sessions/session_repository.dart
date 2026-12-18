@@ -453,6 +453,8 @@ class SessionRepository {
     for (final MapEntry(key: id, value: entry)
         in (await _store.outbox()).entries) {
       if (_closing) return;
+      // Another tab switched this device to someone else: not ours to send.
+      if (!await _store.isOwn()) return;
       if (entry.error != null) continue; // refused; wait for the next change
       final json = await _store.session(id);
       if (json == null) {

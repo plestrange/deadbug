@@ -399,6 +399,21 @@ void main() {
     },
   );
 
+  test("nothing is sent once the device's data is another account's", () async {
+    final prefs = SharedPreferencesAsync();
+    final aRepo = SessionRepository(server.api, LocalStore(prefs, 'a'));
+    final session = await aRepo.start('w1');
+    await aRepo.sync();
+    final sent = server.putsTo.length;
+    server.online = false;
+    logRound(session, 1);
+    await aRepo.save(session); // queued, not sent
+    server.online = true;
+    await prefs.setString('local_owner', 'b'); // another tab switched
+    await aRepo.sync();
+    expect(server.putsTo, hasLength(sent));
+  });
+
   test('one sync uploads changes saved while an upload was running', () async {
     final session = await repo.start('w1'); // starts an upload
     logRound(session, 1);
