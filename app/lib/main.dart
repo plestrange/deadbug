@@ -30,8 +30,15 @@ Future<void> main() async {
   errorLog.opened();
   initKeepAlive();
   await initAuth();
-  final account = signedInAccount;
-  if (account != null) await LocalStore().useAccount(account);
+  var account = signedInAccount;
+  if (account != null) {
+    try {
+      await LocalStore().useAccount(account);
+    } catch (e, s) {
+      await _switchFailed(account, e, s);
+      account = null;
+    }
+  }
   var themeMode = await loadThemeMode();
   // Once, not per account: the router outlives each account's app.
   watchRoute(
@@ -45,14 +52,44 @@ Future<void> main() async {
       account: () => signedInAccount,
       changes: authChanges,
       prepare: (account) async {
+        await repositoriesClosed();
         await LocalStore().useAccount(account);
         themeMode = await loadThemeMode(); // as changed since it opened
       },
-      builder: () => ProviderScope(
+      failed: _switchFailed,
+      builder: (account) => ProviderScope(
         overrides: [
+          accountProvider.overrideWithValue(account),
           themeModeProvider.overrideWith(() => ThemeModeSetting(themeMode)),
         ],
         child: const DeadBugApp(),
+      ),
+    ),
+  );
+}
+
+/// This device's data couldn't be made [account]'s: sign it out rather than
+/// show it another account's, and say why in the Error log.
+Future<void> _switchFailed(
+  String account,
+  Object error,
+  StackTrace stack,
+) async {
+  await errorLog.record(
+    'async',
+    'Switching this device to another account failed: $error',
+    stack,
+  );
+  if (Config.usesFirebase) {
+    try {
+      await signOut();
+    } catch (_) {}
+  }
+  appMessenger.currentState?.showSnackBar(
+    const SnackBar(
+      content: Text(
+        "Couldn't switch this device to that account, so it's signed out. "
+        'Try signing in again.',
       ),
     ),
   );

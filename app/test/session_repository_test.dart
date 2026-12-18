@@ -371,6 +371,34 @@ void main() {
     expect(await repo.pending(), isEmpty);
   });
 
+  test(
+    'closing waits for a running upload, then nothing more is written',
+    () async {
+      final session = await repo.start('w1', now: DateTime.utc(2026));
+      await repo.sync();
+      server.holdUploads = Completer();
+      server.uploadArrived = Completer();
+      logRound(session, 1);
+      await repo.save(session); // upload starts...
+      await server.uploadArrived.future; // ...and is held
+
+      var closed = false;
+      final closing = repo.close().then((_) => closed = true);
+      await pumpEventQueue();
+      expect(closed, isFalse, reason: 'still uploading');
+      server.holdUploads!.complete();
+      await closing;
+
+      // The upload finished under this account's keys, before close returned.
+      expect(await store.outbox(), isEmpty);
+      logRound(session, 2);
+      await expectLater(repo.save(session), throwsStateError);
+      final puts = server.putsTo.length;
+      await repo.sync();
+      expect(server.putsTo, hasLength(puts));
+    },
+  );
+
   test('one sync uploads changes saved while an upload was running', () async {
     final session = await repo.start('w1'); // starts an upload
     logRound(session, 1);

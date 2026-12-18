@@ -161,6 +161,13 @@ class ApiClient {
   }
 }
 
-final apiClientProvider = Provider<ApiClient>(
-  (ref) => ApiClient(idToken: Config.usesFirebase ? auth.idToken : null),
-);
+/// Whose app this is: AccountScope gives each account's app its own.
+final accountProvider = Provider<String?>((ref) => auth.signedInAccount);
+
+/// Requests go with the sign-in of [accountProvider]'s account only.
+final apiClientProvider = Provider<ApiClient>((ref) {
+  final account = ref.watch(accountProvider);
+  return ApiClient(
+    idToken: Config.usesFirebase ? () => auth.idTokenFor(account) : null,
+  );
+});

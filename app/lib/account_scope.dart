@@ -13,6 +13,7 @@ class AccountScope extends StatefulWidget {
     required this.account,
     required this.changes,
     required this.prepare,
+    required this.failed,
     required this.builder,
   });
 
@@ -25,11 +26,19 @@ class AccountScope extends StatefulWidget {
   /// Fires when who's signed in changes.
   final Listenable changes;
 
-  /// Switch this device's data to an account, before the app reads it.
+  /// Switch this device's data to an account. Runs once the last account's
+  /// app is taken down, before the next one's reads anything.
   final Future<void> Function(String account) prepare;
 
-  /// The app, built again from scratch for each account.
-  final Widget Function() builder;
+  /// A switch to [account] failed: the device's data has been switched back,
+  /// where it could be, and the last account's app comes back. This should
+  /// record why and sign [account] out, so it never sees the last one's data.
+  final Future<void> Function(String account, Object error, StackTrace stack)
+  failed;
+
+  /// The app for an account (null: no one yet), built again from scratch for
+  /// each account.
+  final Widget Function(String? account) builder;
 
   @override
   State<AccountScope> createState() => _AccountScopeState();
@@ -57,10 +66,19 @@ class _AccountScopeState extends State<AccountScope> {
     final now = widget.account();
     if (now == null || now == _loaded || _switching) return;
     setState(() => _switching = true);
+    await WidgetsBinding.instance.endOfFrame; // the last app taken down
     try {
       await widget.prepare(now);
-    } catch (e) {
-      debugPrint('Switching accounts on this device failed: $e');
+    } catch (e, s) {
+      final last = _loaded;
+      if (last != null) {
+        try {
+          await widget.prepare(last);
+        } catch (_) {} // finished at the next start, which runs it again
+      }
+      await widget.failed(now, e, s);
+      if (mounted) setState(() => _switching = false);
+      return;
     }
     if (!mounted) return;
     setState(() {
@@ -75,5 +93,5 @@ class _AccountScopeState extends State<AccountScope> {
       ? const MaterialApp(
           home: Scaffold(body: Center(child: CircularProgressIndicator())),
         )
-      : KeyedSubtree(key: ValueKey(_loaded), child: widget.builder());
+      : KeyedSubtree(key: ValueKey(_loaded), child: widget.builder(_loaded));
 }

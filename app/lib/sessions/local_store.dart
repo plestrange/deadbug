@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../storage_keys.dart';
 
 /// Everything the phone keeps for working without signal, as JSON documents:
 /// cached workouts and session templates, sessions, and the upload outbox.
@@ -202,7 +205,7 @@ class LocalStore {
   /// exercises and folders: cleared on a switch, and fetched again.
   static bool _isAccountCopy(String key) =>
       key.startsWith(_templatePrefix) ||
-      key.startsWith('folded_folders_') ||
+      key.startsWith(foldedFoldersPrefix) ||
       const {
         _workoutsKey,
         _exercisesKey,
@@ -210,11 +213,42 @@ class LocalStore {
         _bandsKey,
         _historyKey,
         _noRunPlanDismissedKey,
-        'weight_unit',
-        'distance_unit',
-        'weight_settings',
-        'bars_by_exercise',
+        weightUnitKey,
+        distanceUnitKey,
+        weightSettingsKey,
+        barsByExerciseKey,
       }.contains(key);
+
+  /// Keys that belong to this device whoever is signed in: they stay through a
+  /// switch. Prefixes end in ':' or '_'.
+  @visibleForTesting
+  static const deviceKeys = {
+    _ownerKey,
+    _asidePrefix,
+    _deviceIdKey,
+    'theme_mode',
+    'plan_reminder_minute',
+    'plan_reminder_refreshed_at',
+    'cues_muted',
+    'spoken_cues',
+    'run_plan_view',
+    'error_log',
+    'error_log_line:',
+    'error_log_last_seen',
+    // Health Connect holds the phone's activities, not an account's.
+    'health_connect_imported_until',
+    'health_connect_seen',
+    'health_connect_import_failed',
+    'health_connect_traced',
+  };
+
+  /// What a switch does with [key]: keeps it aside, clears it, or leaves it.
+  @visibleForTesting
+  static String kindOf(String key) => _isAccountData(key)
+      ? 'aside'
+      : _isAccountCopy(key)
+      ? 'cleared'
+      : 'kept';
 
   /// Make this device's data [account]'s, before anything reads it.
   ///
@@ -222,36 +256,36 @@ class LocalStore {
   /// signs in, the last one's workouts (unsent ones included) are kept aside
   /// under its id, its copies from the server are cleared, and anything kept
   /// aside for [account] earlier comes back, to upload now. Device settings
-  /// (the theme, the reminder, the Error log, this device's id) stay.
+  /// ([deviceKeys]) stay.
   ///
   /// Each step can be repeated, so a crash part way is finished next time:
-  /// the owner changes only once the last account's data is put away, and
-  /// putting [account]'s back runs every time.
+  /// keys are copied before the originals go, the owner changes only once the
+  /// last account's data is put away, and putting [account]'s back runs every
+  /// time.
   Future<void> useAccount(String account) async {
     final owner = await _prefs.getString(_ownerKey);
     if (owner != null && owner != account) {
       final all = await _prefs.getAll();
+      final moved = <String>{};
       for (final MapEntry(:key, :value) in all.entries) {
         if (_isAccountData(key)) {
           await _set('$_asidePrefix$owner:$key', value);
-          await _prefs.remove(key);
+          moved.add(key);
         }
       }
-      final copies = {
-        for (final key in all.keys)
-          if (_isAccountCopy(key)) key,
-      };
-      if (copies.isNotEmpty) await _prefs.clear(allowList: copies);
+      final gone = {...moved, ...all.keys.where(_isAccountCopy)};
+      if (gone.isNotEmpty) await _prefs.clear(allowList: gone);
     }
     if (owner != account) await _prefs.setString(_ownerKey, account);
     final mine = '$_asidePrefix$account:';
-    final aside = await _prefs.getAll();
-    for (final MapEntry(:key, :value) in aside.entries) {
+    final restored = <String>{};
+    for (final MapEntry(:key, :value) in (await _prefs.getAll()).entries) {
       if (key.startsWith(mine)) {
         await _set(key.substring(mine.length), value);
-        await _prefs.remove(key);
+        restored.add(key);
       }
     }
+    if (restored.isNotEmpty) await _prefs.clear(allowList: restored);
   }
 
   Future<void> _set(String key, Object? value) => switch (value) {

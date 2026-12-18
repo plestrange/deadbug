@@ -7,6 +7,9 @@ import 'api/api_client.dart';
 import 'models/exercise.dart';
 import 'models/workout.dart';
 import 'sessions/session_repository.dart';
+import 'storage_keys.dart';
+
+export 'storage_keys.dart' show distanceUnitKey;
 
 /// The copy saved on the phone straight away, if there is one, then [fetch]'s
 /// once the API answers. If it can't be reached the saved copy stays.
@@ -212,20 +215,16 @@ Future<String> _unit(
   return me != null ? read(me) : saved ?? unknown;
 }
 
-const _weightUnitKey = 'weight_unit';
-
 /// The unit you see weights in: your account's choice, remembered on this
 /// device so it's right before the account loads. Pounds until it's known.
 final weightUnitProvider = FutureProvider<String>(
   (ref) => _unit(
     ref.watch(meProvider).value,
-    _weightUnitKey,
+    weightUnitKey,
     (me) => me['default_weight_unit'] as String? ?? 'lb',
     unknown: 'lb',
   ),
 );
-
-const distanceUnitKey = 'distance_unit';
 
 /// The unit you see distances in, "mi" or "km": like [weightUnitProvider].
 final distanceUnitProvider = FutureProvider<String>(

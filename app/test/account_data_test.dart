@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:deadbug/account_scope.dart';
 import 'package:deadbug/sessions/local_store.dart';
 import 'package:flutter/material.dart';
@@ -117,70 +119,132 @@ void main() {
     });
   });
 
+  test('every stored key is either the device\'s or handled on a switch', () {
+    // Each key or prefix the app stores under, as written in lib/.
+    final found = <String>{};
+    final named = RegExp(
+      r"""(?:Key|Prefix|key|_key|prefix)\s*=\s*'([a-z_]+[:_]?)'""",
+    );
+    for (final file in Directory('lib').listSync(recursive: true)) {
+      if (file is! File || !file.path.endsWith('.dart')) continue;
+      for (final m in named.allMatches(file.readAsStringSync())) {
+        found.add(m[1]!);
+      }
+    }
+    expect(found, contains('session:'), reason: 'the scan finds keys');
+    expect(found, contains('folded_folders_'));
+    final unknown = [
+      for (final key in found)
+        if (LocalStore.kindOf(key) == 'kept' &&
+            !LocalStore.deviceKeys.contains(key))
+          key,
+    ];
+    expect(
+      unknown,
+      isEmpty,
+      reason:
+          'add each to LocalStore: account data, an account copy, or '
+          'deviceKeys',
+    );
+  });
+
   group('AccountScope', () {
     testWidgets('someone else signing in switches and rebuilds the app; '
         'signing out keeps it', (tester) async {
       final changes = ChangeNotifier();
       String? account = 'a';
       final prepared = <String>[];
-      var builds = 0;
+      final built = <String?>[];
       await tester.pumpWidget(
         AccountScope(
           loaded: 'a',
           account: () => account,
           changes: changes,
           prepare: (who) async => prepared.add(who),
-          builder: () => _Counted(onInit: () => builds++),
+          failed: (_, _, _) async => fail('no failure expected'),
+          builder: (who) => _Counted(onInit: () => built.add(who)),
         ),
       );
-      expect(builds, 1);
+      expect(built, ['a']);
 
       account = null; // signed out
       changes.notifyListeners();
       await tester.pumpAndSettle();
-      expect(prepared, isEmpty);
-      expect(builds, 1);
-
       account = 'a'; // the same one back
       changes.notifyListeners();
       await tester.pumpAndSettle();
       expect(prepared, isEmpty);
-      expect(builds, 1);
+      expect(built, ['a']);
 
       account = 'b';
       changes.notifyListeners();
       await tester.pumpAndSettle();
       expect(prepared, ['b']);
-      expect(builds, 2, reason: 'a fresh app, not the last one\'s state');
+      expect(built, ['a', 'b'], reason: 'a fresh app, for b');
     });
 
-    testWidgets('a failed switch still lets the new account in', (
+    testWidgets('the last app is gone before the data is switched', (
       tester,
     ) async {
       final changes = ChangeNotifier();
-      String? account;
-      var builds = 0;
+      String? account = 'a';
+      var mounted = 0;
+      int? mountedWhenPrepared;
       await tester.pumpWidget(
         AccountScope(
-          loaded: null,
+          loaded: 'a',
           account: () => account,
           changes: changes,
-          prepare: (_) async => throw StateError('disk'),
-          builder: () => _Counted(onInit: () => builds++),
+          prepare: (_) async => mountedWhenPrepared = mounted,
+          failed: (_, _, _) async {},
+          builder: (_) =>
+              _Counted(onInit: () => mounted++, onDispose: () => mounted--),
         ),
       );
       account = 'b';
       changes.notifyListeners();
       await tester.pumpAndSettle();
-      expect(builds, 2);
-      expect(find.byType(_Counted), findsOneWidget);
+      expect(mountedWhenPrepared, 0);
+      expect(mounted, 1);
+    });
+
+    testWidgets('a failed switch goes back to the last account and lets '
+        'nobody in on its data', (tester) async {
+      final changes = ChangeNotifier();
+      String? account = 'a';
+      final prepared = <String>[];
+      final failures = <String>[];
+      final built = <String?>[];
+      await tester.pumpWidget(
+        AccountScope(
+          loaded: 'a',
+          account: () => account,
+          changes: changes,
+          prepare: (who) async {
+            prepared.add(who);
+            if (who == 'b') throw StateError('disk');
+          },
+          failed: (who, error, _) async {
+            failures.add('$who: $error');
+            account = null; // signed out
+          },
+          builder: (who) => _Counted(onInit: () => built.add(who)),
+        ),
+      );
+      account = 'b';
+      changes.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(prepared, ['b', 'a'], reason: 'switched back');
+      expect(failures, ['b: Bad state: disk']);
+      expect(built, ['a', 'a'], reason: "a's app again, not b's");
     });
   });
 }
 
 class _Counted extends StatefulWidget {
-  const _Counted({required this.onInit});
+  const _Counted({required this.onInit, this.onDispose});
   final VoidCallback onInit;
+  final VoidCallback? onDispose;
 
   @override
   State<_Counted> createState() => _CountedState();
@@ -191,6 +255,12 @@ class _CountedState extends State<_Counted> {
   void initState() {
     super.initState();
     widget.onInit();
+  }
+
+  @override
+  void dispose() {
+    widget.onDispose?.call();
+    super.dispose();
   }
 
   @override
