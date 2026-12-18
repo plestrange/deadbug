@@ -351,3 +351,42 @@ def test_one_exercises_detail_splits_too(client: TestClient, ex: dict[str, Exerc
     workout(client, 1, (clamshell, [{"reps": 3, "duration_s": 10}]))
     detail = client.get(f"/progress/{clamshell.id}").json()
     assert sorted(len(line["points"][0]["sets"]) for line in detail["lines"]) == [1, 1]
+
+
+def test_a_hold_exercise_merged_into_the_plain_one(client: TestClient, db: DbSession) -> None:
+    """Production since the Bird dog merge (Dec 2026): an own "with a hold" exercise was
+    folded into the plain one by setting merged_into_id. It leaves the list, and its sets,
+    even ones a phone still uploads under the old id, are the plain one's held line.
+
+    The merge (merge_holds.py, removed after it ran; see git history) also changed rows.
+    Undoing it means reversing each change, and only for rows from before the merge (the
+    hold exercise's own workouts ran Dec 10-12, 2026): later held Bird dog sets belong to
+    Bird dog.
+    - Block entries and session exercises: all of the hold exercise's were moved to the
+      plain one, with resistance cleared (it was bodyweight). They're the plain one's rows
+      with tracks_duration from before the merge; it had none of its own.
+    - Set logs under those session exercises: resistance cleared.
+    - Rep maxes: moved to the plain exercise.
+    - Notes: the hold's note was moved whole if the plain one had none, or else added to
+      the end of the plain one's note (and the hold's soft-deleted).
+    - The hold exercise: merged_into_id set, default_resistance bodyweight.
+    """
+    me = user(db, settings.dev_user_id)
+    plain = custom_exercise(db, me, "Bird dog")
+    hold = custom_exercise(db, me, "Bird dog (hold)")
+    hold.tracks_reps, hold.tracks_duration = False, True
+    # As it was: bodyweight, which a merged exercise must name.
+    hold.resistances, hold.default_resistance = ["bodyweight"], "bodyweight"
+    db.flush()
+    workout(client, 0, (plain, [{"reps": 12}]))
+    workout(client, 1, (plain, [{"reps": 3, "duration_s": 10}]))
+    hold.merged_into_id = plain.id
+    db.flush()
+    workout(client, 2, (hold, [{"reps": 3, "duration_s": 12}]))  # a phone with the old id
+
+    assert "Bird dog (hold)" not in [e["name"] for e in client.get("/exercises").json()]
+    progress = {p["name"]: p for p in client.get("/progress").json()}
+    assert "Bird dog (hold)" not in progress
+    lines = {line["held"]: line for line in progress["Bird dog"]["lines"]}
+    assert (lines[False]["measure"], values(lines[False])) == ("reps", [12])
+    assert (lines[True]["measure"], values(lines[True])) == ("duration", [10, 12])
