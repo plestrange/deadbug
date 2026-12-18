@@ -114,7 +114,15 @@ class ErrorLog {
   final DateTime Function() _clock;
 
   static const limit = 50;
-  static const _key = 'error_log';
+
+  /// Each line under its own key, so the background import's engine and the
+  /// open app, each with its own [ErrorLog], can add lines without one
+  /// rewriting the list over the other's. The key starts with when the line
+  /// was added, then a counter, so keys sort in order.
+  static const _linePrefix = 'error_log_line:';
+
+  /// Where the whole list used to be kept, as one value.
+  static const _oldKey = 'error_log';
   static const _lastSeenKey = 'error_log_last_seen';
 
   /// The screen showing now, kept up to date by [watchRoute].
@@ -123,28 +131,81 @@ class ErrorLog {
   /// Writes go one at a time, so a burst of errors can't lose any.
   Future<void> _pending = Future.value();
 
-  Future<List<LoggedError>> entries() async {
-    final text = await _prefs.getString(_key);
-    if (text == null) return [];
-    return [
+  var _added = 0;
+
+  /// This log's own mark in its keys: two engines adding a line in the same
+  /// microsecond, each counting from 0, mustn't make the same key.
+  final _tag = const Uuid().v4().substring(0, 8);
+
+  String _keyFor(DateTime time) =>
+      '$_linePrefix${time.microsecondsSinceEpoch.toString().padLeft(17, '0')}'
+      '-${(_added++).toString().padLeft(6, '0')}-$_tag';
+
+  /// Every line, oldest first.
+  Future<List<LoggedError>> entries() async => [
+    for (final (_, e) in await _lines()) e,
+  ];
+
+  /// Every line with its key, oldest first.
+  Future<List<(String, LoggedError)>> _lines() async {
+    await _moveOldList();
+    final keys = {
+      for (final k in await _prefs.getKeys())
+        if (k.startsWith(_linePrefix)) k,
+    };
+    if (keys.isEmpty) return [];
+    final values = await _prefs.getAll(allowList: keys);
+    final lines = [
+      for (final MapEntry(:key, :value) in values.entries)
+        if (value is String)
+          (
+            key,
+            LoggedError.fromJson(jsonDecode(value) as Map<String, dynamic>),
+          ),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    return lines;
+  }
+
+  /// A log kept as one list, from before: one line per key from now on.
+  Future<void> _moveOldList() async {
+    final text = await _prefs.getString(_oldKey);
+    if (text == null) return;
+    final old = [
       for (final e in jsonDecode(text) as List)
         LoggedError.fromJson(e as Map<String, dynamic>),
     ];
+    for (final (n, e) in old.indexed) {
+      // Keyed by position, so moving it twice (both engines at once) writes
+      // the same keys rather than doubling the lines.
+      final key =
+          '$_linePrefix${e.time.microsecondsSinceEpoch.toString().padLeft(17, '0')}'
+          '-old${n.toString().padLeft(3, '0')}';
+      await _prefs.setString(key, jsonEncode(e.toJson()));
+    }
+    await _prefs.remove(_oldKey);
   }
 
-  Future<void> _change(void Function(List<LoggedError>) change) {
+  Future<void> _change(
+    Future<void> Function(List<(String, LoggedError)> lines) change,
+  ) {
     return _pending = _pending
         .then((_) async {
-          final list = await entries();
-          change(list);
-          if (list.length > limit) list.removeRange(0, list.length - limit);
-          await _prefs.setString(
-            _key,
-            jsonEncode([for (final e in list) e.toJson()]),
-          );
+          await change(await _lines());
+          // Keep the newest [limit]; the other engine may have added some.
+          final lines = await _lines();
+          if (lines.length > limit) {
+            await _prefs.clear(
+              allowList: {
+                for (final (key, _) in lines.take(lines.length - limit)) key,
+              },
+            );
+          }
         })
         .catchError((Object e) => debugPrint('Error log unavailable: $e'));
   }
+
+  Future<void> _put(String key, LoggedError e) =>
+      _prefs.setString(key, jsonEncode(e.toJson()));
 
   /// Add an error. The same error again straight after counts up instead of
   /// adding a line.
@@ -157,15 +218,14 @@ class ErrorLog {
       route: route,
       stack: _trim(stack),
     );
-    return _change((list) {
-      final last = list.isEmpty ? null : list.last;
-      if (last != null &&
-          last.kind == entry.kind &&
-          last.message == entry.message &&
-          last.route == entry.route) {
-        list.last = last.again(now);
+    return _change((lines) async {
+      if (lines.lastOrNull case (final key, final last)
+          when last.kind == entry.kind &&
+              last.message == entry.message &&
+              last.route == entry.route) {
+        await _put(key, last.again(now));
       } else {
-        list.add(entry);
+        await _put(_keyFor(now), entry);
       }
     });
   }
@@ -183,7 +243,7 @@ class ErrorLog {
       }
     } catch (_) {}
     final entry = LoggedError(time: _clock(), kind: 'opened', message: message);
-    await _change((list) => list.add(entry));
+    await _change((_) => _put(_keyFor(entry.time), entry));
   }
 
   /// Remember the screen showing, for errors and the next [opened].
@@ -219,14 +279,18 @@ class ErrorLog {
   /// since stays unsent.
   Future<void> markSent(Iterable<LoggedError> uploaded) {
     final counts = {for (final e in uploaded) e.id: e.count};
-    return _change((list) {
-      for (var i = 0; i < list.length; i++) {
-        if (counts[list[i].id] == list[i].count) list[i] = list[i]._sent();
+    return _change((lines) async {
+      for (final (key, e) in lines) {
+        if (!e.sent && counts[e.id] == e.count) await _put(key, e._sent());
       }
     });
   }
 
-  Future<void> clear() => _change((list) => list.clear());
+  Future<void> clear() => _change(
+    (lines) async => lines.isEmpty
+        ? null
+        : _prefs.clear(allowList: {for (final (k, _) in lines) k}),
+  );
 
   static String? _trim(StackTrace? stack) {
     if (stack == null) return null;
