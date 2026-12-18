@@ -83,6 +83,70 @@ void main() {
     expect((await log.entries()).single.id, old.id);
   });
 
+  test(
+    'the open app and the background import both keep their lines',
+    () async {
+      // Two engines, each with its own log, writing at the same moment.
+      final background = ErrorLog(SharedPreferencesAsync(), () => now);
+      await Future.wait([
+        for (var i = 0; i < 5; i++) ...[
+          log.record('async', 'app $i', null),
+          background.record('async', 'background $i', null),
+        ],
+      ]);
+      final messages = {for (final e in await log.entries()) e.message};
+      expect(messages, hasLength(10));
+      expect(await background.entries(), hasLength(10));
+    },
+  );
+
+  test('a clock that goes back still keeps the new line, last', () async {
+    for (var i = 0; i < ErrorLog.limit; i++) {
+      await log.record('async', 'error $i', null);
+    }
+    now = now.subtract(const Duration(hours: 1)); // a network time fix
+    await log.record('async', 'after the fix', null);
+    final entries = await log.entries();
+    expect(entries, hasLength(ErrorLog.limit));
+    expect(entries.last.message, 'after the fix');
+    await log.record(
+      'async',
+      'after the fix',
+      null,
+    ); // counts up the right line
+    expect((await log.entries()).last.count, 2);
+  });
+
+  test(
+    'a count-up from the other engine while uploading stays unsent',
+    () async {
+      final background = ErrorLog(SharedPreferencesAsync(), () => now);
+      await log.record('async', 'boom', null);
+      final uploading = await log.unsent();
+      await background.record('async', 'boom', null); // meanwhile, count 2
+      await log.markSent(uploading); // the upload had count 1
+      final [left] = await log.unsent();
+      expect((left.message, left.count), ('boom', 2));
+    },
+  );
+
+  test('an old one-list log moves over once, even from both at once', () async {
+    await SharedPreferencesAsync().setString(
+      'error_log',
+      '[{"time": "2026-12-03T09:00:00.000", "kind": "async", "message": "a"},'
+          '{"time": "2026-12-03T09:00:00.000", "kind": "async", "message": "b"}]',
+    );
+    final background = ErrorLog(SharedPreferencesAsync(), () => now);
+    final [mine, theirs] = await Future.wait([
+      log.entries(),
+      background.entries(),
+    ]);
+    expect([for (final e in mine) e.message], ['a', 'b']);
+    expect([for (final e in theirs) e.message], ['a', 'b']);
+    await log.record('async', 'c', null);
+    expect([for (final e in await log.entries()) e.message], ['a', 'b', 'c']);
+  });
+
   test('opening says where it was last time and when', () async {
     await log.seen('/session/abc');
     now = DateTime(2026, 12, 3, 11);

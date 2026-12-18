@@ -72,6 +72,7 @@ Future<void> signInWithGoogle() async {
 }
 
 Future<void> signOut() async {
+  signIns.signingOut();
   await FirebaseAuth.instance.signOut();
   if (!kIsWeb) await GoogleSignIn.instance.signOut();
 }
@@ -80,11 +81,43 @@ Future<void> signOut() async {
 Future<String?> idToken() async =>
     FirebaseAuth.instance.currentUser?.getIdToken();
 
+/// Whether a sign-in that's gone was lost rather than ended, from what's happened this run.
+class SignIns {
+  var _wasSignedIn = false;
+  var _onPurpose = false;
+
+  /// Firebase says who's signed in now: someone, or no one (null).
+  void changed(Object? user) {
+    if (user != null) {
+      _wasSignedIn = true;
+      _onPurpose = false;
+    }
+  }
+
+  /// Signing out from the menu.
+  void signingOut() => _onPurpose = true;
+
+  /// With no one signed in now ([signedIn] false): someone was signed in this run and
+  /// didn't sign out from the menu, so Firebase dropped it (a security event on the
+  /// account, or the browser's storage cleared). Not after signing out on purpose, nor on
+  /// a browser that hasn't signed in since it opened the app.
+  bool lost({required bool signedIn}) =>
+      !signedIn && _wasSignedIn && !_onPurpose;
+}
+
+final signIns = SignIns();
+
+/// See [SignIns.lost].
+bool get signInLost => signIns.lost(signedIn: signedIn);
+
 /// Changes to who's signed in, for redrawing and re-routing.
 class AuthChanges extends ChangeNotifier {
   AuthChanges() {
     if (Config.usesFirebase) {
-      FirebaseAuth.instance.authStateChanges().listen((_) => notifyListeners());
+      FirebaseAuth.instance.authStateChanges().listen((user) {
+        signIns.changed(user);
+        notifyListeners();
+      });
     }
   }
 }

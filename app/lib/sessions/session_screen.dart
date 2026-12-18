@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../editor/draft.dart'
     show EntryDraft, convertWeight, formatLift, showLift;
+import '../auth/auth.dart' show authChanges, signedIn;
 import '../bands/band_widgets.dart';
 import '../bands/bands.dart';
 import '../bands/resistance_widgets.dart';
@@ -527,10 +528,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     if (session == null || _timer == null) {
       return Scaffold(
         appBar: AppBar(),
-        body: Center(
-          child: _error == null
-              ? const CircularProgressIndicator()
-              : Text(_error!),
+        body: SignedOutNotice(
+          child: Center(
+            child: _error == null
+                ? const CircularProgressIndicator()
+                : Text(_error!),
+          ),
         ),
       );
     }
@@ -610,33 +613,72 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         ],
       ),
       body: SafeArea(
-        child: step == null
-            ? _AllDone(
-                session: session,
-                onFinish: _finish,
-                lastLogged: _undos.lastOrNull?.$1,
-                onUndo: _undo,
-              )
-            : _StepView(
-                session: session,
-                step: step,
-                timer: timer,
-                values: _currentValues(step),
-                bands: ref.watch(knownBandsProvider),
-                screen: screen,
-                phases: phases,
-                onChanged: () => setState(() {}),
-                onDone: () => _done(step),
-                onSkip: () => _skip(step.exercise),
-                onSwap: () => _swap(step.exercise),
-                onResistance: (r) => _switchTo(step.exercise, r),
-                onPauseForLater: _pause,
-                lastLogged: _undos.lastOrNull?.$1,
-                onUndo: _undo,
-              ),
+        child: SignedOutNotice(
+          child: step == null
+              ? _AllDone(
+                  session: session,
+                  onFinish: _finish,
+                  lastLogged: _undos.lastOrNull?.$1,
+                  onUndo: _undo,
+                )
+              : _StepView(
+                  session: session,
+                  step: step,
+                  timer: timer,
+                  values: _currentValues(step),
+                  bands: ref.watch(knownBandsProvider),
+                  screen: screen,
+                  phases: phases,
+                  onChanged: () => setState(() {}),
+                  onDone: () => _done(step),
+                  onSkip: () => _skip(step.exercise),
+                  onSwap: () => _swap(step.exercise),
+                  onResistance: (r) => _switchTo(step.exercise, r),
+                  onPauseForLater: _pause,
+                  lastLogged: _undos.lastOrNull?.$1,
+                  onUndo: _undo,
+                ),
+        ),
       ),
     );
   }
+}
+
+/// Above the workout while signed out (see signInRedirect): it carries on,
+/// and uploads once you sign in again.
+class SignedOutNotice extends StatelessWidget {
+  const SignedOutNotice({
+    super.key,
+    required this.child,
+    @visibleForTesting this.isSignedIn = _signedInNow,
+  });
+
+  final Widget child;
+  final bool Function() isSignedIn;
+
+  static bool _signedInNow() => signedIn;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: authChanges,
+    builder: (context, _) => isSignedIn()
+        ? child
+        : Column(
+            children: [
+              Material(
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                child: const ListTile(
+                  leading: Icon(Icons.cloud_off_outlined),
+                  title: Text(
+                    'You\'ve been signed out. Carry on: this workout is kept '
+                    'on this device and uploads once you sign in again.',
+                  ),
+                ),
+              ),
+              Expanded(child: child),
+            ],
+          ),
+  );
 }
 
 String _clock(Duration d) {
