@@ -707,7 +707,10 @@ class SessionRepository {
       (e.statusCode == 404 && e.message == 'Workout not found');
 }
 
-final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());
+/// Writes only while the device's data is still this app's account's.
+final localStoreProvider = Provider<LocalStore>(
+  (ref) => LocalStore(null, ref.watch(accountProvider)),
+);
 
 /// Running and paused sessions on this device, the one last worked on first.
 /// Shows this device's copies straight away, then picks up any started or

@@ -85,13 +85,9 @@ Future<void> _switchFailed(
       await signOut();
     } catch (_) {}
   }
-  appMessenger.currentState?.showSnackBar(
-    const SnackBar(
-      content: Text(
-        "Couldn't switch this device to that account, so it's signed out. "
-        'Try signing in again.',
-      ),
-    ),
+  showWhenReady(
+    "Couldn't switch this device to that account, so it's signed out. "
+    'Try signing in again.',
   );
 }
 

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/exercise.dart';
 import '../providers.dart';
+import '../sessions/session_repository.dart';
 import '../storage_keys.dart';
 
 /// Everything in lb. Saved on your account.
@@ -217,7 +218,9 @@ final weightSettingsProvider = FutureProvider<WeightSettings>((ref) async {
   try {
     final prefs = SharedPreferencesAsync();
     if (json != null) {
-      await prefs.setString(weightSettingsKey, jsonEncode(json));
+      await ref
+          .read(localStoreProvider)
+          .saveSetting(weightSettingsKey, jsonEncode(json));
     } else if (me == null) {
       final saved = await prefs.getString(weightSettingsKey);
       if (saved != null) json = jsonDecode(saved) as Map<String, dynamic>?;
@@ -258,10 +261,9 @@ class ChosenBars extends Notifier<Map<String, double>> {
   Future<void> choose(String exerciseId, double bar) async {
     state = {...state, exerciseId: bar};
     try {
-      await SharedPreferencesAsync().setString(
-        barsByExerciseKey,
-        jsonEncode(state),
-      );
+      await ref
+          .read(localStoreProvider)
+          .saveSetting(barsByExerciseKey, jsonEncode(state));
     } catch (_) {
       // Still right until the app closes.
     }

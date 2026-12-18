@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:deadbug/account_scope.dart';
+import 'package:deadbug/messenger.dart';
 import 'package:deadbug/sessions/local_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -146,6 +147,54 @@ void main() {
           'add each to LocalStore: account data, an account copy, or '
           'deviceKeys',
     );
+  });
+
+  test(
+    "an app taken down for its account can't write into the next one's",
+    () async {
+      final aStore = LocalStore(prefs, 'a');
+      await aStore.saveHistory({'sessions': <Object>[]}); // no owner yet: written
+      expect(await prefs.containsKey('history'), isTrue);
+
+      await LocalStore().useAccount('a');
+      await aStore.saveWorkouts([1]);
+      expect(await prefs.getString('workouts'), '[1]');
+
+      await LocalStore().useAccount('b');
+      // A's fetches landing late, and a save from A's app.
+      await aStore.saveHistory({
+        'sessions': ['a'],
+      });
+      await aStore.saveWorkouts([2]);
+      await aStore.saveSetting('weight_unit', 'kg');
+      await aStore.saveOutbox({});
+      await aStore.deleteSession('s1');
+      for (final key in ['history', 'workouts', 'weight_unit', 'outbox']) {
+        expect(await prefs.containsKey(key), isFalse, reason: key);
+      }
+
+      await LocalStore(prefs, 'b').saveWorkouts([3]);
+      expect(await prefs.getString('workouts'), '[3]');
+    },
+  );
+
+  testWidgets('a message waits for the messenger to be on screen', (
+    tester,
+  ) async {
+    final key = GlobalKey<ScaffoldMessengerState>();
+    await tester.pumpWidget(
+      const MaterialApp(home: CircularProgressIndicator()),
+    );
+    showWhenReady('Signed out', messenger: key);
+    await tester.pump();
+    expect(find.text('Signed out'), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(scaffoldMessengerKey: key, home: const Scaffold()),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Signed out'), findsOneWidget);
   });
 
   group('AccountScope', () {

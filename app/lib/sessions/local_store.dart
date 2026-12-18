@@ -12,10 +12,22 @@ import '../storage_keys.dart';
 /// Backed by shared_preferences: Jetpack DataStore on Android (atomic writes,
 /// so a crash can't leave a half-written session) and localStorage on the web.
 class LocalStore {
-  LocalStore([SharedPreferencesAsync? prefs])
+  LocalStore([SharedPreferencesAsync? prefs, this._account])
     : _prefs = prefs ?? SharedPreferencesAsync();
 
   final SharedPreferencesAsync _prefs;
+
+  /// Whose app writes through this store; null for no check.
+  final String? _account;
+
+  /// Whether the device's data is still [_account]'s. An app taken down for
+  /// another account may still be finishing a fetch: what it would write
+  /// belongs to the last account, so it's dropped.
+  Future<bool> _ours() async {
+    if (_account == null) return true;
+    final owner = await _prefs.getString(_ownerKey);
+    return owner == null || owner == _account;
+  }
 
   static const _sessionPrefix = 'session:';
   static const _templatePrefix = 'template:';
@@ -37,8 +49,13 @@ class LocalStore {
     return text == null ? null : jsonDecode(text) as Map<String, dynamic>;
   }
 
-  Future<void> _write(String key, Object value) =>
-      _prefs.setString(key, jsonEncode(value));
+  Future<void> _write(String key, Object value) async {
+    if (await _ours()) await _prefs.setString(key, jsonEncode(value));
+  }
+
+  Future<void> _remove(String key) async {
+    if (await _ours()) await _prefs.remove(key);
+  }
 
   // Sessions
 
@@ -56,7 +73,7 @@ class LocalStore {
     ];
   }
 
-  Future<void> deleteSession(String id) => _prefs.remove('$_sessionPrefix$id');
+  Future<void> deleteSession(String id) => _remove('$_sessionPrefix$id');
 
   /// Remove these sessions and their [synced] records in one write: DataStore
   /// rewrites its whole file on every change, so one per key would be slow.
@@ -65,7 +82,7 @@ class LocalStore {
       for (final id in ids) ...['$_sessionPrefix$id', '$_syncedPrefix$id'],
     };
     // Never clear() without an allow-list: that removes everything.
-    if (keys.isEmpty) return;
+    if (keys.isEmpty || !await _ours()) return;
     await _prefs.clear(allowList: keys);
   }
 
@@ -108,8 +125,9 @@ class LocalStore {
   Future<String?> noRunPlanDismissed() =>
       _prefs.getString(_noRunPlanDismissedKey);
 
-  Future<void> saveNoRunPlanDismissed(String planId) =>
-      _prefs.setString(_noRunPlanDismissedKey, planId);
+  Future<void> saveNoRunPlanDismissed(String planId) async {
+    if (await _ours()) await _prefs.setString(_noRunPlanDismissedKey, planId);
+  }
 
   /// Finished sessions and runs ("sessions", "activities"), as the API last
   /// listed them.
@@ -152,15 +170,17 @@ class LocalStore {
   Future<void> saveSynced(String id, Map<String, String> sets) =>
       _write('$_syncedPrefix$id', sets);
 
-  Future<void> deleteSynced(String id) => _prefs.remove('$_syncedPrefix$id');
+  Future<void> deleteSynced(String id) => _remove('$_syncedPrefix$id');
 
   /// Finished sessions with no server revision when the never-sent check
   /// first ran; null before that.
   Future<Set<String>?> knownUnsent() async =>
       (await _prefs.getStringList(_knownUnsentKey))?.toSet();
 
-  Future<void> saveKnownUnsent(Set<String> ids) =>
-      _prefs.setStringList(_knownUnsentKey, ids.toList());
+  Future<void> saveKnownUnsent(Set<String> ids) async {
+    if (!await _ours()) return;
+    await _prefs.setStringList(_knownUnsentKey, ids.toList());
+  }
 
   /// A save not yet finished: everything it writes, in one write, so a save
   /// the app is stopped in the middle of can be finished next time.
@@ -176,8 +196,13 @@ class LocalStore {
   Future<void> savePendingSave(String id, Map<String, dynamic> save) =>
       _write('$_pendingSavePrefix$id', save);
 
-  Future<void> clearPendingSave(String id) =>
-      _prefs.remove('$_pendingSavePrefix$id');
+  Future<void> clearPendingSave(String id) => _remove('$_pendingSavePrefix$id');
+
+  /// One of the account's settings from storage_keys.dart, as the server or a
+  /// tap last set it.
+  Future<void> saveSetting(String key, String value) async {
+    if (await _ours()) await _prefs.setString(key, value);
+  }
 
   /// This install's id, made the first time it's asked for.
   Future<String> deviceId() async {
