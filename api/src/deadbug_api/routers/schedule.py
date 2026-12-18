@@ -6,13 +6,13 @@ only stores the plan. Dates are the phone's local dates.
 
 import uuid
 from collections.abc import Iterable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, or_, select, update
 
-from deadbug_api import schemas
+from deadbug_api import plans, schemas
 from deadbug_api.deps import CurrentUser, Db
 from deadbug_api.models import (
     RunPlan,
@@ -155,13 +155,31 @@ def get_schedule(
             for d in days
         ],
         run_plans=_run_plans_out(db, user),
+        template_version=_template_version(db, user),
     )
+
+
+def _template_version(db: Db, user: User) -> datetime | None:
+    """When the template last changed: every save that changes it touches a slot (ends,
+    deletes or adds one) with clock_timestamp, so two saves never share a version, and
+    slots are never removed, so this only moves forward."""
+    return db.scalar(
+        select(func.max(ScheduleSlot.updated_at)).where(ScheduleSlot.user_id == user.id)
+    )
+
+
+def _lock(db: Db, user: User) -> None:
+    """One save at a time per user, so a version check can't race another save."""
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
 
 
 @router.put("/template")
 def save_template(db: Db, user: CurrentUser, body: schemas.TemplateIn) -> list[schemas.SlotOut]:
     """Replace the weekly template from `starting` on. Days before it keep the old
     template; days changed by hand keep their own items."""
+    _lock(db, user)
+    if body.base is not None and body.base != _template_version(db, user):
+        raise plans.StaleVersion("weekly plan")
     workouts = _Workouts(db, user)
     workouts.check(s.workout_id for s in body.slots)
     # Slots that would only have started on or after `starting` never apply.
@@ -172,7 +190,7 @@ def save_template(db: Db, user: CurrentUser, body: schemas.TemplateIn) -> list[s
             ScheduleSlot.deleted_at.is_(None),
             ScheduleSlot.active_from >= body.starting,
         )
-        .values(deleted_at=func.now(), updated_at=func.now())
+        .values(deleted_at=func.now(), updated_at=func.clock_timestamp())
         .execution_options(synchronize_session=False)
     )
     db.execute(
@@ -182,7 +200,7 @@ def save_template(db: Db, user: CurrentUser, body: schemas.TemplateIn) -> list[s
             ScheduleSlot.deleted_at.is_(None),
             or_(ScheduleSlot.active_until.is_(None), ScheduleSlot.active_until > body.starting),
         )
-        .values(active_until=body.starting, updated_at=func.now())
+        .values(active_until=body.starting, updated_at=func.clock_timestamp())
         .execution_options(synchronize_session=False)
     )
     positions: dict[int, int] = {}
@@ -194,6 +212,7 @@ def save_template(db: Db, user: CurrentUser, body: schemas.TemplateIn) -> list[s
                 weekday=slot.weekday,
                 position=positions[slot.weekday],
                 active_from=body.starting,
+                updated_at=func.clock_timestamp(),
                 **slot.model_dump(include=set(_PLANNED)),
             )
         )
@@ -304,6 +323,7 @@ def _run_plans_out(db: Db, user: User, only: uuid.UUID | None = None) -> list[sc
     return [
         schemas.RunPlanOut(
             id=p.id,
+            version=p.updated_at,
             name=p.name,
             starts_on=p.starts_on,
             weeks=p.weeks,
@@ -325,9 +345,12 @@ def save_run_plan(
     """Create a running plan, or replace one's weeks from `starting` on. Days before
     `starting` keep what they were planned as; days changed by hand keep their own
     items."""
+    _lock(db, user)
     plan = db.get(RunPlan, plan_id)
     if plan is not None and (plan.user_id != user.id or plan.deleted_at is not None):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Running plan not found")
+    if body.base is not None and (plan is None or plan.updated_at != body.base):
+        raise plans.StaleVersion("running plan")
     if plan is not None and plan.starts_on < body.starting:
         if body.starts_on != plan.starts_on:
             raise HTTPException(
@@ -358,6 +381,7 @@ def save_run_plan(
     plan.name = body.name.strip()
     plan.starts_on = body.starts_on
     plan.weeks = body.weeks
+    plan.updated_at = func.clock_timestamp()  # a new version even if only items change
     db.flush()
 
     # Items that would only have started on or after `starting` never apply.

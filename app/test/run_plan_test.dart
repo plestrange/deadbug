@@ -210,8 +210,9 @@ void main() {
 
     test('the API body lists every day\'s items', () {
       final draft = RunPlanDraft.edit(basePlan(weeks: 2), today: start);
-      final body = draft.toJson();
+      final body = draft.toJson(starting: start);
       expect(body['starting'], '2026-12-06');
+      expect(body.containsKey('base'), isFalse); // no version from the API
       expect(body['starts_on'], '2026-12-06');
       expect(body['weeks'], 2);
       expect(body['items'], hasLength(5));
@@ -222,6 +223,23 @@ void main() {
         'target_distance_m': null,
         'target_duration_s': 2700,
       });
+    });
+
+    test('the body says the day it\'s saved and the version it came from', () {
+      final plan = RunPlan.fromJson({
+        ...basePlan(weeks: 2).toJson(),
+        'version': '2026-12-05T10:00:00.123456+00:00',
+      });
+      expect(plan.toJson()['version'], '2026-12-05T10:00:00.123456+00:00');
+      final draft = RunPlanDraft.edit(plan, today: start);
+      // Left open past midnight: changes apply from the day it's saved, so
+      // the day the editor showed as today keeps what it had.
+      final body = draft.toJson(starting: DateTime(2026, 12, 7, 0, 5));
+      expect(body['starting'], '2026-12-07');
+      expect(body['base'], '2026-12-05T10:00:00.123456+00:00');
+      // A new plan, even a copy, has nothing to compare with.
+      final copy = RunPlanDraft.copy(plan, 'p2', startsOn: start, today: start);
+      expect(copy.toJson(starting: start).containsKey('base'), isFalse);
     });
 
     test('a new plan starts next Sunday, after any plan on or coming up', () {

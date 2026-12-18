@@ -247,7 +247,12 @@ def test_another_users_plan_is_not_visible(
     days(client, {"date": "2026-12-01", "items": [{"kind": "running"}]})
 
     monkeypatch.setattr(settings, "dev_user_id", "someone-else")  # sign in as someone else
-    assert schedule(client, "2026-11-01") == {"slots": [], "days": [], "run_plans": []}
+    assert schedule(client, "2026-11-01") == {
+        "slots": [],
+        "days": [],
+        "run_plans": [],
+        "template_version": None,
+    }
     theirs = {"kind": "workout", "workout_id": legs["id"]}
     response = client.put(
         "/schedule/template", json={"starting": "2026-11-30", "slots": [{"weekday": MON, **theirs}]}
@@ -427,3 +432,95 @@ def test_a_day_save_locks_the_users_row_first(client: TestClient, db: DbSession)
         if s.lstrip().startswith("SELECT") and "FROM users" in s and "FOR UPDATE" in s
     )
     assert lock < next(i for i, s in enumerate(statements) if "FROM schedule_days" in s)
+
+
+def test_a_running_plan_saved_from_an_old_copy_is_refused(client: TestClient) -> None:
+    """Two devices editing one plan: the second save, made from the copy both opened, would
+    quietly replace the first's changes."""
+    opened = run_plan(client, PLAN, "2026-12-03", cell(0, TUE))
+    assert opened["version"]
+
+    def save(base: str | None, *items: dict[str, Any]) -> Any:
+        return client.put(
+            f"/schedule/run-plans/{PLAN}",
+            json={
+                "starting": "2026-12-03",
+                "name": "Base build",
+                "starts_on": "2026-12-06",
+                "weeks": 4,
+                "items": list(items),
+                **({"base": base} if base else {}),
+            },
+        )
+
+    first = save(opened["version"], cell(2, TUE))  # the phone
+    assert first.status_code == 200, first.json()
+    assert first.json()["version"] != opened["version"]
+    second = save(opened["version"], cell(0, 4))  # the laptop, still on the old copy
+    assert second.status_code == 409
+    assert second.json()["detail"]["code"] == "stale_version"
+    live = schedule(client, "2026-12-03")["run_plans"][0]["items"]
+    assert [(i["week"], i["weekday"]) for i in live if i["active_until"] is None] == [(2, TUE)]
+    # From the latest copy it saves; and a build that sends no base isn't checked.
+    assert save(first.json()["version"], cell(0, 4)).status_code == 200
+    assert save(None, cell(0, 5)).status_code == 200
+    # A base for a plan that isn't there (deleted elsewhere) is stale too.
+    assert client.delete(f"/schedule/run-plans/{PLAN}").status_code == 204
+    response = client.put(
+        f"/schedule/run-plans/{NEXT}",
+        json={
+            "starting": "2026-12-03",
+            "name": "Base build",
+            "starts_on": "2026-12-06",
+            "weeks": 4,
+            "items": [],
+            "base": first.json()["version"],
+        },
+    )
+    assert response.status_code == 409
+
+
+def test_a_template_saved_from_an_old_copy_is_refused(client: TestClient) -> None:
+    assert schedule(client, "2026-12-01")["template_version"] is None
+
+    def save(base: str | None, *slots: dict[str, Any]) -> Any:
+        return client.put(
+            "/schedule/template",
+            json={"starting": "2026-12-01", "slots": list(slots), "base": base},
+        )
+
+    assert save(None, run(MON)).status_code == 200
+    opened = schedule(client, "2026-12-01")["template_version"]
+    assert opened is not None
+    assert save(opened, run(TUE)).status_code == 200  # the phone
+    stale = save(opened, run(3))  # the laptop
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "stale_version"
+    assert [s["weekday"] for s in schedule(client, "2026-12-01")["slots"]] == [TUE]
+    latest = schedule(client, "2026-12-01")["template_version"]
+    assert latest != opened
+    assert save(latest, run(3)).status_code == 200
+
+
+@pytest.mark.parametrize("save", ["template", "run plan"])
+def test_plan_saves_lock_the_users_row_first(client: TestClient, db: DbSession, save: str) -> None:
+    """So a version check can't race another save."""
+    statements: list[str] = []
+
+    def note(*args: Any) -> None:
+        statements.append(args[2])
+
+    event.listen(db.connection(), "before_cursor_execute", note)
+    if save == "template":
+        template(client, "2026-12-01", run(MON))
+        table = "schedule_slots"
+    else:
+        run_plan(client, PLAN, "2026-12-03", cell(0, TUE))
+        table = "run_plans"
+    event.remove(db.connection(), "before_cursor_execute", note)
+    lock = next(
+        i
+        for i, s in enumerate(statements)
+        if s.lstrip().startswith("SELECT") and "FROM users" in s and "FOR UPDATE" in s
+    )
+    assert lock < next(i for i, s in enumerate(statements) if table in s)

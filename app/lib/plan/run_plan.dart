@@ -34,6 +34,7 @@ class RunPlanDraft {
     required this.weeks,
     required this.today,
     this.isNew = true,
+    this.base,
   });
 
   /// A new plan with one empty week.
@@ -59,6 +60,7 @@ class RunPlanDraft {
         weeks: _weeksOf(plan, dayOf(today)),
         today: dayOf(today),
         isNew: false,
+        base: plan.version,
       );
 
   /// A new plan with [plan]'s weeks, starting on [startsOn].
@@ -108,6 +110,9 @@ class RunPlanDraft {
   /// Not saved yet.
   final bool isNew;
 
+  /// The version this was opened from, if it's a saved plan.
+  final String? base;
+
   DateTime weekStart(int week) => addDays(startsOn, 7 * week);
   DateTime dateOf(int week, int weekday) => addDays(weekStart(week), weekday);
 
@@ -156,9 +161,11 @@ class RunPlanDraft {
     weeks.removeAt(at);
   }
 
-  /// The API's body, applying from today.
-  Map<String, dynamic> toJson() => {
-    'starting': formatDate(today),
+  /// The API's body, applying from [starting]: the day it's saved, which
+  /// can be later than [today] if the editor stayed open past midnight.
+  Map<String, dynamic> toJson({required DateTime starting}) => {
+    'starting': formatDate(dayOf(starting)),
+    'base': ?base,
     'name': name.trim(),
     'starts_on': formatDate(startsOn),
     'weeks': weeks.length,

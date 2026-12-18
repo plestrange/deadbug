@@ -338,10 +338,12 @@ class RunPlan {
     required this.startsOn,
     required this.weeks,
     required this.items,
+    this.version,
   });
 
   factory RunPlan.fromJson(Map<String, dynamic> json) => RunPlan(
     id: json['id'] as String,
+    version: json['version'] as String?,
     name: json['name'] as String,
     startsOn: parseDate(json['starts_on'] as String),
     weeks: json['weeks'] as int,
@@ -352,6 +354,10 @@ class RunPlan {
   );
 
   final String id;
+
+  /// Changes with every save; sent back as the base of the next, so a save
+  /// from an out-of-date copy is refused. Null from an API before versions.
+  final String? version;
   final String name;
 
   /// A Sunday.
@@ -399,6 +405,7 @@ class RunPlan {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    'version': ?version,
     'name': name,
     'starts_on': formatDate(startsOn),
     'weeks': weeks,
@@ -413,6 +420,7 @@ class Schedule {
     required this.slots,
     required Map<DateTime, List<PlanItem>> days,
     List<RunPlan> runPlans = const [],
+    this.templateVersion,
   }) : days = Map.unmodifiable(days),
        runPlans = List<RunPlan>.unmodifiable(
          <RunPlan>[...runPlans]
@@ -435,7 +443,11 @@ class Schedule {
       for (final p in json['run_plans'] as List? ?? const [])
         RunPlan.fromJson(p as Map<String, dynamic>),
     ],
+    templateVersion: json['template_version'] as String?,
   );
+
+  /// Changes with every template save; sent back as the base of the next.
+  final String? templateVersion;
 
   static final empty = Schedule(slots: const [], days: const {});
 
@@ -464,6 +476,7 @@ class Schedule {
         },
     ],
     'run_plans': [for (final p in runPlans) p.toJson()],
+    'template_version': ?templateVersion,
   };
 
   final List<Slot> slots;

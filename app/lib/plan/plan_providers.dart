@@ -8,7 +8,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
-import '../history/history.dart' show todayProvider;
+import '../dates.dart' show dayOf;
+import '../history/history.dart' show clockProvider, todayProvider;
 import '../sessions/session_repository.dart' show localStoreProvider;
 import 'plan.dart';
 import 'run_plan.dart';
@@ -137,14 +138,19 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
 
   /// Replace the weekly template from today. Returns why it couldn't be
   /// saved, or null.
-  Future<String?> saveTemplate(List<TemplateEntry> entries) async {
+  /// [base] is the template version it was edited from.
+  Future<String?> saveTemplate(
+    List<TemplateEntry> entries, {
+    String? base,
+  }) async {
     try {
       await _api.put('/schedule/template', {
-        'starting': formatDate(ref.read(todayProvider)),
+        'starting': formatDate(_today),
         'slots': [for (final e in entries) e.toJson()],
+        'base': ?base,
       });
     } on ApiException catch (e) {
-      return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
+      return _whyNotSaved(e);
     }
     try {
       await _fetchInTurn();
@@ -158,9 +164,12 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   /// saved, or null.
   Future<String?> saveRunPlan(RunPlanDraft draft) async {
     try {
-      await _api.put('/schedule/run-plans/${draft.id}', draft.toJson());
+      await _api.put(
+        '/schedule/run-plans/${draft.id}',
+        draft.toJson(starting: _today),
+      );
     } on ApiException catch (e) {
-      return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
+      return _whyNotSaved(e);
     }
     try {
       await _fetchInTurn();
@@ -186,6 +195,21 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   }
 
   Future<void> refresh() => _fetchInTurn();
+
+  /// The day now, read from the clock at save time rather than kept from
+  /// when an editor opened.
+  DateTime get _today => dayOf(ref.read(clockProvider)());
+
+  String _whyNotSaved(ApiException e) {
+    if (e.statusCode == 0) return 'No signal: not saved.';
+    if (e.code == 'stale_version') {
+      // Fetch the latest, so opening the editor again starts from it.
+      unawaited(_fetchInTurn().catchError((Object _) {}));
+      return 'This plan was changed on another device. Leave without '
+          'saving and open it again to see the latest.';
+    }
+    return e.message;
+  }
 }
 
 /// The ended running plan whose "No running plan" notice was dismissed, on
