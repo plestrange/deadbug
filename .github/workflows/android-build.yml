@@ -96,6 +96,12 @@ jobs:
           --target-platform android-arm64,android-x64
           ${{ env.RELEASE == 'true' && format('--build-number {0}', github.run_number) || '' }}
         timeout-minutes: 20
+      # The Kotlin side's unit tests (app/android/app/src/test), after the build has warmed
+      # up Gradle.
+      - name: Kotlin unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        working-directory: app/android
+        timeout-minutes: 15
       - run: rm -f ~/.config/deadbug/android-upload.*
         if: always()
       - if: env.RELEASE == 'true' && steps.gradle-cache.outputs.cache-hit != 'true'

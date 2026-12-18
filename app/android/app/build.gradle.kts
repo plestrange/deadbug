@@ -76,4 +76,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // The import every 15 minutes with the app closed.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    // Unit tests of the plain logic (./gradlew :app:testDebugUnitTest).
+    testImplementation("junit:junit:4.13.2")
 }
