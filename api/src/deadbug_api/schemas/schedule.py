@@ -1,7 +1,7 @@
 """The schedule (the Plan tab): the weekly template, changed days and running plans."""
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Literal, Self
 
 from pydantic import (
@@ -64,6 +64,18 @@ class SlotOut(SlotIn):
 class TemplateIn(ApiModel):
     starting: date = Field(description="Your today: the new template applies from this day")
     slots: list[SlotIn] = Field(max_length=100)
+    base: datetime | None = Field(
+        None,
+        description="The schedule's template_version this was edited from; refused with "
+        "409 stale_version if the template has changed since. Leave out to skip the check.",
+    )
+
+
+class TemplateOut(ApiModel):
+    slots: list[SlotOut] = Field(description="Template slots in force on or after `starting`")
+    template_version: datetime | None = Field(
+        description="The template's version now; send it back as `base` next time"
+    )
 
 
 class ItemIn(PlannedFields):
@@ -138,6 +150,12 @@ class RunPlanIn(ApiModel):
     starts_on: date = Field(description="A Sunday")
     weeks: int = Field(ge=1, le=104)
     items: list[RunItemIn] = Field(max_length=2000)
+    base: datetime | None = Field(
+        None,
+        description="The plan's version this was edited from; refused with 409 "
+        "stale_version if the plan has changed since. Leave out for a new plan or to skip "
+        "the check.",
+    )
 
     @model_validator(mode="after")
     def _fits(self) -> Self:
@@ -150,6 +168,7 @@ class RunPlanIn(ApiModel):
 
 class RunPlanOut(ApiModel):
     id: uuid.UUID
+    version: datetime = Field(description="Changes with every save; send it back as `base`")
     name: str
     starts_on: date
     weeks: int
@@ -162,3 +181,8 @@ class Schedule(ApiModel):
     slots: list[SlotOut] = Field(description="Template slots in force on or after `from`")
     days: list[DayOut] = Field(description="Days changed by hand, on or after `from`")
     run_plans: list[RunPlanOut] = Field(default=[], description="Every running plan")
+    template_version: datetime | None = Field(
+        None,
+        description="Changes with every template save; send it back as `base`. "
+        "None before the first one.",
+    )

@@ -8,7 +8,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
-import '../history/history.dart' show todayProvider;
+import '../dates.dart' show dayOf;
+import '../history/history.dart' show clockProvider, todayProvider;
 import '../sessions/session_repository.dart' show localStoreProvider;
 import 'plan.dart';
 import 'run_plan.dart';
@@ -137,14 +138,28 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
 
   /// Replace the weekly template from today. Returns why it couldn't be
   /// saved, or null.
-  Future<String?> saveTemplate(List<TemplateEntry> entries) async {
+  /// [base] is the template version it was edited from.
+  Future<String?> saveTemplate(
+    List<TemplateEntry> entries, {
+    String? base,
+  }) async {
+    final starting = _today;
     try {
-      await _api.put('/schedule/template', {
-        'starting': formatDate(ref.read(todayProvider)),
+      final saved = await _api.put('/schedule/template', {
+        'starting': formatDate(starting),
         'slots': [for (final e in entries) e.toJson()],
-      });
+        'base': ?base,
+      }) as Map<String, dynamic>;
+      // Show it, with its new version, before the refetch: if that fails,
+      // the next save from here still has the right base.
+      _adopt(
+        (s) => s.withTemplate(starting, [
+          for (final j in saved['slots'] as List)
+            Slot.fromJson(j as Map<String, dynamic>),
+        ], saved['template_version'] as String?),
+      );
     } on ApiException catch (e) {
-      return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
+      return _whyNotSaved(e, _editorStale);
     }
     try {
       await _fetchInTurn();
@@ -155,12 +170,20 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   }
 
   /// Save a running plan, applying from today. Returns why it couldn't be
-  /// saved, or null.
-  Future<String?> saveRunPlan(RunPlanDraft draft) async {
+  /// saved, or null. [fromEditor] is false for a change made on the Plan
+  /// tab, where there's no editor to leave if the plan changed elsewhere.
+  Future<String?> saveRunPlan(
+    RunPlanDraft draft, {
+    bool fromEditor = true,
+  }) async {
     try {
-      await _api.put('/schedule/run-plans/${draft.id}', draft.toJson());
+      final saved = await _api.put(
+        '/schedule/run-plans/${draft.id}',
+        draft.toJson(starting: _today),
+      ) as Map<String, dynamic>;
+      _adopt((s) => s.withRunPlan(RunPlan.fromJson(saved)));
     } on ApiException catch (e) {
-      return e.statusCode == 0 ? 'No signal: not saved.' : e.message;
+      return _whyNotSaved(e, fromEditor ? _editorStale : _tabStale);
     }
     try {
       await _fetchInTurn();
@@ -186,6 +209,36 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
   }
 
   Future<void> refresh() => _fetchInTurn();
+
+  /// The day now, read from the clock at save time rather than kept from
+  /// when an editor opened.
+  DateTime get _today => dayOf(ref.read(clockProvider)());
+
+  /// What a save returned, shown at once: the server's copy (while day
+  /// changes are saving) and what's on screen.
+  void _adopt(Schedule Function(Schedule) saved) {
+    final shown = state.value;
+    if (shown == null) return;
+    if (_confirmed case final c?) _confirmed = saved(c);
+    _show(saved(shown));
+  }
+
+  static const _editorStale =
+      'Not saved: this plan was changed elsewhere since you opened it. '
+      'Leave without saving and open it again to see the latest.';
+  static const _tabStale =
+      'Not saved: this plan was changed elsewhere. The latest is loading; '
+      'try again in a moment.';
+
+  String _whyNotSaved(ApiException e, String stale) {
+    if (e.statusCode == 0) return 'No signal: not saved.';
+    if (e.code == 'stale_version') {
+      // Fetch the latest, so trying again starts from it.
+      unawaited(_fetchInTurn().catchError((Object _) {}));
+      return stale;
+    }
+    return e.message;
+  }
 }
 
 /// The ended running plan whose "No running plan" notice was dismissed, on

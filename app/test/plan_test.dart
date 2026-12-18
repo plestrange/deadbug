@@ -112,6 +112,38 @@ void main() {
     });
   });
 
+  test('a template save, shown as the API stores it', () {
+    final dec7 = DateTime(2026, 12, 7);
+    final before = Schedule(
+      slots: [
+        slot('old', 0, const Planned.workout(legs)), // in force
+        slot(
+          'ended',
+          1,
+          const Planned.workout(hinge),
+          until: DateTime(2026, 11, 20),
+        ),
+        slot(
+          'later',
+          2,
+          const Planned.workout(hinge),
+          from: DateTime(2026, 12, 9),
+        ),
+      ],
+      days: const {},
+      templateVersion: 'v1',
+    );
+    final after = before.withTemplate(dec7, [
+      slot('new', 3, const Planned.workout(legs), from: dec7),
+    ], 'v2');
+    expect(after.templateVersion, 'v2');
+    // What was in force ends at the save; one that hadn't started is gone.
+    expect(
+      [for (final s in after.slots) (s.id, s.activeUntil)],
+      [('old', dec7), ('ended', DateTime(2026, 11, 20)), ('new', null)],
+    );
+  });
+
   group('what counts as done', () {
     test('a workout finished that day, any version', () {
       final day = planDay(

@@ -86,6 +86,7 @@ from deadbug_api.schemas.schedule import (
     SlotIn,
     SlotOut,
     TemplateIn,
+    TemplateOut,
 )
 from deadbug_api.schemas.sessions import (
     SessionBlockFields,
@@ -197,6 +198,7 @@ __all__ = [
     "TemplateBlock",
     "TemplateExercise",
     "TemplateIn",
+    "TemplateOut",
     "Weight",
     "WeightSettings",
     "WorkoutIn",

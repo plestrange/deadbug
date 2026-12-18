@@ -21,6 +21,9 @@ class TemplateScreen extends ConsumerStatefulWidget {
 class _TemplateScreenState extends ConsumerState<TemplateScreen> {
   /// What's being edited; null until the plan has loaded.
   List<TemplateEntry>? _entries;
+
+  /// The template version these entries were opened from.
+  String? _base;
   var _changed = false;
   var _saving = false;
 
@@ -64,7 +67,7 @@ class _TemplateScreenState extends ConsumerState<TemplateScreen> {
     setState(() => _saving = true);
     final error = await ref
         .read(scheduleProvider.notifier)
-        .saveTemplate(_entries!);
+        .saveTemplate(_entries!, base: _base);
     if (!mounted) return;
     setState(() => _saving = false);
     if (error != null) {
@@ -102,6 +105,7 @@ class _TemplateScreenState extends ConsumerState<TemplateScreen> {
     final today = ref.watch(todayProvider);
     if (_entries == null && schedule.hasValue) {
       _entries = currentTemplate(schedule.requireValue, today);
+      _base = schedule.requireValue.templateVersion;
     }
     final firstDay = MaterialLocalizations.of(context).firstDayOfWeekIndex;
     // 0 = Monday in the template; firstDayOfWeekIndex has 0 = Sunday.

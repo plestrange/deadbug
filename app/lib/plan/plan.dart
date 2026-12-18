@@ -191,6 +191,19 @@ class Slot {
     'active_until': activeUntil == null ? null : formatDate(activeUntil!),
   };
 
+  /// The same slot, ending by [day] at the latest.
+  Slot endingBy(DateTime day) =>
+      activeUntil != null && !activeUntil!.isAfter(day)
+      ? this
+      : Slot(
+          id: id,
+          weekday: weekday,
+          position: position,
+          planned: planned,
+          activeFrom: activeFrom,
+          activeUntil: day,
+        );
+
   bool appliesOn(DateTime day) =>
       day.weekday - 1 == weekday &&
       !day.isBefore(activeFrom) &&
@@ -338,10 +351,12 @@ class RunPlan {
     required this.startsOn,
     required this.weeks,
     required this.items,
+    this.version,
   });
 
   factory RunPlan.fromJson(Map<String, dynamic> json) => RunPlan(
     id: json['id'] as String,
+    version: json['version'] as String?,
     name: json['name'] as String,
     startsOn: parseDate(json['starts_on'] as String),
     weeks: json['weeks'] as int,
@@ -352,6 +367,10 @@ class RunPlan {
   );
 
   final String id;
+
+  /// Changes with every save; sent back as the base of the next, so a save
+  /// from an out-of-date copy is refused. Null from an API before versions.
+  final String? version;
   final String name;
 
   /// A Sunday.
@@ -399,6 +418,7 @@ class RunPlan {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    'version': ?version,
     'name': name,
     'starts_on': formatDate(startsOn),
     'weeks': weeks,
@@ -413,6 +433,7 @@ class Schedule {
     required this.slots,
     required Map<DateTime, List<PlanItem>> days,
     List<RunPlan> runPlans = const [],
+    this.templateVersion,
   }) : days = Map.unmodifiable(days),
        runPlans = List<RunPlan>.unmodifiable(
          <RunPlan>[...runPlans]
@@ -435,7 +456,11 @@ class Schedule {
       for (final p in json['run_plans'] as List? ?? const [])
         RunPlan.fromJson(p as Map<String, dynamic>),
     ],
+    templateVersion: json['template_version'] as String?,
   );
+
+  /// Changes with every template save; sent back as the base of the next.
+  final String? templateVersion;
 
   static final empty = Schedule(slots: const [], days: const {});
 
@@ -453,6 +478,33 @@ class Schedule {
 
   RunPlan? runPlan(String id) => runPlans.where((p) => p.id == id).firstOrNull;
 
+  /// With [plan] as a save returned it, in place of the one with its id.
+  Schedule withRunPlan(RunPlan plan) => Schedule(
+    slots: slots,
+    days: days,
+    runPlans: [
+      for (final p in runPlans)
+        if (p.id != plan.id) p,
+      plan,
+    ],
+    templateVersion: templateVersion,
+  );
+
+  /// With the template saved from [starting] on, as the save returned it:
+  /// what applied before [starting] ends there, and [saved] (the slots in
+  /// force from then on) follows. Mirrors the API's save.
+  Schedule withTemplate(DateTime starting, List<Slot> saved, String? version) =>
+      Schedule(
+        slots: [
+          for (final s in slots)
+            if (s.activeFrom.isBefore(starting)) s.endingBy(starting),
+          ...saved,
+        ],
+        days: days,
+        runPlans: runPlans,
+        templateVersion: version,
+      );
+
   /// As the API sends it, for the phone's copy.
   Map<String, dynamic> toJson() => {
     'slots': [for (final s in slots) s.toJson()],
@@ -464,6 +516,7 @@ class Schedule {
         },
     ],
     'run_plans': [for (final p in runPlans) p.toJson()],
+    'template_version': ?templateVersion,
   };
 
   final List<Slot> slots;
