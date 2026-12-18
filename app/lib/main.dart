@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import 'account_scope.dart';
 import 'activities/health_connect.dart';
 import 'api/api_client.dart';
 import 'auth/auth.dart';
@@ -16,6 +17,7 @@ import 'history/history.dart' show checkToday, historyProvider;
 import 'messenger.dart';
 import 'plan/reminders.dart' show refreshReminders;
 import 'router.dart';
+import 'sessions/local_store.dart';
 import 'sessions/session_repository.dart';
 import 'theme.dart';
 import 'theme_mode.dart';
@@ -28,13 +30,30 @@ Future<void> main() async {
   errorLog.opened();
   initKeepAlive();
   await initAuth();
-  final themeMode = await loadThemeMode();
+  final account = signedInAccount;
+  if (account != null) await LocalStore().useAccount(account);
+  var themeMode = await loadThemeMode();
+  // Once, not per account: the router outlives each account's app.
+  watchRoute(
+    errorLog,
+    router.routerDelegate,
+    () => router.routerDelegate.currentConfiguration.uri.toString(),
+  );
   runApp(
-    ProviderScope(
-      overrides: [
-        themeModeProvider.overrideWith(() => ThemeModeSetting(themeMode)),
-      ],
-      child: const DeadBugApp(),
+    AccountScope(
+      loaded: account,
+      account: () => signedInAccount,
+      changes: authChanges,
+      prepare: (account) async {
+        await LocalStore().useAccount(account);
+        themeMode = await loadThemeMode(); // as changed since it opened
+      },
+      builder: () => ProviderScope(
+        overrides: [
+          themeModeProvider.overrideWith(() => ThemeModeSetting(themeMode)),
+        ],
+        child: const DeadBugApp(),
+      ),
     ),
   );
 }
@@ -118,11 +137,6 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
   void initState() {
     super.initState();
     _lifecycle; // start listening
-    watchRoute(
-      errorLog,
-      router.routerDelegate,
-      () => router.routerDelegate.currentConfiguration.uri.toString(),
-    );
     _heartbeat = errorLog.heartbeat();
     _uploads = uploadErrorsEvery(() => ref.read(apiClientProvider), errorLog);
     final hc = ref.read(healthConnectProvider);

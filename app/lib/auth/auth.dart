@@ -31,6 +31,11 @@ Future<void> initAuth({bool background = false}) async {
 bool get signedIn =>
     !Config.usesFirebase || FirebaseAuth.instance.currentUser != null;
 
+/// Whose data this device holds while signed in: Firebase's id for the account, or "dev"
+/// with the dev key; null when no one is signed in.
+String? get signedInAccount =>
+    Config.usesFirebase ? FirebaseAuth.instance.currentUser?.uid : 'dev';
+
 /// The signed-in Google account's email, if signed in with Firebase.
 String? get signedInEmail =>
     Config.usesFirebase ? FirebaseAuth.instance.currentUser?.email : null;

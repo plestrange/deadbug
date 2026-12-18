@@ -184,6 +184,84 @@ class LocalStore {
     await _prefs.setString(_deviceIdKey, made);
     return made;
   }
+
+  // Whose data this is
+
+  static const _ownerKey = 'local_owner';
+  static const _asidePrefix = 'aside:';
+
+  /// An account's own record of its workouts: kept aside for it while someone
+  /// else is signed in, since some may not have uploaded yet.
+  static bool _isAccountData(String key) =>
+      key.startsWith(_sessionPrefix) ||
+      key.startsWith(_syncedPrefix) ||
+      key.startsWith(_pendingSavePrefix) ||
+      const {_outboxKey, _revisionsKey, _knownUnsentKey}.contains(key);
+
+  /// Copies of an account's things from the server, and settings tied to its
+  /// exercises and folders: cleared on a switch, and fetched again.
+  static bool _isAccountCopy(String key) =>
+      key.startsWith(_templatePrefix) ||
+      key.startsWith('folded_folders_') ||
+      const {
+        _workoutsKey,
+        _exercisesKey,
+        _scheduleKey,
+        _bandsKey,
+        _historyKey,
+        _noRunPlanDismissedKey,
+        'weight_unit',
+        'distance_unit',
+        'weight_settings',
+        'bars_by_exercise',
+      }.contains(key);
+
+  /// Make this device's data [account]'s, before anything reads it.
+  ///
+  /// The first account to sign in owns what's here already. When another one
+  /// signs in, the last one's workouts (unsent ones included) are kept aside
+  /// under its id, its copies from the server are cleared, and anything kept
+  /// aside for [account] earlier comes back, to upload now. Device settings
+  /// (the theme, the reminder, the Error log, this device's id) stay.
+  ///
+  /// Each step can be repeated, so a crash part way is finished next time:
+  /// the owner changes only once the last account's data is put away, and
+  /// putting [account]'s back runs every time.
+  Future<void> useAccount(String account) async {
+    final owner = await _prefs.getString(_ownerKey);
+    if (owner != null && owner != account) {
+      final all = await _prefs.getAll();
+      for (final MapEntry(:key, :value) in all.entries) {
+        if (_isAccountData(key)) {
+          await _set('$_asidePrefix$owner:$key', value);
+          await _prefs.remove(key);
+        }
+      }
+      final copies = {
+        for (final key in all.keys)
+          if (_isAccountCopy(key)) key,
+      };
+      if (copies.isNotEmpty) await _prefs.clear(allowList: copies);
+    }
+    if (owner != account) await _prefs.setString(_ownerKey, account);
+    final mine = '$_asidePrefix$account:';
+    final aside = await _prefs.getAll();
+    for (final MapEntry(:key, :value) in aside.entries) {
+      if (key.startsWith(mine)) {
+        await _set(key.substring(mine.length), value);
+        await _prefs.remove(key);
+      }
+    }
+  }
+
+  Future<void> _set(String key, Object? value) => switch (value) {
+    final String v => _prefs.setString(key, v),
+    final bool v => _prefs.setBool(key, v),
+    final int v => _prefs.setInt(key, v),
+    final double v => _prefs.setDouble(key, v),
+    final List<String> v => _prefs.setStringList(key, v),
+    _ => Future.value(),
+  };
 }
 
 String newDeviceId() {
