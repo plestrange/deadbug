@@ -30,7 +30,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(ImportNotifications.ROUTE)?.let { route = it }
+        intent.getStringExtra(ImportNotifications.ROUTE)?.let {
+            route = it
+            // The app may already be on screen (tapped from the shade), with no resume
+            // to make Dart look: tell it to take the route now.
+            if (::channel.isInitialized) channel.tell("routeTapped")
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

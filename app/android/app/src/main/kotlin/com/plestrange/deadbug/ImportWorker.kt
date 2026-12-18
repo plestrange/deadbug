@@ -39,6 +39,8 @@ class ImportWorker(context: Context, params: WorkerParameters) :
             loader.ensureInitializationComplete(applicationContext, null)
             FlutterEngine(applicationContext).also { engine ->
                 HealthConnectChannel(applicationContext, scope).register(engine)
+                // To hand over the latest plan for the morning reminder.
+                PlanReminders.register(applicationContext, engine)
                 MethodChannel(engine.dartExecutor.binaryMessenger, "deadbug/background")
                     .setMethodCallHandler { _, result ->
                         result.success(null)

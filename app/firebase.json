@@ -5,7 +5,7 @@
     "rewrites": [{ "source": "**", "destination": "/index.html" }],
     "headers": [
       {
-        "source": "**/*.@(html|js|json|wasm|otf|ttf)",
+        "source": "**/*.@(html|js|json|wasm|otf|ttf|bin|frag)",
         "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
       }
     ]

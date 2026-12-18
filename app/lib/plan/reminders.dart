@@ -98,15 +98,32 @@ final reminderSyncProvider = Provider<void>((ref) {
   final today = ref.watch(todayProvider);
   final unit = ref.watch(distanceUnitProvider).value ?? 'km';
   if (!time.hasValue || (time.value != null && schedule == null)) return;
-  final t = time.value;
   unawaited(
-    _channel
-        .invokeMethod('setReminders', {
-          'minute': t == null ? null : t.hour * 60 + t.minute,
-          'days': t == null || schedule == null
-              ? <String, String>{}
-              : reminderTexts(schedule, today, unit),
-        })
-        .catchError((_) => null),
+    _sendReminders(time.value, schedule, today, unit).catchError((_) => null),
   );
 });
+
+Future<void> _sendReminders(
+  TimeOfDay? t,
+  Schedule? schedule,
+  DateTime today,
+  String unit,
+) => _channel.invokeMethod('setReminders', {
+  'minute': t == null ? null : t.hour * 60 + t.minute,
+  'days': t == null || schedule == null
+      ? <String, String>{}
+      : reminderTexts(schedule, today, unit),
+});
+
+/// From the 15-minute background job, with the app closed: hand Android the
+/// plan as the API has it now, so the morning reminder shows changes made on
+/// another device. Nothing to do with the reminder off.
+Future<void> refreshReminders(ProviderContainer c) async {
+  final t = await c.read(reminderTimeProvider.future);
+  if (t == null) return;
+  await c.read(scheduleProvider.future); // the phone's copy first
+  await c.read(scheduleProvider.notifier).refresh(); // then the API's
+  final schedule = c.read(scheduleProvider).value;
+  final unit = await c.read(distanceUnitProvider.future);
+  await _sendReminders(t, schedule, c.read(todayProvider), unit);
+}

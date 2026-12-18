@@ -124,7 +124,10 @@ object PlanReminders {
     }
 }
 
-/** The alarm going off, or the phone restarting (alarms don't survive that). */
+/**
+ * The alarm going off, the phone restarting (alarms don't survive that), or the time or
+ * time zone changing (the alarm is for a moment, not a local time).
+ */
 class PlanReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == PlanReminders.ACTION) PlanReminders.post(context)

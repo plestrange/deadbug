@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import 'activities/health_connect.dart';
 import 'api/api_client.dart';
@@ -12,11 +14,13 @@ import 'errors/error_log.dart';
 import 'errors/error_upload.dart';
 import 'history/history.dart' show checkToday, historyProvider;
 import 'messenger.dart';
+import 'plan/reminders.dart' show refreshReminders;
 import 'router.dart';
 import 'sessions/session_repository.dart';
 import 'theme.dart';
 import 'theme_mode.dart';
 import 'timer/keep_alive.dart';
+import 'web/update_check.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +51,14 @@ Future<void> backgroundImport() async {
       ApiClient(idToken: Config.usesFirebase ? idToken : null),
       const HealthConnect(),
     ),
+    reminders: () async {
+      final container = ProviderContainer();
+      try {
+        await refreshReminders(container);
+      } finally {
+        container.dispose();
+      }
+    },
     done: () => const MethodChannel('deadbug/background').invokeMethod('done'),
   );
 }
@@ -68,8 +80,31 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
       });
       _import();
       uploadErrors(ref.read(apiClientProvider), errorLog);
+      _checkForUpdate();
     },
   );
+
+  /// The newer build already offered, so it's offered once.
+  String? _offeredBuild;
+
+  /// On the web, a tab left open: offer to reload once a newer build is out.
+  Future<void> _checkForUpdate() async {
+    if (!kIsWeb) return;
+    final client = http.Client();
+    final build = await newerBuild(
+      client,
+      Config.appBuild,
+    ).whenComplete(client.close);
+    if (build == null || build == _offeredBuild || !mounted) return;
+    _offeredBuild = build;
+    appMessenger.currentState?.showSnackBar(
+      const SnackBar(
+        content: Text('A new version of Dead Bug is ready.'),
+        duration: Duration(days: 1),
+        action: SnackBarAction(label: 'Reload', onPressed: reloadPage),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -82,6 +117,13 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
     );
     _heartbeat = errorLog.heartbeat();
     _uploads = uploadErrorsEvery(() => ref.read(apiClientProvider), errorLog);
+    final hc = ref.read(healthConnectProvider);
+    hc.onRouteTapped(
+      () => followNotification(
+        hc,
+        router.go,
+      ).catchError((Object e) => debugPrint('Health Connect unavailable: $e')),
+    );
     _import();
   }
 

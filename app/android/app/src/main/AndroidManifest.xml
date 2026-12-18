@@ -7,7 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <!-- The morning plan reminder sets its alarm again after a restart. -->
+    <!-- The morning plan reminder sets its alarm again after a restart, and
+         after the time or time zone changes. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Importing runs and rides that Garmin Connect writes to Health Connect. -->
     <uses-permission android:name="android.permission.health.READ_EXERCISE"/>
@@ -75,6 +76,10 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <!-- Travelling: the alarm is for a moment, so set it again for
+                     the new local time. -->
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="com.plestrange.deadbug.PLAN_REMINDER"/>
             </intent-filter>
         </receiver>

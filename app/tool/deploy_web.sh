@@ -11,4 +11,11 @@ project=${GCP_PROJECT:-$(terraform -chdir=../infra output -raw image_repository 
 
 flutter build web --release --dart-define-from-file=prod.json \
   --dart-define=APP_BUILD="${APP_BUILD:-}" --output build/web-prod
+# A tab left open compares this with its own build and offers to reload
+# (lib/web/update_check.dart). Only CI builds have a number to compare.
+if [[ -n "${APP_BUILD:-}" ]]; then
+  printf '{"build": "%s"}\n' "$APP_BUILD" > build/web-prod/build.json
+else
+  rm -f build/web-prod/build.json # not one left from an earlier build
+fi
 firebase deploy --only hosting --project "$project"
