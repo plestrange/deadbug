@@ -358,10 +358,19 @@ def test_a_hold_exercise_merged_into_the_plain_one(client: TestClient, db: DbSes
     folded into the plain one by setting merged_into_id. It leaves the list, and its sets,
     even ones a phone still uploads under the old id, are the plain one's held line.
 
-    The merge (merge_holds.py, removed after it ran) also moved rows. To undo it: the plain
-    exercise's block entries and session exercises with tracks_duration came from the hold
-    one, which had none of its own before; point them back, restore their resistance
-    (bodyweight), and clear merged_into_id. Notes were joined onto the plain one's."""
+    The merge (merge_holds.py, removed after it ran; see git history) also changed rows.
+    Undoing it means reversing each change, and only for rows from before the merge (the
+    hold exercise's own workouts ran Dec 10-12, 2026): later held Bird dog sets belong to
+    Bird dog.
+    - Block entries and session exercises: all of the hold exercise's were moved to the
+      plain one, with resistance cleared (it was bodyweight). They're the plain one's rows
+      with tracks_duration from before the merge; it had none of its own.
+    - Set logs under those session exercises: resistance cleared.
+    - Rep maxes: moved to the plain exercise.
+    - Notes: the hold's note was moved whole if the plain one had none, or else added to
+      the end of the plain one's note (and the hold's soft-deleted).
+    - The hold exercise: merged_into_id set, default_resistance bodyweight.
+    """
     me = user(db, settings.dev_user_id)
     plain = custom_exercise(db, me, "Bird dog")
     hold = custom_exercise(db, me, "Bird dog (hold)")
