@@ -80,7 +80,7 @@ String weekRange(DateTime first) {
 
 /// e.g. "today", "yesterday", "Monday", or "Mon 23 Nov" over a week ago.
 String relativeDay(DateTime day, DateTime today) {
-  final n = today.difference(day).inDays;
+  final n = daysBetween(day, today);
   return switch (n) {
     0 => 'today',
     1 => 'yesterday',
