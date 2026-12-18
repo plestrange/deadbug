@@ -351,3 +351,33 @@ def test_one_exercises_detail_splits_too(client: TestClient, ex: dict[str, Exerc
     workout(client, 1, (clamshell, [{"reps": 3, "duration_s": 10}]))
     detail = client.get(f"/progress/{clamshell.id}").json()
     assert sorted(len(line["points"][0]["sets"]) for line in detail["lines"]) == [1, 1]
+
+
+def test_a_hold_exercise_merged_into_the_plain_one(client: TestClient, db: DbSession) -> None:
+    """Production since the Bird dog merge (Dec 2026): an own "with a hold" exercise was
+    folded into the plain one by setting merged_into_id. It leaves the list, and its sets,
+    even ones a phone still uploads under the old id, are the plain one's held line.
+
+    The merge (merge_holds.py, removed after it ran) also moved rows. To undo it: the plain
+    exercise's block entries and session exercises with tracks_duration came from the hold
+    one, which had none of its own before; point them back, restore their resistance
+    (bodyweight), and clear merged_into_id. Notes were joined onto the plain one's."""
+    me = user(db, settings.dev_user_id)
+    plain = custom_exercise(db, me, "Bird dog")
+    hold = custom_exercise(db, me, "Bird dog (hold)")
+    hold.tracks_reps, hold.tracks_duration = False, True
+    # As it was: bodyweight, which a merged exercise must name.
+    hold.resistances, hold.default_resistance = ["bodyweight"], "bodyweight"
+    db.flush()
+    workout(client, 0, (plain, [{"reps": 12}]))
+    workout(client, 1, (plain, [{"reps": 3, "duration_s": 10}]))
+    hold.merged_into_id = plain.id
+    db.flush()
+    workout(client, 2, (hold, [{"reps": 3, "duration_s": 12}]))  # a phone with the old id
+
+    assert "Bird dog (hold)" not in [e["name"] for e in client.get("/exercises").json()]
+    progress = {p["name"]: p for p in client.get("/progress").json()}
+    assert "Bird dog (hold)" not in progress
+    lines = {line["held"]: line for line in progress["Bird dog"]["lines"]}
+    assert (lines[False]["measure"], values(lines[False])) == ("reps", [12])
+    assert (lines[True]["measure"], values(lines[True])) == ("duration", [10, 12])
