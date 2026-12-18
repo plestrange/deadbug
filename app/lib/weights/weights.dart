@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/exercise.dart';
 import '../providers.dart';
+import '../sessions/session_repository.dart';
+import '../storage_keys.dart';
 
 /// Everything in lb. Saved on your account.
 class WeightSettings {
@@ -208,8 +210,6 @@ String plainNumber(double n) => n == n.roundToDouble()
     ? '${n.round()}'
     : n.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
 
-const _settingsKey = 'weight_settings';
-
 /// Your account's, as this phone remembers it until the account has loaded.
 final weightSettingsProvider = FutureProvider<WeightSettings>((ref) async {
   final me = ref.watch(meProvider).value;
@@ -218,9 +218,11 @@ final weightSettingsProvider = FutureProvider<WeightSettings>((ref) async {
   try {
     final prefs = SharedPreferencesAsync();
     if (json != null) {
-      await prefs.setString(_settingsKey, jsonEncode(json));
+      await ref
+          .read(localStoreProvider)
+          .saveSetting(weightSettingsKey, jsonEncode(json));
     } else if (me == null) {
-      final saved = await prefs.getString(_settingsKey);
+      final saved = await prefs.getString(weightSettingsKey);
       if (saved != null) json = jsonDecode(saved) as Map<String, dynamic>?;
     }
   } catch (_) {
@@ -235,8 +237,6 @@ final barsProvider = NotifierProvider<ChosenBars, Map<String, double>>(
 );
 
 class ChosenBars extends Notifier<Map<String, double>> {
-  static const _key = 'bars_by_exercise';
-
   @override
   Map<String, double> build() {
     _load();
@@ -245,7 +245,7 @@ class ChosenBars extends Notifier<Map<String, double>> {
 
   Future<void> _load() async {
     try {
-      final saved = await SharedPreferencesAsync().getString(_key);
+      final saved = await SharedPreferencesAsync().getString(barsByExerciseKey);
       if (saved == null || !ref.mounted) return;
       state = {
         for (final MapEntry(:key, :value)
@@ -261,7 +261,9 @@ class ChosenBars extends Notifier<Map<String, double>> {
   Future<void> choose(String exerciseId, double bar) async {
     state = {...state, exerciseId: bar};
     try {
-      await SharedPreferencesAsync().setString(_key, jsonEncode(state));
+      await ref
+          .read(localStoreProvider)
+          .saveSetting(barsByExerciseKey, jsonEncode(state));
     } catch (_) {
       // Still right until the app closes.
     }

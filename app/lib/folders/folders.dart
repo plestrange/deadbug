@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
 import '../models/folder.dart';
 import '../providers.dart';
+import '../storage_keys.dart';
 
 final foldersProvider = FutureProvider<List<Folder>>((ref) async {
   final json = await ref.watch(apiClientProvider).get('/folders') as List;
@@ -229,7 +230,7 @@ class _FolderSectionsState<T> extends ConsumerState<FolderSections<T>> {
   bool _isFolded(String id) => id != _open && _folded.contains(id);
 
   SharedPreferencesAsync get _prefs => widget.prefs ?? SharedPreferencesAsync();
-  String get _key => 'folded_folders_${widget.list}';
+  String get _key => '$foldedFoldersPrefix${widget.list}';
 
   @override
   void initState() {

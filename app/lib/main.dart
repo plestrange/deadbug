@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import 'account_scope.dart';
 import 'activities/health_connect.dart';
 import 'api/api_client.dart';
 import 'auth/auth.dart';
@@ -16,6 +17,7 @@ import 'history/history.dart' show checkToday, historyProvider;
 import 'messenger.dart';
 import 'plan/reminders.dart' show refreshReminders;
 import 'router.dart';
+import 'sessions/local_store.dart';
 import 'sessions/session_repository.dart';
 import 'theme.dart';
 import 'theme_mode.dart';
@@ -28,14 +30,64 @@ Future<void> main() async {
   errorLog.opened();
   initKeepAlive();
   await initAuth();
-  final themeMode = await loadThemeMode();
+  var account = signedInAccount;
+  if (account != null) {
+    try {
+      await LocalStore().useAccount(account);
+    } catch (e, s) {
+      await _switchFailed(account, e, s);
+      account = null;
+    }
+  }
+  var themeMode = await loadThemeMode();
+  // Once, not per account: the router outlives each account's app.
+  watchRoute(
+    errorLog,
+    router.routerDelegate,
+    () => router.routerDelegate.currentConfiguration.uri.toString(),
+  );
   runApp(
-    ProviderScope(
-      overrides: [
-        themeModeProvider.overrideWith(() => ThemeModeSetting(themeMode)),
-      ],
-      child: const DeadBugApp(),
+    AccountScope(
+      loaded: account,
+      account: () => signedInAccount,
+      changes: authChanges,
+      prepare: (account) async {
+        await repositoriesClosed();
+        await LocalStore().useAccount(account);
+        themeMode = await loadThemeMode(); // as changed since it opened
+      },
+      failed: _switchFailed,
+      builder: (account) => ProviderScope(
+        overrides: [
+          accountProvider.overrideWithValue(account),
+          themeModeProvider.overrideWith(() => ThemeModeSetting(themeMode)),
+        ],
+        child: const DeadBugApp(),
+      ),
     ),
+  );
+}
+
+/// This device's data couldn't be made [account]'s: sign it out rather than
+/// show it another account's, and say why in the Error log.
+Future<void> _switchFailed(
+  String account,
+  Object error,
+  StackTrace stack,
+) async {
+  await errorLog.record(
+    'async',
+    'Switching this device to another account failed: $error',
+    stack,
+  );
+  if (Config.usesFirebase) {
+    try {
+      await signOut();
+    } catch (_) {}
+  }
+  showWhenReady(
+    "Couldn't switch this device to that account, so it's signed out. "
+    'Try signing in again.',
   );
 }
 
@@ -118,11 +170,6 @@ class _DeadBugAppState extends ConsumerState<DeadBugApp> {
   void initState() {
     super.initState();
     _lifecycle; // start listening
-    watchRoute(
-      errorLog,
-      router.routerDelegate,
-      () => router.routerDelegate.currentConfiguration.uri.toString(),
-    );
     _heartbeat = errorLog.heartbeat();
     _uploads = uploadErrorsEvery(() => ref.read(apiClientProvider), errorLog);
     final hc = ref.read(healthConnectProvider);

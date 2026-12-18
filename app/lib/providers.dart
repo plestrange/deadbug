@@ -6,7 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api/api_client.dart';
 import 'models/exercise.dart';
 import 'models/workout.dart';
+import 'sessions/local_store.dart';
 import 'sessions/session_repository.dart';
+import 'storage_keys.dart';
+
+export 'storage_keys.dart' show distanceUnitKey;
 
 /// The copy saved on the phone straight away, if there is one, then [fetch]'s
 /// once the API answers. If it can't be reached the saved copy stays.
@@ -196,6 +200,7 @@ final meProvider = FutureProvider<Map<String, dynamic>>((ref) async {
 /// A unit from your account, or as this phone remembers it until the account
 /// has loaded.
 Future<String> _unit(
+  LocalStore store,
   Map<String, dynamic>? me,
   String key,
   String Function(Map<String, dynamic> me) read, {
@@ -205,31 +210,29 @@ Future<String> _unit(
   try {
     final prefs = SharedPreferencesAsync();
     saved = await prefs.getString(key);
-    if (me != null && saved != read(me)) await prefs.setString(key, read(me));
+    if (me != null && saved != read(me)) await store.saveSetting(key, read(me));
   } catch (_) {
     // Not remembered; still right once the account loads.
   }
   return me != null ? read(me) : saved ?? unknown;
 }
 
-const _weightUnitKey = 'weight_unit';
-
 /// The unit you see weights in: your account's choice, remembered on this
 /// device so it's right before the account loads. Pounds until it's known.
 final weightUnitProvider = FutureProvider<String>(
   (ref) => _unit(
+    ref.read(localStoreProvider),
     ref.watch(meProvider).value,
-    _weightUnitKey,
+    weightUnitKey,
     (me) => me['default_weight_unit'] as String? ?? 'lb',
     unknown: 'lb',
   ),
 );
 
-const distanceUnitKey = 'distance_unit';
-
 /// The unit you see distances in, "mi" or "km": like [weightUnitProvider].
 final distanceUnitProvider = FutureProvider<String>(
   (ref) => _unit(
+    ref.read(localStoreProvider),
     ref.watch(meProvider).value,
     distanceUnitKey,
     (me) => me['default_distance_unit'] == 'mi' ? 'mi' : 'km',

@@ -65,10 +65,31 @@ class SessionRepository {
   Future<void>? _syncing;
   bool _syncAgain = false;
   Future<void> _turn = Future.value();
+  var _closing = false;
+  var _closed = false;
+
+  /// Stop for good, before another account's data takes this one's place: no
+  /// new uploads, and once what's running has finished (writing to this
+  /// account's keys, while they're still its), nothing more is written.
+  Future<void> close() async {
+    _closing = true;
+    Future<void>? seen;
+    while (_syncing != null || !identical(seen, _turn)) {
+      seen = _turn;
+      await _syncing?.catchError((_) {});
+      await seen;
+    }
+    _closed = true;
+  }
 
   /// Run [body] one caller at a time, so a save during an upload or a pull
   /// can't be lost between another caller's read and write.
   Future<void> _locked(Future<void> Function() body) {
+    if (_closed) {
+      return Future.error(
+        StateError('Not saved: the account it belonged to has signed out.'),
+      );
+    }
     final turn = _turn.then((_) => body());
     _turn = turn.catchError((_) {});
     return turn;
@@ -413,6 +434,7 @@ class SessionRepository {
   /// upload is already running, this waits for it and then for one more pass,
   /// so everything saved before the call has been tried when it returns.
   Future<void> sync() {
+    if (_closing) return Future.value();
     if (_syncing != null) {
       _syncAgain = true;
       return _syncing!;
@@ -430,6 +452,9 @@ class SessionRepository {
   Future<void> _upload() async {
     for (final MapEntry(key: id, value: entry)
         in (await _store.outbox()).entries) {
+      if (_closing) return;
+      // Another tab switched this device to someone else: not ours to send.
+      if (!await _store.isOwn()) return;
       if (entry.error != null) continue; // refused; wait for the next change
       final json = await _store.session(id);
       if (json == null) {
@@ -684,7 +709,10 @@ class SessionRepository {
       (e.statusCode == 404 && e.message == 'Workout not found');
 }
 
-final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());
+/// Writes only while the device's data is still this app's account's.
+final localStoreProvider = Provider<LocalStore>(
+  (ref) => LocalStore(null, ref.watch(accountProvider)),
+);
 
 /// Running and paused sessions on this device, the one last worked on first.
 /// Shows this device's copies straight away, then picks up any started or
@@ -723,6 +751,19 @@ final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
     const Duration(seconds: 30),
     (_) => repository.sync(),
   );
-  ref.onDispose(timer.cancel);
+  ref.onDispose(() {
+    timer.cancel();
+    _beingClosed.add(repository.close());
+  });
   return repository;
 });
+
+/// Repositories of apps taken down, still finishing what they'd started.
+final _beingClosed = <Future<void>>[];
+
+/// Wait until every repository of an app taken down has stopped writing.
+Future<void> repositoriesClosed() async {
+  while (_beingClosed.isNotEmpty) {
+    await _beingClosed.removeLast();
+  }
+}

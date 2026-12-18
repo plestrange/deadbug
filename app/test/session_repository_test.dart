@@ -371,6 +371,49 @@ void main() {
     expect(await repo.pending(), isEmpty);
   });
 
+  test(
+    'closing waits for a running upload, then nothing more is written',
+    () async {
+      final session = await repo.start('w1', now: DateTime.utc(2026));
+      await repo.sync();
+      server.holdUploads = Completer();
+      server.uploadArrived = Completer();
+      logRound(session, 1);
+      await repo.save(session); // upload starts...
+      await server.uploadArrived.future; // ...and is held
+
+      var closed = false;
+      final closing = repo.close().then((_) => closed = true);
+      await pumpEventQueue();
+      expect(closed, isFalse, reason: 'still uploading');
+      server.holdUploads!.complete();
+      await closing;
+
+      // The upload finished under this account's keys, before close returned.
+      expect(await store.outbox(), isEmpty);
+      logRound(session, 2);
+      await expectLater(repo.save(session), throwsStateError);
+      final puts = server.putsTo.length;
+      await repo.sync();
+      expect(server.putsTo, hasLength(puts));
+    },
+  );
+
+  test("nothing is sent once the device's data is another account's", () async {
+    final prefs = SharedPreferencesAsync();
+    final aRepo = SessionRepository(server.api, LocalStore(prefs, 'a'));
+    final session = await aRepo.start('w1');
+    await aRepo.sync();
+    final sent = server.putsTo.length;
+    server.online = false;
+    logRound(session, 1);
+    await aRepo.save(session); // queued, not sent
+    server.online = true;
+    await prefs.setString('local_owner', 'b'); // another tab switched
+    await aRepo.sync();
+    expect(server.putsTo, hasLength(sent));
+  });
+
   test('one sync uploads changes saved while an upload was running', () async {
     final session = await repo.start('w1'); // starts an upload
     logRound(session, 1);

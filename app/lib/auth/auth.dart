@@ -31,6 +31,11 @@ Future<void> initAuth({bool background = false}) async {
 bool get signedIn =>
     !Config.usesFirebase || FirebaseAuth.instance.currentUser != null;
 
+/// Whose data this device holds while signed in: Firebase's id for the account, or "dev"
+/// with the dev key; null when no one is signed in.
+String? get signedInAccount =>
+    Config.usesFirebase ? FirebaseAuth.instance.currentUser?.uid : 'dev';
+
 /// The signed-in Google account's email, if signed in with Firebase.
 String? get signedInEmail =>
     Config.usesFirebase ? FirebaseAuth.instance.currentUser?.email : null;
@@ -75,6 +80,14 @@ Future<void> signOut() async {
   signIns.signingOut();
   await FirebaseAuth.instance.signOut();
   if (!kIsWeb) await GoogleSignIn.instance.signOut();
+}
+
+/// [account]'s ID token, or null if someone else (or no one) is signed in now,
+/// so an app still finishing for one account never sends with the next one's.
+Future<String?> idTokenFor(String? account) async {
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null || user.uid != account) return null;
+  return user.getIdToken();
 }
 
 /// A fresh ID token for the API (Firebase renews it when it's near expiry), or null.

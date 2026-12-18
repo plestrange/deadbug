@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../auth/auth.dart' as auth;
 import '../config.dart';
+import '../sessions/local_store.dart';
 
 /// An error response from the API, with the message to show the user.
 class ApiException implements Exception {
@@ -161,6 +162,17 @@ class ApiClient {
   }
 }
 
-final apiClientProvider = Provider<ApiClient>(
-  (ref) => ApiClient(idToken: Config.usesFirebase ? auth.idToken : null),
-);
+/// Whose app this is: AccountScope gives each account's app its own.
+final accountProvider = Provider<String?>((ref) => auth.signedInAccount);
+
+/// Requests go with the sign-in of [accountProvider]'s account only, and only
+/// while this device's data is still its: another tab may have switched it.
+final apiClientProvider = Provider<ApiClient>((ref) {
+  final account = ref.watch(accountProvider);
+  final store = LocalStore(null, account);
+  return ApiClient(
+    idToken: Config.usesFirebase
+        ? () async => await store.isOwn() ? auth.idTokenFor(account) : null
+        : null,
+  );
+});
