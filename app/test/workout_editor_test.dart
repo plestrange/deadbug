@@ -65,6 +65,13 @@ class FakeApi {
           409,
         );
       }
+      if (request.method == 'GET' && request.url.path == '/workouts/w2') {
+        return http.Response(jsonEncode(_evening), 200);
+      }
+      if (request.method == 'PUT' && request.url.path == '/workouts/w2') {
+        saved.add(jsonDecode(request.body) as Map<String, dynamic>);
+        return http.Response(jsonEncode({..._evening, 'id': 'w3'}), 200);
+      }
       if (request.method == 'POST' && request.url.path == '/workouts') {
         saved.add(jsonDecode(request.body) as Map<String, dynamic>);
         return http.Response(jsonEncode({'id': 'new-id'}), 201);
@@ -72,6 +79,43 @@ class FakeApi {
       return http.Response('{"detail": "unexpected ${request.url}"}', 500);
     }),
   );
+
+  /// w2: one block, which Morning PT uses too.
+  static const _evening = {
+    'id': 'w2',
+    'name': 'Evening',
+    'notes': null,
+    'folder': null,
+    'blocks': [
+      {
+        'rounds_override': null,
+        'rest_after_block_s_override': null,
+        'block': {
+          'id': 'b1',
+          'name': 'Core',
+          'flow': 'circuit',
+          'rounds': 2,
+          'folder': null,
+          'used_in': [
+            {'id': 'w2', 'name': 'Evening'},
+            {'id': 'w1', 'name': 'Morning PT'},
+          ],
+          'exercises': [
+            {
+              'exercise_id': 'e1',
+              'exercise_name': 'Dead bug',
+              'sides': 'alternating',
+              'tracks_reps': true,
+              'tracks_duration': false,
+              'tracks_weight': false,
+              'tracks_distance': false,
+              'target_reps': 10,
+            },
+          ],
+        },
+      },
+    ],
+  };
 
   static const _deadBug = {
     'id': 'e1',
@@ -101,6 +145,16 @@ Widget app(FakeApi api, {String start = '/new'}) {
           GoRoute(
             path: '/w1/edit',
             builder: (_, _) => const WorkoutEditorScreen(id: 'w1'),
+          ),
+          GoRoute(
+            path: '/home',
+            builder: (_, _) => const Text('Home'),
+            routes: [
+              GoRoute(
+                path: 'w2/edit',
+                builder: (_, _) => const WorkoutEditorScreen(id: 'w2'),
+              ),
+            ],
           ),
           GoRoute(
             path: '/workouts/:id',
@@ -255,5 +309,95 @@ void main() {
     expect(find.text('Some other conflict'), findsOneWidget);
     expect(find.text('Edit workout'), findsOneWidget);
     expect(find.text('Renamed here'), findsOneWidget); // the change kept
+  });
+
+  group('a block another workout uses', () {
+    Future<FakeApi> open(WidgetTester tester) async {
+      tester.view
+        ..physicalSize = const Size(1000, 1400)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = FakeApi();
+      await tester.pumpWidget(app(api, start: '/home/w2/edit'));
+      await tester.pumpAndSettle();
+      return api;
+    }
+
+    testWidgets('changes it everywhere unless made a separate copy', (
+      tester,
+    ) async {
+      final api = await open(tester);
+      expect(
+        find.text('Also in Morning PT. Changes apply there too.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Make a separate copy'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Separate copy: Morning PT won't change."),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final block = api.saved.single['blocks'][0]['block'] as Map;
+      expect((block['id'], block['fork']), ('b1', true));
+      expect(find.text('Saved w3'), findsOneWidget);
+    });
+
+    testWidgets('a copy made by mistake can be undone', (tester) async {
+      final api = await open(tester);
+      await tester.tap(find.text('Make a separate copy'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Also in Morning PT. Changes apply there too.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect((api.saved.single['blocks'][0]['block'] as Map)['fork'], false);
+    });
+  });
+
+  group('leaving', () {
+    Future<void> open(WidgetTester tester) async {
+      tester.view
+        ..physicalSize = const Size(1000, 1400)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(FakeApi(), start: '/home/w2/edit'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('with nothing changed just goes', (tester) async {
+      await open(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsNothing);
+      expect(find.text('Home'), findsOneWidget);
+    });
+
+    testWidgets('with changes asks first', (tester) async {
+      await open(tester);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Workout name'),
+        'Late evening',
+      );
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Late evening'), findsOneWidget); // still there
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+    });
   });
 }
