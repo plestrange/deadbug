@@ -550,6 +550,42 @@ void main() {
       }
     });
 
+    testWidgets('typed as the rest runs out: the hold still takes it', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        rests: true,
+        blocks: [
+          block('Core', 'circuit', 1, [
+            {
+              ...exercise('Clamshell', targetReps: 12),
+              'rest_after_exercise_s': 1,
+            },
+            plank(),
+          ]),
+        ],
+      );
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+      await tester.tap(find.text('30'));
+      await tester.pump(const Duration(milliseconds: 500));
+      // The timer goes by the real clock.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Get ready'), findsOneWidget); // behind the dialog
+      await tester.enterText(find.byType(TextField), '45');
+      await tester.tap(find.text('OK'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect((await savedPlank()).targetDurationS, 45);
+      await tester.tap(find.text('Start now'));
+      await tester.pump();
+      expect(find.text('of 0:45'), findsOneWidget);
+    });
+
     testWidgets('between sides: the side already done keeps its time', (
       tester,
     ) async {
