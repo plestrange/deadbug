@@ -263,6 +263,7 @@ class _AllDone extends StatelessWidget {
 class _Overview extends StatefulWidget {
   const _Overview({
     required this.session,
+    required this.targetOf,
     required this.onJump,
     required this.onSkip,
     required this.onUnskip,
@@ -272,6 +273,9 @@ class _Overview extends StatefulWidget {
   });
 
   final Session session;
+
+  /// What an exercise needs: its reps, hold and load.
+  final String Function(SessionExercise) targetOf;
   final ValueChanged<SessionExercise> onJump;
   final Future<void> Function(SessionExercise) onSkip;
   final Future<void> Function(SessionExercise) onUnskip;
@@ -376,6 +380,8 @@ class _OverviewState extends State<_Overview> {
       'swapped_out' => 'Swapped out',
       _ => '$done of ${mine.length} done',
     };
+    final target = isActive(e) ? widget.targetOf(e) : '';
+    final statusText = Text(isCurrent ? 'Now · $status' : status);
     return ListTile(
       contentPadding: const EdgeInsets.only(left: 20, right: 8),
       selected: isCurrent,
@@ -397,7 +403,21 @@ class _OverviewState extends State<_Overview> {
             ? null
             : const TextStyle(decoration: TextDecoration.lineThrough),
       ),
-      subtitle: Text(isCurrent ? 'Now · $status' : status),
+      subtitle: target.isEmpty
+          ? statusText
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  target,
+                  style: TextStyle(
+                    color: scheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                statusText,
+              ],
+            ),
       onTap: isActive(e) && e.status != 'done' ? () => widget.onJump(e) : null,
       trailing: e.status == 'swapped_out'
           ? null

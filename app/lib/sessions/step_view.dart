@@ -24,6 +24,7 @@ String? _hint(String? target, String? last) {
 class _StepView extends StatelessWidget {
   const _StepView({
     required this.session,
+    required this.targetOf,
     required this.step,
     required this.timer,
     required this.values,
@@ -31,6 +32,7 @@ class _StepView extends StatelessWidget {
     required this.screen,
     required this.phases,
     required this.onChanged,
+    required this.onHoldTime,
     required this.onDone,
     required this.onSkip,
     required this.onSwap,
@@ -41,6 +43,9 @@ class _StepView extends StatelessWidget {
   });
 
   final Session session;
+
+  /// What an exercise needs: its reps, hold and load.
+  final String Function(SessionExercise) targetOf;
   final WorkoutStep step;
   final WorkoutTimer timer;
   final Values values;
@@ -50,6 +55,9 @@ class _StepView extends StatelessWidget {
   final Color? screen;
   final PhaseColors phases;
   final VoidCallback onChanged;
+
+  /// Hold this exercise for so many seconds from now on.
+  final ValueChanged<int> onHoldTime;
   final VoidCallback onDone;
   final VoidCallback onSkip;
   final VoidCallback onSwap;
@@ -83,6 +91,31 @@ class _StepView extends StatelessWidget {
     final timerPaused = timer.isPaused;
     // A running hold needs no numbers: the timer logs it.
     final showNumbers = !(hold && phase != null && !upNext);
+    // A hold's length can change until it's about to begin. Counting in is too
+    // quick for it, unless that's paused.
+    final canSetHold =
+        hold &&
+        (phase == null ||
+            upNext ||
+            phase.kind == PhaseKind.switchSides ||
+            phase.kind == PhaseKind.getReady && timerPaused);
+    final holdTime = !canSetHold
+        ? null
+        : NumberCard(
+            label: holdField(withReps: false),
+            hint: _hint(
+              null,
+              e.last?.durationS == null ? null : '${e.last!.durationS} s',
+            ),
+            value: e.targetDurationS!.toDouble(),
+            step: 5,
+            smallStep: 1,
+            lowest: 1,
+            format: (v) => '${v.toInt()}',
+            onChanged: (v) {
+              if (v != null) onHoldTime(v.toInt());
+            },
+          );
     final (
       String label,
       IconData icon,
@@ -202,6 +235,7 @@ class _StepView extends StatelessWidget {
                 if (blockRest) ...[
                   const SizedBox(height: 22),
                   _NextBlock(
+                    targetOf: targetOf,
                     block: step.block,
                     // This round's exercises, as they'll come.
                     exercises: {
@@ -212,6 +246,10 @@ class _StepView extends StatelessWidget {
                     }.toList(),
                     upNext: e,
                   ),
+                  if (holdTime != null) ...[
+                    const SizedBox(height: 12),
+                    holdTime,
+                  ],
                 ],
                 if (upNext && !blockRest) ...[
                   const SizedBox(height: 22),
@@ -268,7 +306,7 @@ class _StepView extends StatelessWidget {
                           dark: dark,
                           strong: true,
                         ),
-                      if (hold)
+                      if (hold && holdTime == null)
                         _Pill('${e.targetDurationS} s hold', dark: dark),
                     ],
                   ),
@@ -348,6 +386,7 @@ class _StepView extends StatelessWidget {
                         onSelected: onResistance,
                       ),
                     ),
+                  ?holdTime,
                   if (showNumbers && !hold && e.tracksReps)
                     NumberCard(
                       label: 'Reps',

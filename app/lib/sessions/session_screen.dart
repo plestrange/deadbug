@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show pi;
+import 'dart:math' show max, pi;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -221,20 +221,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Values _currentValues(WorkoutStep step) {
     if (_valuesFor == null || !_valuesFor!.sameAs(step)) {
-      final values = _session!.prefill(step);
-      // A target or last time in the other unit starts in yours, to the
-      // nearest half: 16 kg is 35.5 lb.
-      final unit = _session!.defaultWeightUnit;
-      if (values.weight != null &&
-          values.weightUnit != null &&
-          values.weightUnit != unit) {
-        values.weight =
-            (convertWeight(values.weight!, values.weightUnit!, unit) * 2)
-                .round() /
-            2;
-        values.weightUnit = unit;
-      }
-      _values = values;
+      _values = _startingValues(
+        _session!,
+        step.exercise,
+        ref.read(knownBandsProvider),
+      );
       _valuesFor = step;
     }
     // The first time, with no band in the workout: the lightest, once the
@@ -253,6 +244,31 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     }
     return values;
   }
+
+  /// What [e] needs, e.g. "10 reps · 35 lb": for the exercise on screen,
+  /// with any change not logged yet.
+  String _targetOf(SessionExercise e) {
+    final current = _session!.current;
+    final bands = ref.read(knownBandsProvider);
+    return _targetLine(
+      e,
+      current != null && identical(current.exercise, e)
+          ? _currentValues(current)
+          : _startingValues(_session!, e, bands),
+      bands,
+    );
+  }
+
+  /// Hold [e] for [seconds] from the next set on, today only. Its timer
+  /// needs at least a second.
+  Future<void> _setHoldTime(SessionExercise e, int seconds) => _change((_) {
+    e.targetDurationS = max(1, seconds);
+    // Already worked out for the set on screen; a weight or band changed
+    // there stays.
+    if (_valuesFor?.exercise.id == e.id) {
+      _values?.durationS = e.targetDurationS;
+    }
+  });
 
   /// Do [e] with something else for the rest of this workout.
   Future<void> _switchTo(SessionExercise e, String resistance) async {
@@ -492,6 +508,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     showDragHandle: true,
     builder: (context) => _Overview(
       session: _session!,
+      targetOf: _targetOf,
       onJump: (e) {
         Navigator.pop(context);
         _valuesFor = null;
@@ -623,6 +640,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 )
               : _StepView(
                   session: session,
+                  targetOf: _targetOf,
                   step: step,
                   timer: timer,
                   values: _currentValues(step),
@@ -630,6 +648,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                   screen: screen,
                   phases: phases,
                   onChanged: () => setState(() {}),
+                  onHoldTime: (s) => _setHoldTime(step.exercise, s),
                   onDone: () => _done(step),
                   onSkip: () => _skip(step.exercise),
                   onSwap: () => _swap(step.exercise),
@@ -679,6 +698,28 @@ class SignedOutNotice extends StatelessWidget {
             ],
           ),
   );
+}
+
+/// The values [e]'s next set starts at: [SessionFlow.prefillFor], ready to
+/// show. A target or last time in the other unit is put in yours, to the
+/// nearest half (16 kg is 35.5 lb), and with no band yet, it's the lightest.
+Values _startingValues(Session session, SessionExercise e, Bands bands) {
+  final values = session.prefillFor(e);
+  final unit = session.defaultWeightUnit;
+  if (values.weight != null &&
+      values.weightUnit != null &&
+      values.weightUnit != unit) {
+    values.weight =
+        (convertWeight(values.weight!, values.weightUnit!, unit) * 2).round() /
+        2;
+    values.weightUnit = unit;
+  }
+  if (e.tracksBand) {
+    // A built-in exercise has no set of its own: last time's.
+    final kind = e.bandKindId ?? bands.kindOf(e.last?.bandId)?.id;
+    values.bandId ??= bands.lightest(kind)?.id;
+  }
+  return values;
 }
 
 String _clock(Duration d) {

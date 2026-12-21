@@ -135,13 +135,15 @@ extension SessionFlow on Session {
 
   /// What Done should log. Reps, weight and band carry on from what you
   /// logged earlier in this session, so a change in one round flows to the
-  /// next; before that, the plan's target, else what you did last time. A
-  /// hold's time always starts at its target: stopping one short isn't a new
-  /// plan. A band with none of those is left for the screen to start at the
+  /// next; before that, the plan's target, else what you did last time. So does
+  /// a hold in each rep, but a timed hold always starts at its target:
+  /// stopping one short isn't a new plan. A band with none of those is left for the screen to start at the
   /// lightest of its set. After switching to another resistance, only sets
   /// done with that one carry on.
-  Values prefill(WorkoutStep step) {
-    final e = step.exercise;
+  Values prefill(WorkoutStep step) => prefillFor(step.exercise);
+
+  /// [prefill], for whichever of [e]'s sets comes next.
+  Values prefillFor(SessionExercise e) {
     final logged = [...e.sets]
       ..sort((a, b) => a.completedAt.compareTo(b.completedAt));
     final earlier = logged
@@ -158,7 +160,10 @@ extension SessionFlow on Session {
                 logged.lastOrNull?.reps
           : null,
       durationS: e.tracksDuration
-          ? e.targetDurationS ?? earlier?.durationS ?? last?.durationS
+          ? (e.tracksReps ? earlier?.durationS : null) ??
+                e.targetDurationS ??
+                earlier?.durationS ??
+                last?.durationS
           : null,
       weight: e.tracksWeight
           ? earlierWeight ?? e.weightTarget ?? last?.weight ?? e.noWeight

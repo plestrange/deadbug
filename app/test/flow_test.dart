@@ -453,6 +453,26 @@ void main() {
     });
   });
 
+  test(
+    'a hold in each rep carries on; a timed hold goes back to its target',
+    () {
+      for (final (reps, expected) in [(true, 15), (false, 30)]) {
+        final s = session([
+          block('Core', 'circuit', 2, [
+            exercise(
+              'Bird dog',
+              reps: reps,
+              duration: true,
+              targetDurationS: 30,
+            ),
+          ]),
+        ]);
+        s.log(s.current!, s.prefill(s.current!)..durationS = 15);
+        expect(s.prefill(s.current!).durationS, expected);
+      }
+    },
+  );
+
   test('pause, resume and finish', () {
     final s = session([
       block('Core', 'circuit', 1, [exercise('Plank')]),
