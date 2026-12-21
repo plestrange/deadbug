@@ -379,6 +379,200 @@ void main() {
     expect((await stored()).current.toString(), 'Goblet squat r1');
   });
 
+  group('targets in the overview', () {
+    Future<void> openOverview(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Overview'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('each exercise says what it needs, loads as they will start', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        blocks: [
+          block('Legs', 'circuit', 2, [
+            exercise(
+              'Goblet squat',
+              weight: true,
+              targetReps: 10,
+              targetWeight: 35,
+              targetWeightUnit: 'lb',
+            ),
+            {
+              ...exercise(
+                'Deadlift',
+                sides: 'each_side',
+                weight: true,
+                targetReps: 8,
+                last: {'reps': 8, 'weight': 16.0, 'weight_unit': 'kg'},
+              ),
+              'target_reps_max': 10,
+            },
+            exercise('Plank', reps: false, duration: true, targetDurationS: 30),
+            band_fixtures.banded('Monster walk'),
+          ]),
+        ],
+      );
+      await openOverview(tester);
+      expect(find.text('10 reps · 35 lb'), findsOneWidget);
+      // No target weight: last time's, in your unit.
+      expect(find.text('8–10 reps · each side · 35.5 lb'), findsOneWidget);
+      expect(find.text('30 s hold'), findsOneWidget);
+      expect(find.text('12 reps · Yellow mini loop'), findsOneWidget);
+    });
+
+    testWidgets('a weight changed today shows, before and after logging', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.text('Done')); // Clamshell
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('More').last);
+      await tester.pumpAndSettle();
+      await openOverview(tester);
+      expect(find.text('10 reps · 40 lb'), findsOneWidget);
+      await tester.tapAt(const Offset(200, 20));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await openOverview(tester);
+      expect(find.text('10 reps · 40 lb'), findsOneWidget);
+    });
+
+    testWidgets('a skipped exercise has none', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Skip exercise'));
+      await tester.pumpAndSettle();
+      await openOverview(tester);
+      expect(find.text('Skipped'), findsOneWidget);
+      expect(find.text('12 reps · each side'), findsNothing);
+    });
+  });
+
+  group('changing a hold', () {
+    Map<String, dynamic> plank({String sides = 'both_together'}) => exercise(
+      'Plank',
+      sides: sides,
+      reps: false,
+      duration: true,
+      targetDurationS: 30,
+    );
+    Future<SessionExercise> savedPlank() async => (await stored()).blocks
+        .expand((b) => b.exercises)
+        .firstWhere((e) => e.exerciseName == 'Plank');
+
+    testWidgets('before Start: saved, and what the timer runs', (tester) async {
+      await open(
+        tester,
+        blocks: [
+          block('Core', 'circuit', 2, [plank()]),
+        ],
+      );
+      await tester.tap(find.byTooltip('More'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('A little more'));
+      await tester.pumpAndSettle();
+      expect(find.text('36'), findsOneWidget);
+      expect((await savedPlank()).targetDurationS, 36);
+
+      await tester.tap(find.text('Start'));
+      await tester.pump();
+      expect(find.text('Seconds'), findsNothing); // counting in
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Less'));
+      await tester.pump();
+      expect((await savedPlank()).targetDurationS, 31);
+      await tester.tap(find.text('Resume'));
+      await tester.pump();
+      await tester.tap(find.text('Start now'));
+      await tester.pump();
+      expect(find.text('of 0:31'), findsOneWidget);
+      expect(find.text('Seconds'), findsNothing); // holding
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pump();
+      expect(find.text('Seconds'), findsNothing);
+    });
+
+    testWidgets('at least a second; clearing changes nothing', (tester) async {
+      await open(
+        tester,
+        blocks: [
+          block('Core', 'circuit', 1, [plank()]),
+        ],
+      );
+      Future<void> type(String text) async {
+        await tester.tap(
+          find.text((await savedPlank()).targetDurationS.toString()),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), text);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+
+      await type('');
+      expect((await savedPlank()).targetDurationS, 30);
+      await type('0');
+      expect((await savedPlank()).targetDurationS, 1);
+      expect(find.text('Start'), findsOneWidget); // still a timed hold
+    });
+
+    testWidgets('in the rest before it, and before its block', (tester) async {
+      for (final sameBlock in [true, false]) {
+        final first = exercise('Clamshell', targetReps: 12);
+        await open(
+          tester,
+          rests: true,
+          blocks: sameBlock
+              ? [
+                  block('Core', 'circuit', 1, [first, plank()]),
+                ]
+              : [
+                  block('Warm-up', 'circuit', 1, [first]),
+                  block('Core', 'circuit', 1, [plank()]),
+                ],
+        );
+        await tester.tap(find.text('Done'));
+        await tester.pump();
+        expect(find.text('Next block'), sameBlock ? findsNothing : findsOne);
+        await tester.tap(find.byTooltip('More'));
+        await tester.pump();
+        expect((await savedPlank()).targetDurationS, 35);
+        if (!sameBlock) expect(find.text('35 s hold'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('between sides: the side already done keeps its time', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        rests: true,
+        blocks: [
+          block('Core', 'circuit', 1, [plank(sides: 'each_side')]),
+        ],
+      );
+      await tester.tap(find.text('Start'));
+      await tester.pump();
+      await tester.tap(find.text('Start now'));
+      await tester.pump();
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+      expect(find.text('Switch sides'), findsOneWidget);
+      final logged = (await savedPlank()).sets.single.durationS;
+      await tester.ensureVisible(find.byTooltip('More'));
+      await tester.tap(find.byTooltip('More'));
+      await tester.pump();
+      final saved = await savedPlank();
+      expect(saved.targetDurationS, 35);
+      expect(saved.sets.single.durationS, logged);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('ending early', () {
     Future<void> openDialog(WidgetTester tester) async {
       await open(tester);

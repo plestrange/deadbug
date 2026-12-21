@@ -111,37 +111,39 @@ Color _labelColor(BuildContext context) =>
     ? DeadBugColors.accentText
     : Theme.of(context).colorScheme.primary;
 
+/// What an exercise needs: "8–10 reps · each side · 35 lb". The load is what
+/// its next set starts at ([v]), so it's there without a target too.
+String _targetLine(SessionExercise e, Values v, Bands bands) => [
+  if (e.tracksReps && e.targetReps != null && e.targetRepsMax != null)
+    '${e.targetReps}–${e.targetRepsMax} reps'
+  else if (e.tracksReps && (e.targetReps ?? v.reps) != null)
+    '${e.targetReps ?? v.reps} reps',
+  if (e.tracksDuration && v.durationS != null)
+    holdTarget(v.durationS!, withReps: e.tracksReps),
+  if (e.sides != 'both_together') sidesLabel(e.sides).toLowerCase(),
+  ?loadLabel(
+    e.resistance,
+    weight: e.tracksWeight && v.weight != null
+        ? formatLift(e.resistance, v.weight!, v.weightUnit ?? '')
+        : null,
+    band: e.tracksBand && v.bandId != null ? bands.fullLabel(v.bandId) : null,
+  ),
+].join(' · ');
+
 /// The block coming up, during the rest before it: each exercise with its
 /// target, the first one marked.
 class _NextBlock extends ConsumerWidget {
   const _NextBlock({
+    required this.session,
     required this.block,
     required this.exercises,
     required this.upNext,
   });
 
+  final Session session;
   final SessionBlock block;
   final List<SessionExercise> exercises;
   final SessionExercise upNext;
-
-  static String _target(SessionExercise e, Bands bands) => [
-    if (e.tracksReps && e.targetReps != null)
-      e.targetRepsMax != null
-          ? '${e.targetReps}–${e.targetRepsMax} reps'
-          : '${e.targetReps} reps',
-    if (e.tracksDuration && e.targetDurationS != null)
-      holdTarget(e.targetDurationS!, withReps: e.tracksReps),
-    if (e.sides != 'both_together') sidesLabel(e.sides).toLowerCase(),
-    ?loadLabel(
-      e.resistance,
-      weight: e.tracksWeight && e.weightTarget != null
-          ? formatLift(e.resistance, e.weightTarget!, e.targetWeightUnit ?? '')
-          : null,
-      band: e.tracksBand && e.targetBandId != null
-          ? bands.fullLabel(e.targetBandId)
-          : null,
-    ),
-  ].join(' · ');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -171,7 +173,7 @@ class _NextBlock extends ConsumerWidget {
         for (final e in exercises)
           _NextBlockRow(
             name: e.exerciseName,
-            target: _target(e, bands),
+            target: _targetLine(e, _startingValues(session, e, bands), bands),
             first: identical(e, upNext),
           ),
       ],
