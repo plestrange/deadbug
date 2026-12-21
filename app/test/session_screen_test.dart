@@ -475,6 +475,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('36'), findsOneWidget);
       expect((await savedPlank()).targetDurationS, 36);
+      await tester.tap(find.byTooltip('Overview'));
+      await tester.pumpAndSettle();
+      expect(find.text('36 s hold'), findsOneWidget);
+      await tester.tapAt(const Offset(200, 20));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Start'));
       await tester.pump();

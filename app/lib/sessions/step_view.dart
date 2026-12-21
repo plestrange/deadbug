@@ -24,6 +24,7 @@ String? _hint(String? target, String? last) {
 class _StepView extends StatelessWidget {
   const _StepView({
     required this.session,
+    required this.targetOf,
     required this.step,
     required this.timer,
     required this.values,
@@ -42,6 +43,9 @@ class _StepView extends StatelessWidget {
   });
 
   final Session session;
+
+  /// What an exercise needs: its reps, hold and load.
+  final String Function(SessionExercise) targetOf;
   final WorkoutStep step;
   final WorkoutTimer timer;
   final Values values;
@@ -231,7 +235,7 @@ class _StepView extends StatelessWidget {
                 if (blockRest) ...[
                   const SizedBox(height: 22),
                   _NextBlock(
-                    session: session,
+                    targetOf: targetOf,
                     block: step.block,
                     // This round's exercises, as they'll come.
                     exercises: {

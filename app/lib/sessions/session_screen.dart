@@ -261,8 +261,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   /// Hold [e] for [seconds] from the next set on, today only. Its timer
   /// needs at least a second.
-  Future<void> _setHoldTime(SessionExercise e, int seconds) =>
-      _change((_) => e.targetDurationS = max(1, seconds));
+  Future<void> _setHoldTime(SessionExercise e, int seconds) => _change((_) {
+    e.targetDurationS = max(1, seconds);
+    // Already worked out for the set on screen; a weight or band changed
+    // there stays.
+    if (_valuesFor?.exercise.id == e.id) {
+      _values?.durationS = e.targetDurationS;
+    }
+  });
 
   /// Do [e] with something else for the rest of this workout.
   Future<void> _switchTo(SessionExercise e, String resistance) async {
@@ -634,6 +640,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 )
               : _StepView(
                   session: session,
+                  targetOf: _targetOf,
                   step: step,
                   timer: timer,
                   values: _currentValues(step),

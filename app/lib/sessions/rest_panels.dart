@@ -132,22 +132,21 @@ String _targetLine(SessionExercise e, Values v, Bands bands) => [
 
 /// The block coming up, during the rest before it: each exercise with its
 /// target, the first one marked.
-class _NextBlock extends ConsumerWidget {
+class _NextBlock extends StatelessWidget {
   const _NextBlock({
-    required this.session,
+    required this.targetOf,
     required this.block,
     required this.exercises,
     required this.upNext,
   });
 
-  final Session session;
+  final String Function(SessionExercise) targetOf;
   final SessionBlock block;
   final List<SessionExercise> exercises;
   final SessionExercise upNext;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final bands = ref.watch(knownBandsProvider);
+  Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final roundWord = block.flow == 'circuit' ? 'round' : 'set';
@@ -173,7 +172,7 @@ class _NextBlock extends ConsumerWidget {
         for (final e in exercises)
           _NextBlockRow(
             name: e.exerciseName,
-            target: _targetLine(e, _startingValues(session, e, bands), bands),
+            target: targetOf(e),
             first: identical(e, upNext),
           ),
       ],
