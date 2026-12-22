@@ -8,6 +8,7 @@ library;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -18,6 +19,21 @@ import '../config.dart';
 /// with the app closed) there's no signing in, only the token of whoever already is.
 Future<void> initAuth({bool background = false}) async {
   if (!Config.usesFirebase) return;
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    // The app and the background import each run an engine in one process:
+    // left to Firebase.initializeApp, two starting together both make the
+    // default app and one fails. FirebaseSetup.kt makes it once, under a lock.
+    final options = Config.firebaseOptions;
+    await const MethodChannel('deadbug/firebase').invokeMethod(
+      'ensureDefaultApp',
+      {
+        'apiKey': options.apiKey,
+        'appId': options.appId,
+        'projectId': options.projectId,
+        'senderId': options.messagingSenderId,
+      },
+    );
+  }
   await Firebase.initializeApp(options: Config.firebaseOptions);
   if (!kIsWeb && !background) {
     await GoogleSignIn.instance.initialize(
