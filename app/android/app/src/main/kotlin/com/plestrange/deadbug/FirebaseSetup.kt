@@ -25,7 +25,8 @@ object FirebaseSetup {
 
     /**
      * Run [create] unless [exists] says it's done, one caller at a time across threads.
-     * Returns whether this call made it.
+     * Returns whether this call made it. ([register]'s calls already run one at a time
+     * on [worker]; the lock keeps that true if one is ever made from elsewhere.)
      */
     fun once(exists: () -> Boolean, create: () -> Unit): Boolean =
         synchronized(lock) {
@@ -34,7 +35,12 @@ object FirebaseSetup {
             true
         }
 
-    /** The "deadbug/firebase" channel: ensureDefaultApp(apiKey, appId, projectId, senderId). */
+    /**
+     * The "deadbug/firebase" channel: ensureDefaultApp(apiKey, appId, projectId, senderId,
+     * storageBucket, databaseUrl), from Config.firebaseOptions in auth.dart. Dart's
+     * Firebase.initializeApp then takes this app as its own only if the API key, storage
+     * bucket and database URL match, so all three come from Dart.
+     */
     fun register(context: Context, engine: FlutterEngine) {
         val app = context.applicationContext
         val main = Handler(Looper.getMainLooper())
@@ -46,6 +52,8 @@ object FirebaseSetup {
                     .setApplicationId(call.argument<String>("appId")!!)
                     .setProjectId(call.argument<String>("projectId"))
                     .setGcmSenderId(call.argument<String>("senderId"))
+                    .setStorageBucket(call.argument<String>("storageBucket"))
+                    .setDatabaseUrl(call.argument<String>("databaseUrl"))
                     .build()
                 // Off the main thread, as FlutterFire does it.
                 worker.execute {

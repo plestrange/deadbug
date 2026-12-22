@@ -49,6 +49,8 @@ class Config {
           projectId: _projectId,
           authDomain: _authDomain,
         )
+      // On Android, auth.dart hands these to FirebaseSetup.kt, which makes the
+      // app first: a new option needs adding there too.
       : const FirebaseOptions(
           apiKey: _androidApiKey,
           appId: _androidAppId,

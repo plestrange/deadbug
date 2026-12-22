@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../config.dart';
+import '../errors/error_log.dart';
 
 /// Set up sign-in before the app starts, and wait until Firebase knows whether someone is
 /// already signed in, so the first screen is the right one. In [background] (the import
@@ -23,16 +24,23 @@ Future<void> initAuth({bool background = false}) async {
     // The app and the background import each run an engine in one process:
     // left to Firebase.initializeApp, two starting together both make the
     // default app and one fails. FirebaseSetup.kt makes it once, under a lock.
+    // Every option Firebase.initializeApp compares against an existing app.
     final options = Config.firebaseOptions;
-    await const MethodChannel('deadbug/firebase').invokeMethod(
-      'ensureDefaultApp',
-      {
-        'apiKey': options.apiKey,
-        'appId': options.appId,
-        'projectId': options.projectId,
-        'senderId': options.messagingSenderId,
-      },
-    );
+    try {
+      await const MethodChannel('deadbug/firebase')
+          .invokeMethod('ensureDefaultApp', {
+            'apiKey': options.apiKey,
+            'appId': options.appId,
+            'projectId': options.projectId,
+            'senderId': options.messagingSenderId,
+            'storageBucket': options.storageBucket,
+            'databaseUrl': options.databaseURL,
+          });
+    } catch (e, s) {
+      // Not a reason to stop here, before the first screen: Firebase's own
+      // setup below still works unless the background import starts too.
+      await errorLog.record('async', 'Firebase setup: $e', s);
+    }
   }
   await Firebase.initializeApp(options: Config.firebaseOptions);
   if (!kIsWeb && !background) {
