@@ -642,4 +642,38 @@ void main() {
       expect(texts.keys.last, '2026-12-09'); // two weeks' worth
     });
   });
+
+  group('workouts to start', () {
+    test('missed this past week through the next: current versions, once', () {
+      final s = Schedule(
+        slots: weekly.slots,
+        days: {
+          addDays(mon, -3): const [
+            PlanItem(
+              planned: Planned.workout(
+                PlannedWorkout(id: 'core-1', name: 'Core'),
+              ),
+            ),
+          ],
+        },
+      );
+      expect(s.workoutsToStart(mon), {'legs-2', 'hinge-1', 'core-1'});
+    });
+
+    test('not a deleted workout, nor one beyond the week', () {
+      final s = Schedule(
+        slots: [
+          slot(
+            's-gone',
+            0,
+            Planned.workout(PlannedWorkout.deleted('gone-1', const ['gone-1'])),
+          ),
+        ],
+        days: {
+          addDays(mon, 7): const [PlanItem(planned: Planned.workout(hinge))],
+        },
+      );
+      expect(s.workoutsToStart(mon), isEmpty);
+    });
+  });
 }

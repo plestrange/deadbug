@@ -187,6 +187,17 @@ class SessionRepository {
     }
   }
 
+  /// Like [cacheTemplates], but only for workout versions not yet on the
+  /// phone: a version's copy changes only with timer defaults, which the
+  /// workouts list picks up.
+  Future<void> cacheMissingTemplates(Iterable<String> workoutIds) async {
+    final missing = [
+      for (final id in workoutIds)
+        if (await _store.template(id) == null) id,
+    ];
+    if (missing.isNotEmpty) await cacheTemplates(missing);
+  }
+
   /// Carry on with a paused session; pauses whichever one was running.
   Future<void> resume(Session session) async {
     for (final other in await unfinished()) {

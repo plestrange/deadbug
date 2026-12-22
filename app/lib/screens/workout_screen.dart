@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -253,24 +255,91 @@ Future<bool> _confirmDelete(
     false;
 
 /// Start a workout and open it. Returns false, having said why, if it
-/// couldn't start.
+/// couldn't start. If that takes a moment (a workout not yet on the phone,
+/// with the API waking up), says "Starting…" until it's done, so it doesn't
+/// look stuck. A second tap while one start is under way (before
+/// "Starting…" covers the screen) just waits for that one.
 Future<bool> startWorkout(
   BuildContext context,
   WidgetRef ref,
   String workoutId,
 ) async {
+  if (_underWay case final started?) {
+    await started;
+    return false; // the first tap opens the workout
+  }
+  final start = _start(context, ref, workoutId);
+  _underWay = start;
   try {
-    final session = await ref.read(sessionRepositoryProvider).start(workoutId);
-    ref.invalidate(unfinishedSessionsProvider);
-    if (context.mounted) context.go('/session/${session.id}');
-    return true;
+    return await start;
+  } finally {
+    _underWay = null;
+  }
+}
+
+/// The start under way, if any.
+Future<bool>? _underWay;
+
+Future<bool> _start(
+  BuildContext context,
+  WidgetRef ref,
+  String workoutId,
+) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  var waiting = true;
+  var shown = false;
+  final timer = Timer(startingDelay, () {
+    if (!waiting || !context.mounted) return;
+    shown = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      useRootNavigator: true,
+      builder: (_) => const _Starting(),
+    );
+  });
+  Session session;
+  try {
+    session = await ref.read(sessionRepositoryProvider).start(workoutId);
   } on CantStart catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.message)));
     }
     return false;
+  } finally {
+    waiting = false;
+    timer.cancel();
+    if (shown) navigator.pop();
   }
+  ref.invalidate(unfinishedSessionsProvider);
+  if (context.mounted) context.go('/session/${session.id}');
+  return true;
+}
+
+/// How long a start can take before it says "Starting…".
+const startingDelay = Duration(milliseconds: 300);
+
+class _Starting extends StatelessWidget {
+  const _Starting();
+
+  @override
+  Widget build(BuildContext context) => const PopScope(
+    // Closed only when the start is done: Back would leave it running unseen.
+    canPop: false,
+    child: AlertDialog(
+      content: Row(
+        children: [
+          SizedBox.square(
+            dimension: 24,
+            child: CircularProgressIndicator(strokeWidth: 3),
+          ),
+          SizedBox(width: 20),
+          Text('Starting…'),
+        ],
+      ),
+    ),
+  );
 }
 
 /// A block: its flow and rounds, where else it's used, and its exercises
