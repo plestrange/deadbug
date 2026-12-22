@@ -26,4 +26,12 @@ if [ -n "$crashes" ] || [ -z "$(adb shell pidof "$app")" ]; then
   echo "$crashes" >&2
   exit 1
 fi
+# An error before the first screen hangs the app without crashing it (2026-12-21:
+# Firebase's "already exists" in main()); the Error log prints each one as "Uncaught:".
+uncaught=$(adb logcat -d -s flutter | grep -A3 'Uncaught:' || true)
+if [ -n "$uncaught" ]; then
+  echo "An uncaught error while opening:" >&2
+  echo "$uncaught" >&2
+  exit 1
+fi
 echo "Opened and still running after 20 s."

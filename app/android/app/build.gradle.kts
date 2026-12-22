@@ -76,6 +76,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // The import every 15 minutes with the app closed.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    // Making Firebase's default app once per process (FirebaseSetup.kt). The BoM is
+    // firebase_core's own, from its android/gradle.properties: keep them in step.
+    implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
+    implementation("com.google.firebase:firebase-common")
     // Unit tests of the plain logic (./gradlew :app:testDebugUnitTest).
     testImplementation("junit:junit:4.13.2")
 }

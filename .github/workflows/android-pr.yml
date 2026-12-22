@@ -17,6 +17,9 @@ on:
       # handler. Breaking one only shows in a release build. Add any new entry point here.
       - app/lib/main.dart
       - app/lib/timer/keep_alive.dart
+      # Sets up Firebase through FirebaseSetup.kt before the first screen: a mistake
+      # there hangs the app at launch.
+      - app/lib/auth/auth.dart
       - .github/workflows/android-build.yml
       - .github/workflows/android-pr.yml
 

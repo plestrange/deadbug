@@ -38,6 +38,7 @@ class ImportWorker(context: Context, params: WorkerParameters) :
             loader.startInitialization(applicationContext)
             loader.ensureInitializationComplete(applicationContext, null)
             FlutterEngine(applicationContext).also { engine ->
+                FirebaseSetup.register(applicationContext, engine)
                 HealthConnectChannel(applicationContext, scope).register(engine)
                 // To hand over the latest plan for the morning reminder.
                 PlanReminders.register(applicationContext, engine)

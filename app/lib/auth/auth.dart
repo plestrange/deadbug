@@ -8,16 +8,40 @@ library;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../config.dart';
+import '../errors/error_log.dart';
 
 /// Set up sign-in before the app starts, and wait until Firebase knows whether someone is
 /// already signed in, so the first screen is the right one. In [background] (the import
 /// with the app closed) there's no signing in, only the token of whoever already is.
 Future<void> initAuth({bool background = false}) async {
   if (!Config.usesFirebase) return;
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    // The app and the background import each run an engine in one process:
+    // left to Firebase.initializeApp, two starting together both make the
+    // default app and one fails. FirebaseSetup.kt makes it once, under a lock.
+    // Every option Firebase.initializeApp compares against an existing app.
+    final options = Config.firebaseOptions;
+    try {
+      await const MethodChannel('deadbug/firebase')
+          .invokeMethod('ensureDefaultApp', {
+            'apiKey': options.apiKey,
+            'appId': options.appId,
+            'projectId': options.projectId,
+            'senderId': options.messagingSenderId,
+            'storageBucket': options.storageBucket,
+            'databaseUrl': options.databaseURL,
+          });
+    } catch (e, s) {
+      // Not a reason to stop here, before the first screen: Firebase's own
+      // setup below still works unless the background import starts too.
+      await errorLog.record('async', 'Firebase setup: $e', s);
+    }
+  }
   await Firebase.initializeApp(options: Config.firebaseOptions);
   if (!kIsWeb && !background) {
     await GoogleSignIn.instance.initialize(

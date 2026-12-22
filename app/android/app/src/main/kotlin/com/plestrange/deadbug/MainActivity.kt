@@ -40,6 +40,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        FirebaseSetup.register(this, flutterEngine)
         channel = HealthConnectChannel(this, scope) { call, result ->
             when (call.method) {
                 "requestPermissions" -> requestPermissions(result)
