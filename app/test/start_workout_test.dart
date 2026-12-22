@@ -19,9 +19,13 @@ class _SlowStart extends SessionRepository {
   _SlowStart(super.api, super.store);
 
   final started = Completer<Session>();
+  var starts = 0;
 
   @override
-  Future<Session> start(String workoutId, {DateTime? now}) => started.future;
+  Future<Session> start(String workoutId, {DateTime? now}) {
+    starts++;
+    return started.future;
+  }
 }
 
 void main() {
@@ -114,5 +118,27 @@ void main() {
     expect(find.text('Starting…'), findsNothing);
     expect(find.text('No signal'), findsOneWidget);
     expect(find.text('Start'), findsOneWidget);
+  });
+
+  testWidgets('a second tap before "Starting…" shows waits for the first', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.text('Start'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('Start'));
+    await tester.pump(startingDelay);
+    await tester.pump();
+    expect(repo.starts, 1);
+    expect(find.text('Starting…'), findsOneWidget);
+
+    final session = Session.start(
+      FakeServer.template,
+      now: DateTime(2026, 12, 21),
+    );
+    repo.started.complete(session);
+    await tester.pumpAndSettle();
+    expect(find.text('Starting…'), findsNothing);
+    expect(find.text('Session ${session.id}'), findsOneWidget);
   });
 }

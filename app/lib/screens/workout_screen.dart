@@ -257,8 +257,30 @@ Future<bool> _confirmDelete(
 /// Start a workout and open it. Returns false, having said why, if it
 /// couldn't start. If that takes a moment (a workout not yet on the phone,
 /// with the API waking up), says "Starting…" until it's done, so it doesn't
-/// look stuck.
+/// look stuck. A second tap while one start is under way (before
+/// "Starting…" covers the screen) just waits for that one.
 Future<bool> startWorkout(
+  BuildContext context,
+  WidgetRef ref,
+  String workoutId,
+) async {
+  if (_underWay case final started?) {
+    await started;
+    return false; // the first tap opens the workout
+  }
+  final start = _start(context, ref, workoutId);
+  _underWay = start;
+  try {
+    return await start;
+  } finally {
+    _underWay = null;
+  }
+}
+
+/// The start under way, if any.
+Future<bool>? _underWay;
+
+Future<bool> _start(
   BuildContext context,
   WidgetRef ref,
   String workoutId,
