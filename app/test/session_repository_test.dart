@@ -263,6 +263,18 @@ void main() {
     expect(server.templateFetches, fetches);
   });
 
+  test(
+    'missing copies only: one already on the phone isn\'t fetched again',
+    () async {
+      await repo.cacheMissingTemplates(['w1']);
+      expect(server.templateFetches, 1);
+      await repo.cacheMissingTemplates(['w1']);
+      expect(server.templateFetches, 1);
+      server.online = false;
+      await repo.start('w1'); // kept, so it starts without signal
+    },
+  );
+
   test('a workout never seen is fetched to start, and kept', () async {
     await repo.start('w1');
     expect(server.templateFetches, 1);

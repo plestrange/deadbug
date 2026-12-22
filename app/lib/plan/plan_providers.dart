@@ -10,7 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/api_client.dart';
 import '../dates.dart' show dayOf;
 import '../history/history.dart' show clockProvider, todayProvider;
-import '../sessions/session_repository.dart' show localStoreProvider;
+import '../sessions/session_repository.dart'
+    show localStoreProvider, sessionRepositoryProvider;
 import 'plan.dart';
 import 'run_plan.dart';
 
@@ -28,7 +29,17 @@ class ScheduleNotifier extends AsyncNotifier<Schedule> {
       query: {'from': formatDate(_from)},
     ) as Map<String, dynamic>;
     unawaited(ref.read(localStoreProvider).saveSchedule(json));
-    return Schedule.fromJson(json);
+    final schedule = Schedule.fromJson(json);
+    // So Start from the plan doesn't wait on the API (2026-12-21: today's
+    // workout wasn't on the phone, and the API was waking up).
+    unawaited(
+      ref
+          .read(sessionRepositoryProvider)
+          .cacheMissingTemplates(
+            schedule.workoutsToStart(ref.read(todayProvider)),
+          ),
+    );
+    return schedule;
   }
 
   /// The phone's copy first, since the API can take a few seconds to wake

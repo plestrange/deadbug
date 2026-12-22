@@ -562,6 +562,14 @@ class Schedule {
 
   bool changedByHand(DateTime day) => days.containsKey(dayOf(day));
 
+  /// The workouts that could be started from the plan soon: missed ones
+  /// still offered, through the next [ahead] days. As the versions to start.
+  Set<String> workoutsToStart(DateTime today, {int ahead = 7}) => {
+    for (var i = -missedLookback; i < ahead; i++)
+      for (final item in itemsOn(addDays(today, i)))
+        if (item.planned.workout case final w? when !w.deleted) w.id,
+  };
+
   bool get hasTemplate => slots.any((s) => s.activeUntil == null);
 }
 
