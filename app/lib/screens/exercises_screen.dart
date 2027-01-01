@@ -49,18 +49,9 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
   String _search = '';
   _Filter _filter = const _All();
 
-  /// The muscles that come up most in the list, for the chips.
-  static List<String> _topMuscles(List<Exercise> list, {int count = 8}) {
-    final tally = <String, int>{};
-    for (final e in list) {
-      for (final m in e.muscles) {
-        tally[m] = (tally[m] ?? 0) + 1;
-      }
-    }
-    final sorted = tally.keys.toList()
-      ..sort((a, b) => tally[b]!.compareTo(tally[a]!));
-    return sorted.take(count).toList();
-  }
+  /// Every muscle in the list, alphabetically, for the chips.
+  static List<String> _musclesIn(List<Exercise> list) =>
+      {for (final e in list) ...e.muscles}.toList()..sort();
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +61,16 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
       for (final p in ref.watch(progressProvider).value ?? <ExerciseProgress>[])
         p.exerciseId: p,
     };
+    // The chips come from the whole library, not from what a search found, so
+    // they stay put and a selected one never goes missing.
+    final library = ref.watch(exercisesProvider('')).value ?? const [];
+    final filters = <(_Filter, String)>[
+      (const _All(), 'All'),
+      if (progress.isNotEmpty) (const _Logged(), 'Logged'),
+      if (library.any((e) => e.custom)) (const _Mine(), 'Mine'),
+      for (final m in _musclesIn(library))
+        (_Muscle(m), m[0].toUpperCase() + m.substring(1)),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('Exercises'),
@@ -85,6 +86,28 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
               onChanged: (text) => setState(() => _search = text.trim()),
             ),
           ),
+          if (library.isNotEmpty)
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  for (final (filter, label) in filters)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(label),
+                        showCheckmark: false,
+                        // The fixed filters are const, so == is
+                        // identity; muscles compare by name.
+                        selected: _filter == filter,
+                        onSelected: (_) => setState(() => _filter = filter),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           Expanded(
             child: AsyncBody(
               value: exercises,
@@ -92,13 +115,6 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
                 ..invalidate(fetchedExercisesProvider)
                 ..invalidate(exercisesProvider(_search)),
               builder: (list) {
-                final filters = <(_Filter, String)>[
-                  (const _All(), 'All'),
-                  if (progress.isNotEmpty) (const _Logged(), 'Logged'),
-                  if (list.any((e) => e.custom)) (const _Mine(), 'Mine'),
-                  for (final m in _topMuscles(list))
-                    (_Muscle(m), m[0].toUpperCase() + m.substring(1)),
-                ];
                 final shown = [
                   for (final e in list)
                     if (switch (_filter) {
@@ -109,44 +125,16 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
                     })
                       e,
                 ];
-                return Column(
-                  children: [
-                    SizedBox(
-                      height: 48,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        children: [
-                          for (final (filter, label) in filters)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                label: Text(label),
-                                showCheckmark: false,
-                                // The fixed filters are const, so == is
-                                // identity; muscles compare by name.
-                                selected: _filter == filter,
-                                onSelected: (_) =>
-                                    setState(() => _filter = filter),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: shown.isEmpty
-                          ? const Center(child: Text('No exercises found'))
-                          : ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                              itemCount: shown.length,
-                              itemBuilder: (context, i) => _ExerciseCard(
-                                shown[i],
-                                progress: progress[shown[i].id],
-                              ),
-                            ),
-                    ),
-                  ],
-                );
+                return shown.isEmpty
+                    ? const Center(child: Text('No exercises found'))
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        itemCount: shown.length,
+                        itemBuilder: (context, i) => _ExerciseCard(
+                          shown[i],
+                          progress: progress[shown[i].id],
+                        ),
+                      );
               },
             ),
           ),
