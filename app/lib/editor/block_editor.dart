@@ -175,23 +175,23 @@ class _BlockEditorState extends State<_BlockEditor> {
                   ),
                 ],
               ),
-            _restPicker(
-              'Rest between exercises',
-              block.restAfterExerciseS,
-              widget.defaultRestAfterExercise,
-              (s) => block.restAfterExerciseS = s,
+            _RestPicker(
+              title: 'Rest between exercises',
+              rest: block.restAfterExerciseS,
+              defaultRest: widget.defaultRestAfterExercise,
+              onChanged: (s) => _changed(() => block.restAfterExerciseS = s),
             ),
             // Only rests if the block repeats.
             if (block.rounds > 1 || (override ?? 0) > 1)
-              _restPicker(
-                block.flow == 'circuit'
+              _RestPicker(
+                title: block.flow == 'circuit'
                     ? 'Rest between rounds'
                     : 'Rest between sets',
-                block.restBetweenRoundsS,
-                block.flow == 'circuit'
+                rest: block.restBetweenRoundsS,
+                defaultRest: block.flow == 'circuit'
                     ? widget.defaultRestBetweenRounds
                     : widget.defaultRestBetweenSets,
-                (s) => block.restBetweenRoundsS = s,
+                onChanged: (s) => _changed(() => block.restBetweenRoundsS = s),
               ),
             ReorderableListView.builder(
               shrinkWrap: true,
@@ -234,39 +234,6 @@ class _BlockEditorState extends State<_BlockEditor> {
           ],
         ),
       ),
-    );
-  }
-
-  static const _restChoices = [0, 10, 15, 20, 30, 45, 60, 90, 120];
-
-  /// A rest in seconds; null uses [defaultRest].
-  Widget _restPicker(
-    String title,
-    int? rest,
-    int? defaultRest,
-    void Function(int?) onChanged,
-  ) {
-    String label(int s) => s == 0 ? 'None' : '$s s';
-    return Row(
-      children: [
-        Expanded(child: Text(title)),
-        DropdownButton<int?>(
-          value: rest,
-          onChanged: (s) => _changed(() => onChanged(s)),
-          items: [
-            DropdownMenuItem(
-              value: null,
-              child: Text(
-                defaultRest == null
-                    ? 'Default'
-                    : 'Default (${label(defaultRest)})',
-              ),
-            ),
-            for (final s in {..._restChoices, ?rest}.toList()..sort())
-              DropdownMenuItem(value: s, child: Text(label(s))),
-          ],
-        ),
-      ],
     );
   }
 
@@ -326,4 +293,48 @@ class _BlockEditorState extends State<_BlockEditor> {
     if (e.sides != 'both_together') sidesLabel(e.sides),
     if (e.notes?.trim().isNotEmpty ?? false) e.notes!.trim(),
   ].join(' · ');
+}
+
+/// A rest in seconds, picked from [choices]; null uses [defaultRest].
+class _RestPicker extends StatelessWidget {
+  const _RestPicker({
+    required this.title,
+    required this.rest,
+    required this.defaultRest,
+    required this.onChanged,
+    this.choices = const [0, 10, 15, 20, 30, 45, 60, 90, 120],
+  });
+
+  final String title;
+  final int? rest;
+
+  /// Your account's, once it's loaded.
+  final int? defaultRest;
+  final ValueChanged<int?> onChanged;
+  final List<int> choices;
+
+  static String _label(int s) => s == 0 ? 'None' : '$s s';
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: Text(title)),
+      DropdownButton<int?>(
+        value: rest,
+        onChanged: onChanged,
+        items: [
+          DropdownMenuItem(
+            value: null,
+            child: Text(
+              defaultRest == null
+                  ? 'Default'
+                  : 'Default (${_label(defaultRest!)})',
+            ),
+          ),
+          for (final s in {...choices, ?rest}.toList()..sort())
+            DropdownMenuItem(value: s, child: Text(_label(s))),
+        ],
+      ),
+    ],
+  );
 }
