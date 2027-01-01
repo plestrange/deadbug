@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -50,8 +51,11 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
   _Filter _filter = const _All();
 
   /// Every muscle in the list, alphabetically, for the chips.
-  static List<String> _musclesIn(List<Exercise> list) =>
-      {for (final e in list) ...e.muscles}.toList()..sort();
+  static List<String> _musclesIn(List<Exercise> list) => {
+    for (final e in list)
+      for (final m in e.muscles)
+        if (m.isNotEmpty) m,
+  }.toList()..sort();
 
   @override
   Widget build(BuildContext context) {
@@ -89,23 +93,29 @@ class _ExercisesScreenState extends ConsumerState<ExercisesScreen> {
           if (library.isNotEmpty)
             SizedBox(
               height: 48,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: [
-                  for (final (filter, label) in filters)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(label),
-                        showCheckmark: false,
-                        // The fixed filters are const, so == is
-                        // identity; muscles compare by name.
-                        selected: _filter == filter,
-                        onSelected: (_) => setState(() => _filter = filter),
+              // On the web a mouse doesn't drag lists unless told to, and the
+              // muscles don't all fit.
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context)
+                    .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    for (final (filter, label) in filters)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(label),
+                          showCheckmark: false,
+                          // The fixed filters are const, so == is
+                          // identity; muscles compare by name.
+                          selected: _filter == filter,
+                          onSelected: (_) => setState(() => _filter = filter),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           Expanded(

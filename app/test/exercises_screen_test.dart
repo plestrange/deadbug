@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:deadbug/api/api_client.dart';
 import 'package:deadbug/screens/exercises_screen.dart';
 import 'package:deadbug/theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -215,5 +216,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(chips(), all);
     expect(find.text('Clamshell'), findsOneWidget);
+  });
+
+  testWidgets('the chips drag with a mouse; a nameless muscle has none', (
+    tester,
+  ) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final api = ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient(
+        (request) async => http.Response(
+          jsonEncode([
+            if (request.url.path == '/exercises')
+              exercise(
+                'e1',
+                'Burpee',
+                muscles: ['', for (var i = 10; i < 40; i++) 'muscle $i'],
+              ),
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const ExercisesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final first = find.widgetWithText(ChoiceChip, 'Muscle 10');
+    final before = tester.getCenter(first).dx;
+    await tester.drag(
+      first,
+      const Offset(-100, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(first).dx, lessThan(before));
   });
 }
