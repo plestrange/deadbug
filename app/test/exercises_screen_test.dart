@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:deadbug/api/api_client.dart';
 import 'package:deadbug/screens/exercises_screen.dart';
 import 'package:deadbug/theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,5 +119,148 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Banded clamshell'), findsOneWidget);
     expect(find.text('Dead bug'), findsNothing);
+  });
+
+  testWidgets('every muscle has a chip, whatever you search for', (
+    tester,
+  ) async {
+    // Wide enough for the whole row: chips off screen aren't built.
+    tester.view.physicalSize = const Size(3000, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    const common = [
+      'shoulders',
+      'hamstrings',
+      'glutes',
+      'quadriceps',
+      'triceps',
+      'calves',
+      'abdominals',
+      'chest',
+    ];
+    final library = [
+      exercise('e1', 'Burpee', muscles: common),
+      exercise('e2', 'Bear crawl', muscles: common),
+      exercise('e3', 'Clamshell', custom: true, muscles: ['abductors']),
+    ];
+    final api = ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient((request) async {
+        final search = request.url.queryParameters['search'] ?? '';
+        final body = switch (request.url.path) {
+          '/exercises' => [
+            for (final e in library)
+              if ((e['name'] as String).toLowerCase().contains(search)) e,
+          ],
+          '/progress' => <Object>[],
+          _ => throw StateError('unexpected ${request.url}'),
+        };
+        return http.Response(
+          jsonEncode(body),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const ExercisesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    List<String> chips() => [
+      for (final c in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)))
+        (c.label as Text).data!,
+    ];
+    const all = [
+      'All',
+      'Mine',
+      'Abdominals',
+      'Abductors',
+      'Calves',
+      'Chest',
+      'Glutes',
+      'Hamstrings',
+      'Quadriceps',
+      'Shoulders',
+      'Triceps',
+    ];
+    expect(chips(), all);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Abductors'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clamshell'), findsOneWidget);
+    expect(find.text('Burpee'), findsNothing);
+
+    // Nothing found has abductors; the chip that says why stays, selected.
+    await tester.enterText(find.byType(TextField), 'burpee');
+    await tester.pumpAndSettle();
+    expect(find.text('No exercises found'), findsOneWidget);
+    expect(chips(), all);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Abductors'))
+          .selected,
+      isTrue,
+    );
+
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(chips(), all);
+    expect(find.text('Clamshell'), findsOneWidget);
+  });
+
+  testWidgets('the chips drag with a mouse; a nameless muscle has none', (
+    tester,
+  ) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final api = ApiClient(
+      baseUrl: 'http://api',
+      apiKey: 'key',
+      httpClient: MockClient(
+        (request) async => http.Response(
+          jsonEncode([
+            if (request.url.path == '/exercises')
+              exercise(
+                'e1',
+                'Burpee',
+                muscles: ['', for (var i = 10; i < 40; i++) 'muscle $i'],
+              ),
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const ExercisesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final first = find.widgetWithText(ChoiceChip, 'Muscle 10');
+    final before = tester.getCenter(first).dx;
+    await tester.drag(
+      first,
+      const Offset(-100, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(first).dx, lessThan(before));
   });
 }

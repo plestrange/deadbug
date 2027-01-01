@@ -241,7 +241,7 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
                         onChanged: (f) => setState(() => draft.folder = f),
                       ),
                       const SizedBox(height: 8),
-                      for (final (i, p) in draft.placements.indexed)
+                      for (final (i, p) in draft.placements.indexed) ...[
                         _BlockEditor(
                           key: ValueKey(p.key),
                           placement: p,
@@ -259,6 +259,23 @@ class _WorkoutEditorScreenState extends ConsumerState<WorkoutEditorScreen> {
                           onRemove: () =>
                               setState(() => draft.placements.removeAt(i)),
                         ),
+                        // Between the cards: it's this workout's, not the
+                        // block's, which other workouts may share.
+                        if (i < draft.placements.length - 1)
+                          Padding(
+                            key: ValueKey('rest-${p.key}'),
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                            child: _RestPicker(
+                              title: 'Rest between blocks',
+                              rest: p.restAfterBlockSOverride,
+                              defaultRest:
+                                  me?['default_rest_after_block_s'] as int?,
+                              choices: const [0, 30, 60, 90, 120, 180, 240],
+                              onChanged: (s) =>
+                                  setState(() => p.restAfterBlockSOverride = s),
+                            ),
+                          ),
+                      ],
                       Wrap(
                         spacing: 8,
                         children: [

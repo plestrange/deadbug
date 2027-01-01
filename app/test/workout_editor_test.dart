@@ -31,6 +31,7 @@ class FakeApi {
             'default_weight_unit': 'lb',
             'default_rest_after_exercise_s': 30,
             'default_rest_between_rounds_s': 60,
+            'default_rest_after_block_s': 120,
           }),
           200,
         );
@@ -269,6 +270,57 @@ void main() {
     final block = api.saved.single['blocks'].single['block'];
     expect(block['rest_after_exercise_s_override'], 0);
     expect(block['rest_between_rounds_s_override'], 90);
+  });
+
+  testWidgets('the rest between two blocks can be changed', (tester) async {
+    tester.view
+      ..physicalSize =
+          const Size(360, 1600) // a phone's width
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = FakeApi();
+    await tester.pumpWidget(app(api));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Workout name'),
+      'PT routine',
+    );
+    await tester.tap(find.text('New block'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Block name'),
+      'Core',
+    );
+    // No rest after the last block: nothing follows it.
+    expect(find.text('Rest between blocks'), findsNothing);
+
+    await tester.tap(find.text('New block'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Block name').last,
+      'Legs',
+    );
+    expect(find.text('Rest between blocks'), findsOneWidget);
+    final row = tester.getCenter(find.text('Rest between blocks')).dy;
+    expect(row, greaterThan(tester.getCenter(find.text('Core')).dy));
+    expect(row, lessThan(tester.getCenter(find.text('Legs')).dy));
+
+    // Your account default until you choose.
+    await tester.tap(find.text('Default (120 s)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('180 s').last);
+    await tester.pumpAndSettle();
+    expect(find.text('180 s'), findsOneWidget);
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      [
+        for (final b in api.saved.single['blocks'] as List)
+          b['rest_after_block_s_override'],
+      ],
+      [180, null],
+    );
   });
 
   testWidgets('a nameless workout is not sent', (tester) async {
