@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -69,6 +70,28 @@ MapTiles failing() => MapTiles(
   provider: FailingTiles.new,
 );
 
+/// A 2 by 2 PNG.
+final square = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGMQaHAAIgYIBQAWDgNBIcP/8wAAAABJRU5ErkJggg==',
+);
+
+/// Answers with [square] once told to, unless the request is cancelled first.
+class SlowClient extends http.BaseClient {
+  SlowClient(this.ready);
+  final Future<void> ready;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final cancel = request is http.Abortable ? request.abortTrigger : null;
+    final cancelled = await Future.any([
+      ready.then((_) => false),
+      if (cancel != null) cancel.then((_) => true),
+    ]);
+    if (cancelled) throw http.RequestAbortedException(request.url);
+    return http.StreamedResponse(Stream.value(square), 200);
+  }
+}
+
 class Launcher extends UrlLauncherPlatform with MockPlatformInterfaceMixin {
   final opened = <String>[];
 
@@ -129,6 +152,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(line(tester), points);
       expect(find.byType(TileLayer), findsNothing);
+      expect(find.byType(PlaceholderGridLayer), findsNothing); // plain
       for (final name in credits.keys) {
         expect(find.text(name), findsNothing);
       }
@@ -289,6 +313,87 @@ void main() {
 
     test('no key on the phone: no streets', () async {
       expect(await tiles(Brightness.light), isNull);
+    });
+
+    test('on the web, one set of tiles from the start', () async {
+      final container = ProviderContainer(
+        overrides: [mapOnWebProvider.overrideWithValue(true)],
+      );
+      addTearDown(container.dispose);
+      var changes = 0;
+      final sub = container.listen(
+        mapTilesProvider(Brightness.light),
+        (_, _) => changes++,
+      );
+      expect(sub.read(), isNotNull);
+      await pumpEventQueue();
+      expect(changes, 0);
+    });
+
+    test('the same key again keeps the same tiles', () async {
+      final key = StreamController<String?>();
+      addTearDown(key.close);
+      final container = ProviderContainer(
+        overrides: [
+          mapOnWebProvider.overrideWithValue(false),
+          mapKeyProvider.overrideWith((ref) => key.stream),
+        ],
+      );
+      addTearDown(container.dispose);
+      final seen = <MapTiles?>[];
+      container.listen(
+        mapTilesProvider(Brightness.light),
+        (_, tiles) => seen.add(tiles),
+      );
+      key.add('made-up'); // the saved one
+      await pumpEventQueue();
+      key.add('made-up'); // the API's
+      await pumpEventQueue();
+      expect(seen, hasLength(1));
+      key.add('newer');
+      await pumpEventQueue();
+      expect(seen, hasLength(2));
+    });
+
+    testWidgets("a map that goes away doesn't blank another's tiles", (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final answer = Completer<void>();
+        final container = ProviderContainer(
+          overrides: [
+            mapOnWebProvider.overrideWithValue(true),
+            mapClientProvider.overrideWithValue(SlowClient(answer.future)),
+          ],
+        );
+        addTearDown(container.dispose);
+        final tiles = container.read(mapTilesProvider(Brightness.light))!;
+        final going = tiles.provider(), staying = tiles.provider();
+        final gone = Completer<void>();
+        ImageStream ask(TileProvider provider, Future<void> cancelled) =>
+            provider
+                .getImageWithCancelLoadingSupport(
+                  const TileCoordinates(1, 2, 3),
+                  TileLayer(
+                    urlTemplate: tiles.urlTemplate,
+                    tileProvider: provider,
+                  ),
+                  cancelled,
+                )
+                .resolve(ImageConfiguration.empty);
+        ask(going, gone.future);
+        final width = Completer<int>();
+        ask(staying, Completer<void>().future).addListener(
+          ImageStreamListener((image, _) => width.complete(image.image.width)),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        gone.complete();
+        going.dispose();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        answer.complete();
+        expect(await width.future, 2); // not the 1-pixel blank one
+        staying.dispose();
+      });
     });
 
     test('the web needs no key', () async {

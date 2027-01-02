@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:http/http.dart' show Client;
+import 'package:http/retry.dart';
+
 import '../api/api_client.dart';
 import '../providers.dart';
 import '../sessions/session_repository.dart';
@@ -34,6 +37,10 @@ final stadiaCredits = [
 /// On the web the site's address is what's allowed; the phone sends a key instead.
 final mapOnWebProvider = Provider<bool>((ref) => kIsWeb);
 
+/// One for every map, never closed: closing one blanks tiles still on their way, which maps
+/// showing the same place share.
+final mapClientProvider = Provider<Client>((ref) => RetryClient(Client()));
+
 /// The phone's key, from the API: the saved one straight away, then the API's. Each time a
 /// map opens it's asked for again, so a failed try doesn't need its own retry.
 final mapKeyProvider = StreamProvider.autoDispose<String?>((ref) {
@@ -54,7 +61,9 @@ final mapTilesProvider = Provider.autoDispose.family<MapTiles?, Brightness>((
   brightness,
 ) {
   final web = ref.watch(mapOnWebProvider);
-  final key = ref.watch(mapKeyProvider).value;
+  // Only when the key itself changes: new tiles start every map's over.
+  final key = ref.watch(mapKeyProvider.select((key) => key.value));
+  final client = ref.watch(mapClientProvider);
   if (!web && key == null) return null;
   final style = switch (brightness) {
     Brightness.light => 'osm_bright',
@@ -70,6 +79,9 @@ final mapTilesProvider = Provider.autoDispose.family<MapTiles?, Brightness>((
           'Authorization': 'Stadia-Auth $key',
         },
       },
+      httpClient: client,
+      // Cancelling one map's tiles would blank another's: see mapClientProvider.
+      abortObsoleteRequests: false,
       // An error would carry the tile's address, which shows where the loop is, into the
       // error log. A tile that fails is left blank instead.
       silenceExceptions: true,

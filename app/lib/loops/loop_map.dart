@@ -78,6 +78,7 @@ class _LoopMapState extends ConsumerState<LoopMap> {
         initialCenter: start.center,
         initialZoom: start.zoom,
         maxZoom: 20,
+        backgroundGridOptions: null,
         backgroundColor: theme.colorScheme.surfaceContainerHighest,
         interactionOptions: InteractionOptions(
           flags: widget.interactive
