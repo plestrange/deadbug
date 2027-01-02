@@ -6,8 +6,15 @@ import 'package:deadbug/loops/gpx.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
-// Every route here is made up, near latitude 0, longitude 0.
-const square = [(0.0, 0.0), (0.0, 0.01), (0.01, 0.01), (0.01, 0.0), (0.0, 0.0)];
+// Every route here is made up, near latitude 0, longitude 0. Not at it: a watch writes that
+// before it knows where it is.
+const square = [
+  (0.01, 0.01),
+  (0.01, 0.02),
+  (0.02, 0.02),
+  (0.02, 0.01),
+  (0.01, 0.01),
+];
 
 Uint8List bytes(String text) => Uint8List.fromList(utf8.encode(text));
 
@@ -108,10 +115,39 @@ void main() {
     expect(route.points, at(square));
   });
 
+  test('0, 0 is a watch still looking for itself: left out', () {
+    final route = read(
+      gpx(
+        track([
+          (0, 0),
+          (-0.0, 0),
+          ...square.take(3),
+          (0, 0),
+          ...square.skip(3),
+        ]),
+      ),
+    );
+    expect(route.points, at(square));
+    expect(route.distanceM, closeTo(4438, 15));
+  });
+
+  test('on the equator, or the line through Greenwich, is a real place', () {
+    const points = [(0.0, 0.01), (0.01, 0.0)];
+    expect(read(gpx(track(points))).points, at(points));
+  });
+
+  test('points are kept to 10 cm, and the distance is from the exact ones', () {
+    const exact = [(0.0100000049, 0.0100000051), (0.0200004444, -0.0100005555)];
+    final route = read(gpx(track(exact)));
+    expect(route.points, at([(0.01, 0.01), (0.02, -0.010001)]));
+    final [a, b] = at(exact);
+    expect(route.distanceM, const Distance(roundResult: false)(a, b));
+  });
+
   test('thousands of points are thinned, and all count for the distance', () {
     // A zigzag, so leaving points out would shorten it.
     final many = [
-      for (var i = 0; i < 5000; i++) (i.isOdd ? 0.0001 : 0.0, i * 0.00001),
+      for (var i = 0; i < 5000; i++) (i.isOdd ? 0.0101 : 0.01, i / 100000),
     ];
     final route = read(gpx(track(many)));
     const meters = Distance(roundResult: false);
@@ -128,7 +164,7 @@ void main() {
 
   test('points on opposite sides of the world still have a distance', () {
     expect(
-      read(gpx(track([(0.0, 0.0), (0.5, 179.7)]))).distanceM,
+      read(gpx(track([(0.0, 0.1), (0.5, 179.8)]))).distanceM,
       greaterThan(19000000),
     );
   });

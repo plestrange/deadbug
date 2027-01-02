@@ -22,11 +22,11 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 // Every route here is made up, near latitude 0, longitude 0.
 const square = [
-  [0.0, 0.0],
-  [0.0, 0.01],
   [0.01, 0.01],
-  [0.01, 0.0],
-  [0.0, 0.0],
+  [0.01, 0.02],
+  [0.02, 0.02],
+  [0.02, 0.01],
+  [0.01, 0.01],
 ];
 
 Map<String, dynamic> loop(

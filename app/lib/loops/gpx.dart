@@ -25,7 +25,7 @@ class GpxRoute {
 
   final String? name;
 
-  /// At most [gpxMaxPoints].
+  /// At most [gpxMaxPoints], each to 6 decimals.
   final List<LatLng> points;
 
   /// Along every point in the file, before any were left out.
@@ -64,7 +64,7 @@ GpxRoute readGpx(Uint8List bytes) {
       final name = line.name.toString().trim().replaceAll(RegExp(r'\s+'), ' ');
       return GpxRoute(
         name: name.isEmpty ? null : name,
-        points: _thinned(line.points),
+        points: [for (final p in _thinned(line.points)) _rounded(p)],
         distanceM: distanceM,
       );
     }
@@ -141,7 +141,10 @@ class _Lines {
     }
 
     final lat = read('lat', 90), lon = read('lon', 180);
-    return lat == null || lon == null ? null : LatLng(lat, lon);
+    if (lat == null || lon == null) return null;
+    // What some watches write until they know where they are.
+    if (lat == 0 && lon == 0) return null;
+    return LatLng(lat, lon);
   }
 }
 
@@ -158,6 +161,12 @@ double _length(List<LatLng> points) {
     }
   }
   return total;
+}
+
+/// To 6 decimals, about 10 cm: a file can hold far more, which only takes up room.
+LatLng _rounded(LatLng p) {
+  double round(double x) => double.parse(x.toStringAsFixed(6));
+  return LatLng(round(p.latitude), round(p.longitude));
 }
 
 /// Evenly spaced points, the first and last among them.
