@@ -26,7 +26,7 @@ flowchart LR
 
     subgraph GCP["Google Cloud (us-west1, Oregon)"]
         run["Cloud Run: deadbug-api<br/>(FastAPI)"]
-        secret["Secret Manager<br/>database-url"]
+        secret["Secret Manager<br/>database-url, stadia-map-key"]
         registry["Artifact Registry<br/>API images"]
         state["Storage bucket<br/>Terraform state"]
     end
@@ -51,7 +51,7 @@ flowchart LR
 | API | Plans, the exercise library, sessions. Checks who's signed in on every request | `api/`, Cloud Run `deadbug-api` |
 | Database | Postgres 17. Every row belongs to a user | Neon project `deadbug` |
 | Firebase Authentication | Google sign-in; issues the ID tokens the API checks | Firebase, same GCP project |
-| Secret Manager | The database connection string, with its password | `database-url` |
+| Secret Manager | The database connection string, with its password, and the map provider's key | `database-url`, `stadia-map-key` |
 | Artifact Registry | API container images (the last 5 are kept) | repository `deadbug` |
 | GitHub Actions | Tests every push; deploys the API and the laptop app from `main` | `.github/workflows` |
 | Terraform | Creates and changes all of the above except the API image | `infra/`, state in a private bucket |
@@ -128,6 +128,7 @@ Terraform).
 | Value | Where it lives | Committed? |
 |---|---|---|
 | Database connection string (with password) | Secret Manager `database-url`; given to Cloud Run as `DEADBUG_DATABASE_URL` | No. It's also in Terraform's state, in the private bucket |
+| Map provider's key (Stadia Maps) | Secret Manager `stadia-map-key`; given to Cloud Run as `DEADBUG_MAP_KEY`, and by the API (`GET /map-key`) to signed-in phones | No. It's added by hand, so it isn't in Terraform's state, GitHub or any build either |
 | Neon API key (for Terraform) | `~/.config/deadbug/neon_api_key`, readable only by its owner | No |
 | Phone app signing key and its password | `~/.config/deadbug/android-upload.*` on the laptop; Secret Manager `android-upload-key` and `android-upload-password` for GitHub Actions | No. Secret Manager is the backup; losing both means uninstalling the app once to switch keys |
 | GCP project, Neon organization, Android fingerprints | `infra/terraform.tfvars` | No (`terraform.tfvars.example` is) |

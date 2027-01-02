@@ -5,7 +5,9 @@ Terraform for everything the deployed app runs on:
 - **Neon** Postgres (free plan, `aws-us-west-2`), with the `deadbug` database and role.
 - **Cloud Run** service `deadbug-api` (`us-west1`), its service account, and
   **Artifact Registry** for its images (the last 5 are kept).
-- **Secret Manager** secret `database-url`, read by the API at startup.
+- **Secret Manager** secrets, read by the API at startup: `database-url`, and
+  `stadia-map-key`, the map provider's key, which the API gives to signed-in phones
+  (`maps.tf`). `phone.tf` adds the phone app's signing key, for deploys.
 - **Firebase**: the project, Authentication (Identity Platform), and the web and Android
   apps. Hosting serves the laptop's web build from the default site.
 - **Deploys from GitHub Actions**: the `deadbug-deployer` service account, which this
@@ -47,6 +49,30 @@ plan files can too, so they're never committed.
 - **Android fingerprints**: Google sign-in only works for app builds signed with a key listed
   in `android_sha1_hashes` (lowercase hex, no colons). Get one with
   `keytool -list -v -keystore KEYSTORE -alias ALIAS`.
+
+## The map key
+
+Maps come from [Stadia Maps](https://stadiamaps.com) (free plan). The website is allowed by
+its domain, in Stadia's dashboard; the phone needs a key. Terraform makes the secret
+`stadia-map-key` with a blank first version, which the API reads as no key: maps then show a
+loop's line without the streets. The key itself is added by hand, so it never reaches
+Terraform's state.
+
+To add the key, or change it:
+
+1. In Stadia's dashboard, allow the site's domain and make a key.
+2. Add it. This asks for it without showing it or keeping it in the shell's history:
+
+   ```
+   read -rs KEY && printf %s "$KEY" | gcloud secrets versions add stadia-map-key --project PROJECT --data-file=-; unset KEY
+   ```
+
+3. The API reads it when it starts, so run the API workflow on GitHub (or `api/deploy.sh`) to
+   have it used straight away.
+
+After a change, once the phone has opened a map with the new key, delete the old one in
+Stadia's dashboard. Its version here can stay: the key no longer works. Never disable or
+destroy the newest version: the API reads that one, and can't start without it.
 
 ## Restoring a backup
 

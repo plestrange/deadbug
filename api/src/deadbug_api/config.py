@@ -1,3 +1,4 @@
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,17 @@ class Settings(BaseSettings):
     # Web pages allowed to call the API from a browser (CORS). The default allows the
     # Flutter web app on any localhost port during development.
     cors_origin_regex: str = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
+
+    # The map provider's key, which signed-in phones get from /map-key. Unset, the app's maps
+    # show a loop's line without the streets.
+    map_key: SecretStr | None = None
+
+    @field_validator("map_key")
+    @classmethod
+    def _trimmed(cls, key: SecretStr | None) -> SecretStr | None:
+        """Without the newline a pasted key often ends in. An empty key is no key."""
+        trimmed = key.get_secret_value().strip() if key else ""
+        return SecretStr(trimmed) if trimmed else None
 
 
 settings = Settings()
