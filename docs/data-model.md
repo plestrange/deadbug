@@ -385,6 +385,31 @@ Resistance bands (added 2026-12-01). A colour only ranks a band within one set (
 | `note` | text, null | e.g. "long", for two bands of one colour |
 | `position` | int | Lightest first. Progress by band ranks on it: the heaviest band (the lightest, if the band assists), then the most reps or longest hold on it |
 
+## Running loops
+
+Routes you run again and again (added 2027-01-02). A loop comes from a GPX file, read on the device: only the route's points, its distance and a name are sent. Its points never change once saved, so every time on a loop is for the same route; a changed route is a new loop. Removing one soft-deletes it, which frees its name. The design is in [superpowers/specs/2027-01-01-running-loops-design.md](superpowers/specs/2027-01-01-running-loops-design.md); which loop a run was comes later.
+
+```mermaid
+erDiagram
+    USERS ||--o{ LOOPS : has
+    LOOPS {
+        uuid id
+        text user_id
+        text name
+        float distance_m
+        jsonb points
+    }
+```
+
+### `loops`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | text → `users` | |
+| `name` | text | Unique per user, ignoring case, among live rows |
+| `distance_m` | double | Above 0. Worked out from every point in the file, or corrected by hand |
+| `points` | jsonb | `[[latitude, longitude], ...]`, 2 to 5,000 of them. Never changed. Personal: they show where someone runs |
+
 ## Constraints and indexes
 
 Decided 2026-10-12. Every rule here has a test in `api/tests/test_constraints.py`.
@@ -400,6 +425,7 @@ Decided 2026-10-12. Every rule here has a test in `api/tests/test_constraints.py
 | Each built-in exercise is imported once | `UNIQUE (source, source_ref)` on `exercises` |
 | Built-in exercises have no owner; custom ones always do | `CHECK ((source = 'custom') = (user_id IS NOT NULL))`, and built-ins need a `source_ref` |
 | Custom exercise names are unique per user | `UNIQUE (user_id, name_key)` on custom `exercises`, plus `CHECK (name_key <> '')` |
+| Loop names are unique per user, ignoring case | `UNIQUE (user_id, lower(name))` on `loops`, plus `CHECK (distance_m > 0)` |
 | One log per exercise, round and side | `UNIQUE NULLS NOT DISTINCT (session_exercise_id, round, side)` on `set_logs`. An empty side counts as a value, so a double-tap on "done" can't log a round twice |
 | One running workout per user | `UNIQUE (user_id) WHERE status = 'in_progress'` on `sessions`. Any number can be paused; starting a new one pauses the running one |
 
