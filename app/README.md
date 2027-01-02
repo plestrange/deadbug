@@ -38,6 +38,9 @@ flutter run -d web-server --web-port 5050 --dart-define-from-file=dev.json
 
 Avoid port 5000 on a Mac (AirPlay uses it).
 
+Maps work on a local web build without a key. A phone build that uses a local API shows a
+loop's line without the streets, unless the map key is in `../api/.env` as `DEADBUG_MAP_KEY`.
+
 ## App icon
 
 The icon's SVG sources and the script that renders its Android and web PNGs are in

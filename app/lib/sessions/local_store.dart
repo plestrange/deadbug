@@ -70,6 +70,7 @@ class LocalStore {
   static const _scheduleKey = 'schedule';
   static const _bandsKey = 'bands';
   static const _historyKey = 'history';
+  static const _mapKeyKey = 'map_key';
   static const _noRunPlanDismissedKey = 'no_run_plan_dismissed';
   static const _revisionsKey = 'session_revisions';
   static const _syncedPrefix = 'synced:';
@@ -175,6 +176,13 @@ class LocalStore {
   Future<void> saveBands(Map<String, dynamic> bands) =>
       _write(_bandsKey, bands);
 
+  /// The map company's key, as the API last gave it.
+  Future<String?> mapKey() => _prefs.getString(_mapKeyKey);
+
+  Future<void> saveMapKey(String? key) => key == null
+      ? _remove(_mapKeyKey)
+      : _ifOurs(() => _prefs.setString(_mapKeyKey, key));
+
   // Outbox: session id -> the revision waiting to upload, and any error
 
   Future<Map<String, OutboxEntry>> outbox() async {
@@ -269,6 +277,7 @@ class LocalStore {
         _scheduleKey,
         _bandsKey,
         _historyKey,
+        _mapKeyKey,
         _noRunPlanDismissedKey,
         weightUnitKey,
         distanceUnitKey,
