@@ -70,7 +70,7 @@ final pickGpxProvider = Provider<Future<Uint8List?> Function()>(
   (ref) => () async {
     final file = await openFile();
     if (file == null) return null;
-    // Before reading it: someone could pick a whole film.
+    // Someone could pick a whole film. (On Android the chooser has read it by now.)
     if (await file.length() > gpxMaxBytes) throw gpxTooBig;
     return file.readAsBytes();
   },
@@ -116,7 +116,13 @@ class LoopChanges {
   }
 
   Future<void> remove(String id) async {
-    await _api.delete('/loops/$id');
+    try {
+      await _api.delete('/loops/$id');
+    } on ApiException catch (e) {
+      // Already gone: an earlier try got there though its answer didn't, or another device
+      // removed it.
+      if (e.statusCode != 404) rethrow;
+    }
     await _changed(id, null);
   }
 

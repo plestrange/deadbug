@@ -95,6 +95,9 @@ void main() {
         };
         return json(stored[at]);
       default:
+        if (!stored.any((l) => l['id'] == id)) {
+          return json({'detail': 'Loop not found'}, 404);
+        }
         stored.removeWhere((l) => l['id'] == id);
         return http.Response('', 204);
     }
@@ -486,6 +489,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No signal: not removed.'), findsOneWidget);
       expect(location(), '/plan/loops/l1');
+    });
+
+    testWidgets('a removal that got there unheard: trying again finishes it', (
+      tester,
+    ) async {
+      stored = [loop('l1', 'Park loop'), loop('l2', 'River loop')];
+      await open(tester, '/plan/loops/l1');
+      instead = (_) {
+        stored.removeWhere((l) => l['id'] == 'l1');
+        throw http.ClientException('lost on the way back');
+      };
+      for (var i = 0; i < 2; i++) {
+        await menu(tester, 'Remove');
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+        await tester.pumpAndSettle();
+      }
+      expect(changes, hasLength(2));
+      expect(location(), '/plan/loops');
+      expect(find.text('Park loop'), findsNothing);
+      expect(find.text('River loop'), findsOneWidget);
     });
 
     testWidgets('one that is gone', (tester) async {

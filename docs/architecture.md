@@ -67,9 +67,9 @@ which area is being looked at, and the device's internet address. It never gets 
 its name or any run: those stay between the app and the API.
 
 - **The laptop** needs no key: Stadia allows the site by its domain.
-- **The phone** sends a key. It asks the API for it (`GET /map-key`, signed in) each time a map
-  opens, keeps the last one for when there's no signal, and sends it to Stadia as a header, so
-  it's never in an address. Signing in as someone else clears it.
+- **The phone** sends a key. It asks the API for it (`GET /map-key`, signed in) when a screen
+  with maps opens, keeps the last one for when there's no signal, and sends it to Stadia as a
+  header, so it's never in an address. Signing in as someone else clears it.
 - Tiles are kept on the phone for as long as Stadia's headers allow, aiming for at most 100 MB
   (it's trimmed when the app starts using maps), and never on our server.
 - With no key, no signal or the monthly limit reached, the line still shows, without the

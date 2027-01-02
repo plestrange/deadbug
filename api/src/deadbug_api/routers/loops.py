@@ -26,6 +26,21 @@ def _loop(db: Db, user: CurrentUser, loop_id: uuid.UUID) -> Loop:
     return loop
 
 
+def _name_taken(db: Db, user_id: str, name: str | None) -> str | None:
+    """The loop that already has this name, as it's written there."""
+    return db.scalar(
+        select(Loop.name).where(
+            Loop.user_id == user_id,
+            Loop.deleted_at.is_(None),
+            func.lower(Loop.name) == func.lower(name),
+        )
+    )
+
+
+def _name_clash(name: str | None) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, f"You already have a loop called “{name}”")
+
+
 @contextmanager
 def _unique_name(db: Db, user: CurrentUser, name: str | None) -> Iterator[None]:
     """Turns a clash with another loop's name into a 409 that names that loop. The database
@@ -41,16 +56,7 @@ def _unique_name(db: Db, user: CurrentUser, name: str | None) -> Iterator[None]:
             or orig.diag.constraint_name != "uq_loops_user_id_name"
         ):
             raise
-        taken = db.scalar(
-            select(Loop.name).where(
-                Loop.user_id == user_id,
-                Loop.deleted_at.is_(None),
-                func.lower(Loop.name) == func.lower(name),
-            )
-        )
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, f"You already have a loop called “{taken or name}”"
-        ) from exc
+        raise _name_clash(_name_taken(db, user_id, name) or name) from exc
 
 
 @router.get("")
@@ -69,12 +75,16 @@ def list_loops(db: Db, user: CurrentUser) -> list[schemas.LoopOut]:
 @router.post("", status_code=status.HTTP_201_CREATED)
 def add_loop(db: Db, user: CurrentUser, body: schemas.LoopIn) -> schemas.LoopOut:
     """A new loop. Safe to repeat: the same id again returns the loop as it is."""
-    with _unique_name(db, user, body.name):
-        db.execute(
-            insert(Loop)
-            .values(user_id=user.id, **body.model_dump())
-            .on_conflict_do_nothing(index_elements=[Loop.id])
-        )
+    # Nothing is added if the id or the name is taken. Which one is looked up afterwards: the
+    # same loop sent twice at once can clash on either.
+    added = db.scalar(
+        insert(Loop)
+        .values(user_id=user.id, **body.model_dump())
+        .on_conflict_do_nothing()
+        .returning(Loop.id)
+    )
+    if added is None and db.get(Loop, body.id) is None:
+        raise _name_clash(_name_taken(db, user.id, body.name) or body.name)
     loop = _loop(db, user, body.id)  # not found if the id is someone else's, or removed
     db.commit()
     return schemas.LoopOut.model_validate(loop)

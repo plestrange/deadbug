@@ -41,8 +41,8 @@ final mapOnWebProvider = Provider<bool>((ref) => kIsWeb);
 /// showing the same place share.
 final mapClientProvider = Provider<Client>((ref) => RetryClient(Client()));
 
-/// The phone's key, from the API: the saved one straight away, then the API's. Each time a
-/// map opens it's asked for again, so a failed try doesn't need its own retry.
+/// The phone's key, from the API: the saved one straight away, then the API's. It's asked
+/// for again when a map opens and no other is showing, so a failed try doesn't need its own retry.
 final mapKeyProvider = StreamProvider.autoDispose<String?>((ref) {
   if (ref.watch(mapOnWebProvider)) return Stream.value(null);
   final api = ref.watch(apiClientProvider);
