@@ -10,6 +10,7 @@ from deadbug_api.routers import (
     app_errors,
     bands,
     exercises,
+    map_key,
     me,
     progress,
     rep_maxes,
@@ -37,6 +38,7 @@ app.include_router(activities.router)
 app.include_router(schedule.router)
 app.include_router(bands.router)
 app.include_router(app_errors.router)
+app.include_router(map_key.router)
 
 
 @app.get("/health")

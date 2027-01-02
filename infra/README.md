@@ -5,7 +5,9 @@ Terraform for everything the deployed app runs on:
 - **Neon** Postgres (free plan, `aws-us-west-2`), with the `deadbug` database and role.
 - **Cloud Run** service `deadbug-api` (`us-west1`), its service account, and
   **Artifact Registry** for its images (the last 5 are kept).
-- **Secret Manager** secret `database-url`, read by the API at startup.
+- **Secret Manager** secrets, read by the API at startup: `database-url`, and
+  `stadia-map-key`, the map provider's key, which the API gives to signed-in phones
+  (`maps.tf`). `phone.tf` adds the phone app's signing key, for deploys.
 - **Firebase**: the project, Authentication (Identity Platform), and the web and Android
   apps. Hosting serves the laptop's web build from the default site.
 - **Deploys from GitHub Actions**: the `deadbug-deployer` service account, which this
@@ -27,7 +29,9 @@ Expected cost is about $0/month at one person's use; the project has a $5/month 
 5. Copy `terraform.tfvars.example` to `terraform.tfvars` and `backend.hcl.example` to
    `backend.hcl`, and fill them in. Neither is committed.
 6. `terraform init -backend-config=backend.hcl`
-7. After the first apply: `./set_github_variables.sh`, which gives the GitHub Actions
+7. First apply: follow [The map key](#the-map-key) below, since the API won't start until that
+   secret has a value.
+8. After the first apply: `./set_github_variables.sh`, which gives the GitHub Actions
    deploys their settings (rerun it when an output or `app/prod.json` changes).
 
 ## Changing it
@@ -47,6 +51,44 @@ plan files can too, so they're never committed.
 - **Android fingerprints**: Google sign-in only works for app builds signed with a key listed
   in `android_sha1_hashes` (lowercase hex, no colons). Get one with
   `keytool -list -v -keystore KEYSTORE -alias ALIAS`.
+
+## The map key
+
+Maps come from [Stadia Maps](https://stadiamaps.com) (free plan). The website is allowed by
+its domain, in Stadia's dashboard; the phone needs a key. Terraform makes only the empty
+secret `stadia-map-key`, so the key never reaches its state.
+
+Cloud Run won't start a version that names a secret with no value, so on a new project the
+order matters:
+
+1. Make the secret and let the API read it:
+
+   ```
+   terraform plan -target=google_secret_manager_secret.stadia_map_key \
+     -target=google_secret_manager_secret_iam_member.api_reads_stadia_map_key -out=change.tfplan
+   terraform apply change.tfplan
+   ```
+
+2. Make a key in Stadia's dashboard, allow the site's domain there, and add the key. This
+   asks for it without showing it or keeping it in the shell's history:
+
+   ```
+   read -rs KEY && printf %s "$KEY" | gcloud secrets versions add stadia-map-key --project PROJECT --data-file=-; unset KEY
+   ```
+
+3. Plan and apply the rest, as above.
+
+To change the key, make a new one in Stadia's dashboard and add it with the command in step 2.
+The API reads it when it starts, so run the API workflow on GitHub (or `api/deploy.sh`) to
+have it used straight away. Once the phone has opened a map with the new key, delete the old
+one in Stadia's dashboard, and turn off its version here:
+
+```
+gcloud secrets versions list stadia-map-key --project PROJECT
+gcloud secrets versions disable OLD_VERSION --secret=stadia-map-key --project PROJECT
+```
+
+Never disable the newest version: the API reads that one, and can't start without it.
 
 ## Restoring a backup
 

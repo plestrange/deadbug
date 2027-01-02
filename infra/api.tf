@@ -90,6 +90,15 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
       env {
+        name = "DEADBUG_MAP_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.stadia_map_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
         name  = "DEADBUG_FIREBASE_PROJECT_ID"
         value = var.project_id
       }
@@ -114,6 +123,7 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [
     google_project_service.this,
     google_secret_manager_secret_iam_member.api_reads_database_url,
+    google_secret_manager_secret_iam_member.api_reads_stadia_map_key,
     google_secret_manager_secret_version.database_url,
   ]
 }
