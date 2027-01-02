@@ -124,7 +124,16 @@ def owned(client: TestClient, db: Session) -> dict[str, Any]:
         "items": [],
     }
     made(client.put(f"/schedule/run-plans/{plan_id}", json=plan))
+    loop = {
+        "id": new_id(),
+        "name": "Park loop",
+        "distance_m": 4440.0,
+        "points": [[0, 0], [0, 0.01], [0.01, 0.01], [0, 0]],
+    }
+    made(client.post("/loops", json=loop))
     return {
+        "loop": loop["id"],
+        "loop_body": loop,
         "exercise": spare["id"],
         "used_exercise": used["id"],
         "folder": folder["id"],
@@ -178,6 +187,8 @@ CASES: list[tuple[str, str, Any]] = [
     ("DELETE", "/activities/{activity}", None),
     ("PUT", "/schedule/run-plans/{plan}", "plan_body"),
     ("DELETE", "/schedule/run-plans/{plan}", None),
+    ("PATCH", "/loops/{loop}", {"name": "Renamed"}),
+    ("DELETE", "/loops/{loop}", None),
 ]
 
 
@@ -192,6 +203,7 @@ def snapshot(client: TestClient, owned: dict[str, Any]) -> dict[str, Any]:
         "rep_maxes": client.get("/rep-maxes").json(),
         "schedule": client.get("/schedule", params={"from": "2026-12-01"}).json(),
         "folders": client.get("/folders").json(),
+        "loops": client.get("/loops").json(),
     }
 
 
@@ -205,6 +217,7 @@ PARAMS = {
     "rep_max_id": "rep_max",
     "activity_id": "activity",
     "plan_id": "plan",
+    "loop_id": "loop",
 }
 
 
@@ -242,3 +255,15 @@ def test_someone_elses_id_is_refused(
     assert snapshot(client, owned) == before  # untouched
     mine = client.request(method, url, json=json)
     assert mine.status_code < 300, mine.json()  # a valid request, from its owner
+
+
+def test_adding_a_loop_with_someone_elses_id_is_refused(
+    client: TestClient, owned: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = snapshot(client, owned)
+    monkeypatch.setattr(settings, "dev_user_id", "someone-else")
+    theirs = client.post("/loops", json=owned["loop_body"] | {"name": "Mine now"})
+    assert theirs.status_code == 404
+    assert client.get("/loops").json() == []
+    monkeypatch.setattr(settings, "dev_user_id", OWNER)
+    assert snapshot(client, owned) == before

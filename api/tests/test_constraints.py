@@ -6,6 +6,7 @@ from deadbug_api.models import (
     BlockExercise,
     Exercise,
     ExerciseNote,
+    Loop,
     Session,
     SetLog,
     Workout,
@@ -231,3 +232,26 @@ def test_session_can_point_at_where_to_resume(db: DbSession) -> None:
     sess.resume_session_exercise_id = sx.id
     sess.resume_round = 2
     db.flush()
+
+
+# Loops
+
+
+def test_two_live_loops_with_one_name_are_rejected(db: DbSession) -> None:
+    me, points = user(db), [[0, 0], [0, 0.01]]
+    add(db, Loop(user_id=me.id, name="Park loop", distance_m=4440, points=points, deleted_at=NOW))
+    add(db, Loop(user_id=me.id, name="Park loop", distance_m=4440, points=points))
+    assert_rejected(
+        db,
+        "uq_loops_user_id_name",
+        Loop(user_id=me.id, name="PARK loop", distance_m=5000, points=points),
+    )
+
+
+def test_a_loop_without_a_distance_is_rejected(db: DbSession) -> None:
+    me = user(db)
+    assert_rejected(
+        db,
+        "ck_loops_distance_positive",
+        Loop(user_id=me.id, name="Park loop", distance_m=0, points=[[0, 0], [0, 0.01]]),
+    )

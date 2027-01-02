@@ -32,6 +32,7 @@ flowchart LR
     end
 
     neon[("Neon Postgres<br/>aws-us-west-2, Oregon")]
+    stadia["Stadia Maps<br/>street map tiles"]
 
     phone -- "sign in" --> auth
     laptop -- "sign in" --> auth
@@ -42,6 +43,8 @@ flowchart LR
     secret -- "at startup" --> run
     registry -- "image" --> run
     run -- "SQL over TLS" --> neon
+    stadia -- "map tiles" --> phone
+    stadia -- "map tiles" --> laptop
 ```
 
 | Piece | What it does | Where |
@@ -52,9 +55,25 @@ flowchart LR
 | Database | Postgres 17. Every row belongs to a user | Neon project `deadbug` |
 | Firebase Authentication | Google sign-in; issues the ID tokens the API checks | Firebase, same GCP project |
 | Secret Manager | The database connection string, with its password, and the map provider's key | `database-url`, `stadia-map-key` |
+| Stadia Maps | Street map tiles behind running loops (free plan: 200,000 a month, then refused) | `app/lib/loops/map_tiles.dart` |
 | Artifact Registry | API container images (the last 5 are kept) | repository `deadbug` |
 | GitHub Actions | Tests every push; deploys the API and the laptop app from `main` | `.github/workflows` |
 | Terraform | Creates and changes all of the above except the API image | `infra/`, state in a private bucket |
+
+## Maps
+
+A loop's line is drawn by the app over map tiles fetched straight from Stadia Maps. Stadia sees
+which area is being looked at, and the device's internet address. It never gets the loop's line,
+its name or any run: those stay between the app and the API.
+
+- **The laptop** needs no key: Stadia allows the site by its domain.
+- **The phone** sends a key. It asks the API for it (`GET /map-key`, signed in) when a screen
+  with maps opens, keeps the last one for when there's no signal, and sends it to Stadia as a
+  header, so it's never in an address. Signing in as someone else clears it.
+- Tiles are kept on the phone for as long as Stadia's headers allow, aiming for at most 100 MB
+  (it's trimmed when the app starts using maps), and never on our server.
+- With no key, no signal or the monthly limit reached, the line still shows, without the
+  streets. Failed tiles are never logged: a tile's address shows where the loop is.
 
 ## Saving a workout
 

@@ -5,6 +5,7 @@ from deadbug_api.models.app_errors import AppError
 from deadbug_api.models.bands import Band, BandKind
 from deadbug_api.models.base import Base
 from deadbug_api.models.exercises import Exercise, ExerciseMedia, ExerciseNote
+from deadbug_api.models.loops import Loop
 from deadbug_api.models.plans import Block, BlockExercise, Folder, Workout, WorkoutBlock
 from deadbug_api.models.rep_maxes import RepMax
 from deadbug_api.models.schedule import (
@@ -29,6 +30,7 @@ __all__ = [
     "ExerciseMedia",
     "ExerciseNote",
     "Folder",
+    "Loop",
     "Session",
     "SessionBlock",
     "SessionExercise",

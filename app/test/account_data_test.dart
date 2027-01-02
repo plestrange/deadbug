@@ -28,6 +28,8 @@ void main() {
     await prefs.setString('template:w1', '{}');
     await prefs.setString('workouts', '[]');
     await prefs.setString('history', '[]');
+    await prefs.setString('loops', '[]');
+    await prefs.setString('map_key', 'made-up');
     await prefs.setString('weight_unit', 'kg');
     await prefs.setBool('folded_folders_workouts', true);
     await prefs.setString('theme_mode', 'dark');
@@ -73,6 +75,8 @@ void main() {
         'template:w1',
         'workouts',
         'history',
+        'loops',
+        'map_key',
         'weight_unit',
         'folded_folders_workouts',
       ]) {

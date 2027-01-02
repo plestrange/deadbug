@@ -42,6 +42,7 @@ from deadbug_api.schemas.exercises import (
     LastTime,
     NoteBody,
 )
+from deadbug_api.schemas.loops import LoopIn, LoopOut, LoopUpdate
 from deadbug_api.schemas.map_key import MapKey
 from deadbug_api.schemas.plans import (
     BlockExerciseIn,
@@ -151,6 +152,9 @@ __all__ = [
     "ItemOut",
     "LIST_MAX",
     "LastTime",
+    "LoopIn",
+    "LoopOut",
+    "LoopUpdate",
     "MapKey",
     "Me",
     "MeUpdate",

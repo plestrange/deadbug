@@ -41,6 +41,11 @@ class PlanScreen extends ConsumerWidget {
             onPressed: () => context.go('/plan/running'),
             icon: const Icon(Icons.directions_run),
           ),
+          IconButton(
+            tooltip: 'Loops',
+            onPressed: () => context.go('/plan/loops'),
+            icon: const Icon(Icons.route_outlined),
+          ),
           TextButton.icon(
             onPressed: () => context.go('/plan/template'),
             icon: const Icon(Icons.event_repeat),
