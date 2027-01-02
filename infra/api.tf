@@ -125,6 +125,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_iam_member.api_reads_database_url,
     google_secret_manager_secret_iam_member.api_reads_stadia_map_key,
     google_secret_manager_secret_version.database_url,
+    google_secret_manager_secret_version.stadia_map_key_blank,
   ]
 }
 

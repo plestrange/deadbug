@@ -59,14 +59,14 @@ Branch `feature/map-key`, merged and live before the loops pull request.
 - [ ] **Step 2: Run:** `cd api && uv run pytest tests/test_api_map_key.py`. Expected: fails with 404.
 - [ ] **Step 3: Implement** the setting, schema and router, using `CurrentUser`. Strip whitespace from the key: a pasted one often ends in a newline.
 - [ ] **Step 4: Run everything.** `uv run pytest && uv run ruff check . && uv run ruff format --check . && uv run mypy`. Expected: all pass.
-- [ ] **Step 5: Write the Terraform.** `maps.tf`: an empty secret `stadia-map-key`, and `secretAccessor` on it for the API's service account only. `api.tf`: the env `DEADBUG_MAP_KEY` from its latest version, with the service depending on that access. No secret version in Terraform, so the key stays out of its state. Check with `terraform fmt -check` and `terraform validate`.
+- [ ] **Step 5: Write the Terraform.** `maps.tf`: a secret `stadia-map-key` with a blank first version, which the API reads as no key, and `secretAccessor` on it for the API's service account only. `api.tf`: the env `DEADBUG_MAP_KEY` from its latest version, with the service depending on that access. The key itself is never in Terraform, so it stays out of its state. Check with `terraform fmt -check` and `terraform validate`.
 - [ ] **Step 6: Document it.** The secrets tables in `docs/architecture.md` and `infra/README.md`, with the commands from Step 9 and how to change the key.
 - [ ] **Step 7: Commit:** `The map key, for signed-in phones`
 - [ ] **Step 8: Review the branch** as in Task 6, ask the user, push, open the pull request, and merge once it passes. The API works without the key, so this is safe to deploy first.
-- [ ] **Step 9: Turn it on, with the user's OK for each apply.** The order matters: Cloud Run won't start a version that names a secret with no value.
-  1. Plan and apply only the secret and its access: `terraform plan -target=google_secret_manager_secret.stadia_map_key -target=google_secret_manager_secret_iam_member.api_reads_stadia_map_key -out=change.tfplan`, then `terraform apply change.tfplan`.
-  2. The user makes the Stadia account, allows the live site's domain, and adds the key in their own terminal: `read -rs KEY && printf %s "$KEY" | gcloud secrets versions add stadia-map-key --project <project> --data-file=-; unset KEY`. Claude never sees it.
-  3. Plan and apply the rest. The plan should show only the new env on the API.
+- [ ] **Step 9: Turn it on, with the user's OK for the apply.** The blank version lets the API start before the key is there, so one apply is enough.
+  1. Plan and apply. The plan should show only the secret, its blank version, its access and the new env on the API.
+  2. The user makes the Stadia account, allows the live site's domain, and adds the key in their own terminal with the command in `infra/README.md`. Claude never sees it.
+  3. Run the API workflow on GitHub, so the API starts again and reads the key.
 - [ ] **Step 10: Check it.** `/health` is fine, `/map-key` without signing in gives 401, and the version serving traffic has `DEADBUG_MAP_KEY` (check the name only). The user tries the key with one tile request in their own terminal.
 
 ### Task 2: Loops in the API
