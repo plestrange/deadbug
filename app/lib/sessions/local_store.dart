@@ -70,6 +70,7 @@ class LocalStore {
   static const _scheduleKey = 'schedule';
   static const _bandsKey = 'bands';
   static const _historyKey = 'history';
+  static const _loopsKey = 'loops';
   static const _mapKeyKey = 'map_key';
   static const _noRunPlanDismissedKey = 'no_run_plan_dismissed';
   static const _revisionsKey = 'session_revisions';
@@ -176,6 +177,14 @@ class LocalStore {
   Future<void> saveBands(Map<String, dynamic> bands) =>
       _write(_bandsKey, bands);
 
+  /// Your running loops, as the API last sent them.
+  Future<List<dynamic>?> loops() async {
+    final text = await _prefs.getString(_loopsKey);
+    return text == null ? null : jsonDecode(text) as List<dynamic>;
+  }
+
+  Future<void> saveLoops(List<dynamic> loops) => _write(_loopsKey, loops);
+
   /// The map company's key, as the API last gave it.
   Future<String?> mapKey() => _prefs.getString(_mapKeyKey);
 
@@ -277,6 +286,7 @@ class LocalStore {
         _scheduleKey,
         _bandsKey,
         _historyKey,
+        _loopsKey,
         _mapKeyKey,
         _noRunPlanDismissedKey,
         weightUnitKey,

@@ -161,6 +161,13 @@ void main() {
     );
   }
 
+  test('a big file is read off the main thread, problems included', () async {
+    final padding = '<!--${'x' * gpxInBackgroundBytes}-->';
+    final route = await loadGpx(bytes(gpx(padding + track(square))));
+    expect(route.points, at(square));
+    await expectLater(loadGpx(bytes(gpx(padding))), says(noRoute));
+  });
+
   test('too big', () {
     expect(
       () => readGpx(Uint8List(gpxMaxBytes + 1)),

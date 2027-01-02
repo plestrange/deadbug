@@ -1,12 +1,15 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:xml/xml.dart' show XmlException;
 import 'package:xml/xml_events.dart';
 
 /// The largest file read. A long run from a watch is a few MB.
 const gpxMaxBytes = 10 * 1024 * 1024;
+
+/// From this size a file is read in the background, so the screen doesn't freeze.
+const gpxInBackgroundBytes = 1024 * 1024;
 
 /// The most points kept: enough to follow every street of a long run.
 const gpxMaxPoints = 2000;
@@ -38,11 +41,17 @@ class GpxException implements Exception {
   String toString() => message;
 }
 
+const gpxTooBig = GpxException('This file is too big. The most is 10 MB.');
+
+/// [readGpx], in the background for a big file.
+Future<GpxRoute> loadGpx(Uint8List bytes) async =>
+    bytes.length < gpxInBackgroundBytes || bytes.length > gpxMaxBytes
+    ? readGpx(bytes)
+    : await compute(readGpx, bytes);
+
 /// Reads the first track with a route in it or, with none, the first such `<rte>`.
 GpxRoute readGpx(Uint8List bytes) {
-  if (bytes.length > gpxMaxBytes) {
-    throw const GpxException('This file is too big. The most is 10 MB.');
-  }
+  if (bytes.length > gpxMaxBytes) throw gpxTooBig;
   final _Lines lines;
   try {
     lines = _Lines.read(utf8.decode(bytes, allowMalformed: true));

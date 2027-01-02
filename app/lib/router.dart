@@ -13,6 +13,9 @@ import 'errors/error_log_screen.dart';
 import 'history/edit_past_session_screen.dart';
 import 'history/history_screen.dart';
 import 'history/past_session_screen.dart';
+import 'loops/add_loop_screen.dart';
+import 'loops/loop_screen.dart';
+import 'loops/loops_screen.dart';
 import 'plan/plan_screen.dart';
 import 'plan/reminders.dart';
 import 'plan/run_plan_screen.dart';
@@ -84,6 +87,22 @@ final router = GoRouter(
                 GoRoute(
                   path: 'template',
                   builder: (context, state) => const TemplateScreen(),
+                ),
+                GoRoute(
+                  path: 'loops',
+                  builder: (context, state) => const LoopsScreen(),
+                  routes: [
+                    // Before ':id', which would otherwise take "new".
+                    GoRoute(
+                      path: 'new',
+                      builder: (context, state) => const AddLoopScreen(),
+                    ),
+                    GoRoute(
+                      path: ':id',
+                      builder: (context, state) =>
+                          LoopScreen(id: state.pathParameters['id']!),
+                    ),
+                  ],
                 ),
                 GoRoute(
                   path: 'running',

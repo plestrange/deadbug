@@ -10,12 +10,21 @@ import 'map_tiles.dart';
 /// A loop's line on a street map, as big as its parent lets it be. Without the streets, for
 /// any reason, the line shows on a plain background.
 class LoopMap extends ConsumerStatefulWidget {
-  const LoopMap({super.key, required this.points, this.interactive = true});
+  const LoopMap({
+    super.key,
+    required this.points,
+    this.interactive = true,
+    this.credits = true,
+  });
 
   final List<LatLng> points;
 
   /// Whether it zooms and moves. A still one lets taps through to what's around it.
   final bool interactive;
+
+  /// Whether the map company's credits are on it. They must show with every map: only
+  /// for one too small for them, with [MapCredits] beside it instead.
+  final bool credits;
 
   @override
   ConsumerState<LoopMap> createState() => _LoopMapState();
@@ -28,9 +37,12 @@ class _LoopMapState extends ConsumerState<LoopMap> {
   MapTiles? _tiles;
   TileProvider? _provider;
 
+  /// Too small for its credits, so its line and the space around it are smaller too.
+  bool get _small => !widget.credits;
+
   CameraFit get _fit => CameraFit.coordinates(
     coordinates: widget.points,
-    padding: const EdgeInsets.all(24),
+    padding: EdgeInsets.all(_small ? 12 : 24),
     maxZoom: 17,
   );
 
@@ -86,17 +98,21 @@ class _LoopMapState extends ConsumerState<LoopMap> {
           ),
         PolylineLayer(
           polylines: [
-            Polyline(points: widget.points, strokeWidth: 4, color: colour),
+            Polyline(
+              points: widget.points,
+              strokeWidth: _small ? 3 : 4,
+              color: colour,
+            ),
           ],
         ),
         CircleLayer(
           circles: [
             CircleMarker(
               point: widget.points.first,
-              radius: 6,
+              radius: _small ? 4 : 6,
               color: Colors.white,
               borderColor: colour,
-              borderStrokeWidth: 3,
+              borderStrokeWidth: _small ? 2 : 3,
             ),
           ],
         ),
@@ -127,51 +143,51 @@ class _LoopMapState extends ConsumerState<LoopMap> {
             ),
           ),
         ),
-        if (tiles != null)
+        if (tiles != null && widget.credits)
           Align(
             alignment: Alignment.bottomRight,
-            child: _Credits(tiles.credits),
+            child: Material(
+              color: theme.colorScheme.surface.withValues(alpha: 0.85),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(6),
+              ),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: MapCredits(),
+              ),
+            ),
           ),
       ],
     );
   }
 }
 
-class _Credits extends StatelessWidget {
-  const _Credits(this.credits);
-
-  final List<(String, Uri)> credits;
+/// Who made the map, each with its link; nothing when there's no street map.
+class MapCredits extends ConsumerWidget {
+  const MapCredits({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surface.withValues(alpha: 0.85),
-      borderRadius: const BorderRadius.only(topLeft: Radius.circular(6)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Wrap(
-          children: [
-            for (final (name, link) in credits)
-              InkWell(
-                onTap: () => _open(context, link),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 3,
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    name,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10,
-                      letterSpacing: 0,
-                    ),
-                  ),
+    final tiles = ref.watch(mapTilesProvider(theme.brightness));
+    return Wrap(
+      children: [
+        for (final (name, link) in tiles?.credits ?? const <(String, Uri)>[])
+          InkWell(
+            onTap: () => _open(context, link),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+              child: Text(
+                name,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  letterSpacing: 0,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-          ],
-        ),
-      ),
+            ),
+          ),
+      ],
     );
   }
 
